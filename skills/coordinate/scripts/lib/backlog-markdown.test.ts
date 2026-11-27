@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import {
@@ -603,6 +603,42 @@ eachBackend("coordinate CLI Markdown flags", () => {
       0,
       "added f2: slow\n",
     ]);
+    const detailFile = join(state, "finding-detail.md");
+    const fileDetail = "Uses `code`, it's literal $(echo hi).\n\nSecond paragraph.";
+    writeFileSync(detailFile, fileDetail);
+    expect(
+      run("finding", "add", "file detail", "--kind", "issue", "--detail-file", detailFile),
+    ).toEqual([0, "added f3: file detail\n"]);
+    expect(read().findings.find(({ id }) => id === "f3")?.detailMarkdown).toBe(fileDetail);
+    expect(
+      run(
+        "finding",
+        "add",
+        "both forms",
+        "--kind",
+        "issue",
+        "--detail-md",
+        "short",
+        "--detail-file",
+        detailFile,
+      ),
+    ).toEqual([1, "refused: --detail-file and --detail-md cannot be combined\n"]);
+    expect(
+      run(
+        "finding",
+        "add",
+        "missing file",
+        "--kind",
+        "issue",
+        "--detail-file",
+        join(state, "missing.md"),
+      ),
+    ).toEqual([1, `refused: cannot read detail file: ${join(state, "missing.md")}\n`]);
+    const emptyDetailFile = join(state, "empty-detail.md");
+    writeFileSync(emptyDetailFile, "\n  ");
+    expect(
+      run("finding", "add", "empty file", "--kind", "issue", "--detail-file", emptyDetailFile),
+    ).toEqual([1, "refused: --detail-md is empty\n"]);
     expect(run("finding", "close", "f2", "--outcome-md", "**fixed**")).toEqual([
       0,
       "acted f2: **fixed**\n",
@@ -629,19 +665,19 @@ eachBackend("coordinate CLI Markdown flags", () => {
       "refused: pass exactly one of --md, <text> or --clear\n",
     ]);
     expect([read().focus, read().focusMarkdown]).toEqual([null, "Ship `v2`"]);
-    expect(run("item", "add", "second")).toEqual([0, "added i3: second\n"]);
+    expect(run("item", "add", "second")).toEqual([0, "added i4: second\n"]);
     expect(
-      run("item", "update", "i3", "--status", "waiting-user", "--ask-md", "Q?", "--option-md", "A"),
-    ).toEqual([0, "updated i3 [waiting-user] second\n"]);
-    expect(run("item", "update", "i3", "--answer-md", "free `x`", "--note-md", "- n")).toEqual([
+      run("item", "update", "i4", "--status", "waiting-user", "--ask-md", "Q?", "--option-md", "A"),
+    ).toEqual([0, "updated i4 [waiting-user] second\n"]);
+    expect(run("item", "update", "i4", "--answer-md", "free `x`", "--note-md", "- n")).toEqual([
       0,
-      "updated i3 [waiting-user] second\n",
+      "updated i4 [waiting-user] second\n",
     ]);
-    expect(run("item", "update", "i3", "--status", "done", "--outcome-md", "- ok")).toEqual([
+    expect(run("item", "update", "i4", "--status", "done", "--outcome-md", "- ok")).toEqual([
       0,
-      "updated i3 [done] second\n",
+      "updated i4 [done] second\n",
     ]);
-    const second = read().items.find((entry) => entry.id === "i3");
+    const second = read().items.find((entry) => entry.id === "i4");
     expect([
       second?.answered[0]?.answerMarkdown,
       second?.answered[0]?.noteMarkdown,

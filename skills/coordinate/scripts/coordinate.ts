@@ -423,6 +423,7 @@ const valueOptions = new Set([
   "--answer-md",
   "--note-md",
   "--detail-md",
+  "--detail-file",
   "--md",
   "--session",
   "--kind",
@@ -1871,6 +1872,10 @@ const findingAddCommand = Command.make(
       "detail-md",
       "the detail (required, or --detail): What, Where, Why it matters, Suggested fix",
     ),
+    detailFile: optionalStringFlag(
+      "detail-file",
+      "path to Markdown detail (recommended for multiline text)",
+    ),
     path: optionalStringFlag("path", "file or folder it concerns"),
     from: optionalStringFlag("from", "item it was noticed while working on, such as i3"),
     source: optionalStringFlag("source", "where it came from, such as retro:fix-a"),
@@ -1882,23 +1887,37 @@ const findingAddCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      Effect.flatMap(domainOfCaller(Option.getOrUndefined(options.domain)), (domain) =>
-        findingAdd(config, domain, {
+      Effect.gen(function* () {
+        const file = Option.getOrUndefined(options.detailFile);
+        const markdown = Option.getOrUndefined(options.detailMd);
+        if (file !== undefined && markdown !== undefined)
+          return yield* new Refused({
+            message: "--detail-file and --detail-md cannot be combined",
+          });
+        const detailMarkdown =
+          file === undefined
+            ? markdown
+            : yield* Effect.tryPromise({
+                try: () => Bun.file(file).text(),
+                catch: () => new Refused({ message: `cannot read detail file: ${file}` }),
+              });
+        const domain = yield* domainOfCaller(Option.getOrUndefined(options.domain));
+        return yield* findingAdd(config, domain, {
           kind: options.kind as "issue" | "opportunity",
           title: options.title,
           detail: Option.getOrUndefined(options.detail),
-          detailMarkdown: Option.getOrUndefined(options.detailMd),
+          detailMarkdown,
           path: Option.getOrUndefined(options.path),
           from: Option.getOrUndefined(options.from),
           source: Option.getOrUndefined(options.source),
           json: options.json,
           now: new Date().toISOString(),
-        }),
-      ),
+        });
+      }),
     ),
 ).pipe(
   Command.withDescription(
-    `add an open finding; delegates may run this. Prints its short id (f1, f2, ... ). Refused without a detail: --detail-md with ${FINDING_DETAIL_SHAPE}`,
+    `add an open finding; delegates may run this. Prints its short id (f1, f2, ... ). Refused without a detail: --detail-md or --detail-file with ${FINDING_DETAIL_SHAPE}`,
   ),
 );
 
