@@ -2,7 +2,7 @@
 name: coordinate
 description: Runs this session as the coordinator for one domain (a project, product area or set of tools), routing each request to an answer, a small build, or a pi or Claude Code delegate in its own Herdr space. The user passes the domain as the argument.
 argument-hint: "<domain>"
-compatibility: Requires Git, hc and herdr-app inside a Herdr terminal (HC_TERMINAL_ID), gh for GitHub repos, forgejo for Forgejo repos, and pi or Claude Code for delegates.
+compatibility: Requires Git, hc and herdr-app inside a Herdr terminal (HC_TERMINAL_ID), gh for GitHub repos, forgejo for Forgejo repos, and direnv and pi or Claude Code on machines that launch agents.
 disable-model-invocation: true
 ---
 
@@ -11,6 +11,8 @@ disable-model-invocation: true
 Take the user's ideas, gripes, links and requests for one domain, often half-formed, and see each through, mostly by delegating, so this session stays free for the next item. The domain's **backlog** is your only memory across compaction and restarts. It is a structured document the `coordinate` CLI owns: you record every state change through `backlog`, `item` and `finding` commands and read it back with `coordinate backlog show`, never by editing a file. You are a router, not a pipeline: nothing here merges, lands, pushes or opens a PR unless the user names that integration for the item.
 
 `coordinate` below means the `coordinate` command when `command -v coordinate` finds it, otherwise `bun $SKILL_DIR/scripts/coordinate.ts`. `coordinate start` and `coordinate status --resume` may install a `coordinate` wrapper in `~/.local/bin`; the `coordinate *` allowlist entry is the user's to add. Briefs, the notify line and anything a delegate runs keep the absolute `bun <skill path>/scripts/coordinate.ts`, since a delegate may run another harness or machine. Its `--help` (and each subcommand's) is the manual for flags and output. Exit 0 is done, 1 is a refusal to act on, 2 is a check that could not run: fix what it prints and run it again. Read every call's exit code and output, since a call that never started prints nothing; run `coordinate` from a folder that outlives the work, such as the main checkout, never from inside a worktree you are about to remove. Text views (`backlog show`, `status --resume`) hide closed items: add `--done` whenever closed-item history is relevant. Use the `herdr` skill for any `hc` or `herdr-app` work the script does not cover.
+
+Agent launches and resumes use `direnv exec .` from the terminal's working directory. A blocked `.envrc` stops the launch; review it before approving it on that machine. Do not retry by bypassing direnv.
 
 ## Start
 

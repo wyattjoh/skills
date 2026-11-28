@@ -1374,6 +1374,9 @@ describe("spawn", () => {
       "fleet.harness=claude",
     ]);
     expect(agent).toEqual([
+      "direnv",
+      "exec",
+      ".",
       "claude",
       "--session-id",
       session,
@@ -1675,10 +1678,14 @@ describe("spawn", () => {
     );
     const run = fake.calls.map((call) => call.argv).find((argv) => argv[1] === "run") ?? [];
     const agent = run.slice(run.indexOf("--") + 5);
+    const session = agent[agent.indexOf("--session-id") + 1] ?? "";
     expect(agent).toEqual([
+      "direnv",
+      "exec",
+      ".",
       "pi",
       "--session-id",
-      agent[2] ?? "",
+      session,
       "--name",
       "tasks-coordinator",
       "--model",
@@ -1690,7 +1697,7 @@ describe("spawn", () => {
     expect(run.filter((arg) => arg.startsWith("fleet."))).toEqual([
       "fleet.role=coordinator",
       "fleet.domain=tasks",
-      `fleet.session=${agent[2] ?? ""}`,
+      `fleet.session=${session}`,
       "fleet.harness=pi",
     ]);
   });

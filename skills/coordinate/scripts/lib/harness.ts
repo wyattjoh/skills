@@ -130,15 +130,15 @@ export const agentArgv = (spec: LaunchSpec): string[] => {
 };
 
 /**
- * Wrap argv in the user's login shell, so the agent gets the PATH their own terminals have.
- * The shell becomes the agent (`exec`), so the terminal ends when the agent exits.
+ * Use the user's login shell for PATH, then load the launch directory's environment explicitly:
+ * `exec` skips the interactive prompt where the direnv hook would otherwise run.
  * @param shell Login shell path.
  * @param argv Agent argv.
  * @returns Wrapped argv.
  */
 export const inLoginShell = (shell: string, argv: readonly string[]): string[] => {
   const posix = /\/(zsh|bash|sh|ksh|dash)$/.test(shell) ? shell : "/bin/sh";
-  return [posix, "-lic", 'exec "$@"', posix, ...argv];
+  return [posix, "-lic", 'exec "$@"', posix, "direnv", "exec", ".", ...argv];
 };
 
 /**

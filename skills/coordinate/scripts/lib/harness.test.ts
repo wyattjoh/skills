@@ -99,12 +99,15 @@ describe("agentArgv", () => {
 });
 
 describe("inLoginShell", () => {
-  it("execs the agent through a POSIX login shell", () => {
+  it("loads direnv in the launch directory before execing the agent", () => {
     expect(inLoginShell("/bin/zsh", ["pi"])).toEqual([
       "/bin/zsh",
       "-lic",
       'exec "$@"',
       "/bin/zsh",
+      "direnv",
+      "exec",
+      ".",
       "pi",
     ]);
     expect(inLoginShell("/usr/bin/fish", ["pi"])).toEqual([
@@ -112,6 +115,9 @@ describe("inLoginShell", () => {
       "-lic",
       'exec "$@"',
       "/bin/sh",
+      "direnv",
+      "exec",
+      ".",
       "pi",
     ]);
   });
