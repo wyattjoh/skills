@@ -130,15 +130,17 @@ export const agentArgv = (spec: LaunchSpec): string[] => {
 };
 
 /**
- * Use the user's login shell for PATH, then load the launch directory's environment explicitly:
- * `exec` skips the interactive prompt where the direnv hook would otherwise run.
+ * Use the user's login shell for PATH. Load the launch directory's environment when direnv is
+ * installed, since `exec` skips the prompt hook. A direnv failure must not fall back to the agent.
  * @param shell Login shell path.
  * @param argv Agent argv.
  * @returns Wrapped argv.
  */
 export const inLoginShell = (shell: string, argv: readonly string[]): string[] => {
   const posix = /\/(zsh|bash|sh|ksh|dash)$/.test(shell) ? shell : "/bin/sh";
-  return [posix, "-lic", 'exec "$@"', posix, "direnv", "exec", ".", ...argv];
+  const launch =
+    'if command -v direnv >/dev/null 2>&1; then exec direnv exec . "$@"; fi; exec "$@"';
+  return [posix, "-lic", launch, posix, ...argv];
 };
 
 /**

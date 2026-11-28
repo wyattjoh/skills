@@ -1374,9 +1374,6 @@ describe("spawn", () => {
       "fleet.harness=claude",
     ]);
     expect(agent).toEqual([
-      "direnv",
-      "exec",
-      ".",
       "claude",
       "--session-id",
       session,
@@ -1680,9 +1677,6 @@ describe("spawn", () => {
     const agent = run.slice(run.indexOf("--") + 5);
     const session = agent[agent.indexOf("--session-id") + 1] ?? "";
     expect(agent).toEqual([
-      "direnv",
-      "exec",
-      ".",
       "pi",
       "--session-id",
       session,
