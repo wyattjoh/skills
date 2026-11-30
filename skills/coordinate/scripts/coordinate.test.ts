@@ -249,6 +249,142 @@ eachBackend("coordinate CLI stop", () => {
   }, 30_000);
 });
 
+eachBackend("coordinate CLI asks", () => {
+  it("records multiple item and finding asks while printing complete question prompts", () => {
+    const state = tempDir("coordinate-ask-cli-");
+    made.push(state);
+    const env = cliEnv(state, COORDINATOR);
+    const run = (args: string[]): Result => {
+      const result = Bun.spawnSync(["bun", cli, ...args], {
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 10_000,
+      });
+      return {
+        args,
+        exit: result.exitCode ?? 1,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+      };
+    };
+    expect(run(["start", "app"]).exit).toBe(0);
+    expect(run(["item", "add", "choose a store", "--domain", "app"]).exit).toBe(0);
+    const first = run([
+      "ask",
+      "--kind",
+      "item",
+      "i1",
+      "--question",
+      "Which store?",
+      "--context-md",
+      "Need a local database",
+      "--option-md",
+      "SQLite :: embedded",
+      "--option-md",
+      "Postgres :: hosted",
+      "--rec",
+      "SQLite",
+      "--why-md",
+      "it avoids another service",
+      "--domain",
+      "app",
+    ]);
+    expect(first.exit).toBe(0);
+    expect(first.stdout).toContain("Open ask a1 on i1:");
+    expect(first.stdout).toContain("Question: Which store?");
+    expect(first.stdout).toContain("Context: Need a local database");
+    expect(first.stdout).toContain("- SQLite: embedded");
+    expect(first.stdout).toContain("Recommended: SQLite, it avoids another service");
+
+    const second = run([
+      "ask",
+      "--kind",
+      "item",
+      "i1",
+      "--question",
+      "Should backups be automatic?",
+      "--domain",
+      "app",
+    ]);
+    expect(second.exit).toBe(0);
+    expect(second.stdout).toContain("Open ask a2 on i1:");
+    expect(
+      run(["ask-check", "--question", "Which store?", "--question", "Should backups be automatic?"])
+        .exit,
+    ).toBe(0);
+    const unmatched = run(["ask-check", "--question", "Can we proceed?"]);
+    expect(unmatched.exit).toBe(1);
+    expect(unmatched.stderr).toContain("refused: no open ask matches");
+    expect(
+      run([
+        "finding",
+        "add",
+        "review backup policy",
+        "--kind",
+        "issue",
+        "--detail-md",
+        "**What**: needs a decision\n\n**Where**: release checklist\n\n**Why it matters**: deployment may miss backups\n\n**Suggested fix**: decide the release requirement",
+        "--domain",
+        "app",
+      ]).exit,
+    ).toBe(0);
+    const findingAsk = run([
+      "ask",
+      "--kind",
+      "finding",
+      "f2",
+      "--question",
+      "Should this finding block release?",
+      "--option-md",
+      "Yes",
+      "--option-md",
+      "No",
+      "--rec",
+      "No",
+      "--domain",
+      "app",
+    ]);
+    expect(findingAsk.exit).toBe(0);
+    expect(findingAsk.stdout).toContain("Open ask a3 on f2:");
+    const rendered = run(["backlog", "show", "--domain", "app"]).stdout;
+    expect(rendered).toContain("  - ask a1: Which store?");
+    expect(rendered).toContain("  - ask a2: Should backups be automatic?");
+    expect(rendered).toContain("  - ask a3: Should this finding block release?");
+    const askedBacklog = JSON.parse(
+      run(["backlog", "show", "--json", "--domain", "app"]).stdout,
+    ) as { findings: { asks?: unknown[] }[] };
+    const firstFindingAsk = askedBacklog.findings[0]?.asks?.[0];
+    if (firstFindingAsk === undefined) throw new Error("finding ask should be recorded");
+    const expectedAsk = JSON.stringify(firstFindingAsk);
+    const answered = run([
+      "finding",
+      "answer",
+      "f2",
+      "--ask-id",
+      "a3",
+      "--expected-ask",
+      expectedAsk,
+      "--answer",
+      "No",
+      "--domain",
+      "app",
+    ]);
+    expect(answered.exit).toBe(0);
+    expect(answered.stdout).toContain("answered a3 on f2: No");
+    const backlog = JSON.parse(run(["backlog", "show", "--json", "--domain", "app"]).stdout) as {
+      items: { asks?: { id: string }[]; ask: unknown; status: string }[];
+      findings: { asks?: { id: string }[]; answered?: { id: string; answer?: string }[] }[];
+    };
+    expect(backlog.items[0]).toMatchObject({
+      asks: [{ id: "a1" }, { id: "a2" }],
+      status: "waiting-user",
+    });
+    expect(backlog.findings[0]?.asks).toEqual([]);
+    expect(backlog.findings[0]?.answered).toMatchObject([{ id: "a3", answer: "No" }]);
+  }, 30_000);
+});
+
 eachBackend("coordinate CLI answer notes", () => {
   it("accepts notes for answer and update, renders them, and preserves Discuss", () => {
     const state = tempDir("coordinate-note-cli-");

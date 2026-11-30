@@ -159,7 +159,9 @@ export const groupItems = (
   order: ItemOrder = DEFAULT_ITEM_ORDER,
   other: (domain: string) => Backlog | undefined = () => undefined,
 ): ItemGroup[] => {
-  const shown = backlog.items.filter((item) => item.ask === null);
+  const shown = backlog.items.filter((item) =>
+    item.asks === undefined ? item.ask === null : item.asks.length === 0,
+  );
   const blockedItems = shown.filter((item) => isItemBlocked(item, backlog, other));
   const blocked = new Set(blockedItems.map((item) => item.id));
   const byId = new Map(shown.map((item) => [item.id, item] as const));
@@ -212,6 +214,37 @@ export const isItemBlocked = (
  */
 export const openFindings = (backlog: Backlog): Finding[] =>
   backlog.findings.filter((finding) => finding.status === "open");
+
+/**
+ * An open ask attached to an item or finding, with the record that owns it.
+ */
+export type WaitingAsk =
+  | { record: Item; recordKind: "item"; ask: Ask }
+  | { record: Finding; recordKind: "finding"; ask: Ask };
+
+/**
+ * Collect every pending ask in document order, items before findings.
+ * @param backlog A validated document.
+ * @returns Each pending ask with its owning record.
+ */
+export const waitingAsks = (backlog: Backlog): WaitingAsk[] => [
+  ...backlog.items.flatMap((record) =>
+    record.status === "done" || record.status === "dismissed"
+      ? []
+      : (record.asks === undefined ? (record.ask == null ? [] : [record.ask]) : record.asks).map(
+          (ask) => ({
+            record,
+            recordKind: "item" as const,
+            ask,
+          }),
+        ),
+  ),
+  ...backlog.findings.flatMap((record) =>
+    record.status === "open"
+      ? (record.asks ?? []).map((ask) => ({ record, recordKind: "finding" as const, ask }))
+      : [],
+  ),
+];
 
 /**
  * A non-empty group of open findings sharing one kind.
@@ -1614,14 +1647,18 @@ export const boundaryCommand = (
 });
 
 /**
- * The command that records an answer: `coordinate item answer`, the one backlog change the CLI
- * accepts from outside a Herdr terminal. `env -u HC_TERMINAL_ID` makes the panel that caller
- * even when the app itself was started from a terminal, and `--` keeps an answer that starts
- * with a dash from reading as a flag.
+ * The command that records an item or finding answer, the backlog changes the CLI accepts from
+ * outside a Herdr terminal. `env -u HC_TERMINAL_ID` makes the panel that caller even when the app
+ * itself was started from a terminal, and `--` keeps an item answer that starts with a dash from
+ * reading as a flag.
  * @param home The user's home directory.
  * @param domain The item's domain.
- * @param id The item id.
+ * @param id The item or finding id.
  * @param answer The answer, one line.
+ * @param note The optional item-answer note.
+ * @param expectedAsk The snapshot of the specific ask shown to the user.
+ * @param askId The specific open ask id.
+ * @param recordKind The record kind.
  * @returns The program and its arguments for exec.
  */
 export const answerCommand = (
@@ -1631,20 +1668,37 @@ export const answerCommand = (
   answer: string,
   note: string | undefined,
   expectedAsk?: string,
+  askId?: string,
+  recordKind: "item" | "finding" = "item",
 ): { command: string; args: string[] } => ({
   command: "/usr/bin/env",
-  args: [
-    ...cliPrefix(home),
-    "item",
-    "answer",
-    "--domain",
-    domain,
-    ...(note === undefined ? [] : ["--note", note]),
-    ...(expectedAsk === undefined ? [] : ["--expected-ask", expectedAsk]),
-    "--",
-    id,
-    answer,
-  ],
+  args:
+    recordKind === "finding"
+      ? [
+          ...cliPrefix(home),
+          "finding",
+          "answer",
+          "--domain",
+          domain,
+          "--ask-id",
+          askId ?? "",
+          ...(expectedAsk === undefined ? [] : ["--expected-ask", expectedAsk]),
+          `--answer=${answer}`,
+          id,
+        ]
+      : [
+          ...cliPrefix(home),
+          "item",
+          "answer",
+          "--domain",
+          domain,
+          ...(askId === undefined ? [] : ["--ask-id", askId]),
+          ...(note === undefined ? [] : ["--note", note]),
+          ...(expectedAsk === undefined ? [] : ["--expected-ask", expectedAsk]),
+          "--",
+          id,
+          answer,
+        ],
 });
 
 /**
@@ -2025,7 +2079,7 @@ export type AnswerDraft = {
  * @returns The key.
  */
 export const draftKey = (domain: string, item: Item, ask: Ask): string =>
-  `${domain}\0${item.id}\0${questionOf(ask)}`;
+  `${domain}\0${item.id}\0${ask.id ?? questionOf(ask)}`;
 
 /**
  * Inline Markdown made safe to render as one line: whitespace runs, line breaks included, become

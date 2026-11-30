@@ -564,6 +564,78 @@ test("separates asked items from status groups and keeps each item row unique", 
   ]);
 });
 
+test("answers a finding ask from Waiting on you through the finding CLI", async () => {
+  focusDomain("alpha");
+  const original = withFindings();
+  const ask = {
+    id: "a1",
+    question: "Block the release?",
+    context: null,
+    options: ["Yes", "No"],
+    rec: "No",
+    recReason: null,
+    discuss: null,
+  };
+  const backlog: Backlog = {
+    ...original,
+    nextAskId: 2,
+    findings: original.findings.map((finding) =>
+      finding.id === "f2" ? { ...finding, asks: [ask] } : finding,
+    ),
+  };
+  host.files.set(DOC, JSON.stringify(backlog));
+  const { ctx, view, render } = await mount();
+  get(render(), "waiting-ask-a1").click!({}, ctx.cx);
+  measureFlow(render(), ctx.cx, render, [{ id: "f2", expandedHeight: 240 }]);
+  get(render(), "answer-flow-ask-f2-option-1").click!({}, ctx.cx);
+  get(render(), "answer-flow-ask-f2-answer-submit").click!({}, ctx.cx);
+  ctx.tick(600);
+  await settle();
+  get(render(), "answer-flow-send").click!({}, ctx.cx);
+  await settle();
+
+  expect(host.execs.filter(({ args }) => args.includes("answer"))).toEqual([
+    {
+      command: "/usr/bin/env",
+      args: [
+        "-u",
+        "HC_TERMINAL_ID",
+        "bun",
+        "/Users/test/.claude/skills/coordinate/scripts/coordinate.ts",
+        "finding",
+        "answer",
+        "--domain",
+        "alpha",
+        "--ask-id",
+        "a1",
+        "--expected-ask",
+        JSON.stringify(ask),
+        "--answer=No",
+        "f2",
+      ],
+    },
+  ]);
+  expect(view.answerQueues.size).toBe(0);
+});
+
+test("hides the Waiting on you card when no items have open asks", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(recordAnswer(everyStatus(), "i1", "Coordinate backlog")));
+  const { render } = await mount();
+  const root = render();
+  expect(ids(root, "waiting-header")).toEqual([]);
+  expect(ids(root, "item-")).toEqual([
+    "item-i1",
+    "item-i2",
+    "item-i3",
+    "item-i5",
+    "item-i4",
+    "item-i6",
+    "item-i7",
+    "item-i8",
+  ]);
+});
+
 test("answered items get a distinct group, flagged when the coordinator is offline", async () => {
   focusDomain("alpha");
   const backlog = add(everyStatus(), "Answered item", { status: "answered" });
@@ -652,6 +724,10 @@ test("answer-flow cards share an item header while the body expands beneath it",
               ...item,
               title,
               ask: { ...item.ask, context: "Additional details for the question." },
+              asks: item.asks?.map((ask) => ({
+                ...ask,
+                context: "Additional details for the question.",
+              })),
             }
           : item,
       ),
@@ -1210,7 +1286,14 @@ test("answer-flow questions rule their choices off without a bottom action bar",
       ...backlog,
       items: backlog.items.map((item) =>
         item.id === "i1" && item.ask !== null
-          ? { ...item, ask: { ...item.ask, optionDetails: ["Yes detail", "No detail"] } }
+          ? {
+              ...item,
+              ask: { ...item.ask, optionDetails: ["Yes detail", "No detail"] },
+              asks: item.asks?.map((ask) => ({
+                ...ask,
+                optionDetails: ["Yes detail", "No detail"],
+              })),
+            }
           : item,
       ),
     }),
@@ -2422,20 +2505,23 @@ const withAsk = (): Backlog => {
 const withManyAsks = (count: number, recReason: string | null = null): Backlog => {
   let backlog: Backlog = emptyBacklog("alpha", null);
   for (let index = 1; index <= count; index += 1) {
+    const ask = {
+      id: `a${index}`,
+      question: `Question ${index}?`,
+      context: null,
+      options: ["Yes", "No"],
+      optionDetails: ["", ""],
+      rec: "Yes",
+      recReason: index === 1 ? recReason : null,
+      discuss: null,
+    };
     backlog = add(backlog, `Question ${index}`, {
       status: "waiting-user",
-      ask: {
-        question: `Question ${index}?`,
-        context: null,
-        options: ["Yes", "No"],
-        optionDetails: ["", ""],
-        rec: "Yes",
-        recReason: index === 1 ? recReason : null,
-        discuss: null,
-      },
+      ask,
+      asks: [ask],
     });
   }
-  return backlog;
+  return { ...backlog, nextAskId: count + 1 };
 };
 
 test("ask detail rows use the surface token and put the recommended option first", async () => {
@@ -2777,28 +2863,34 @@ test("loads legacy items without answered history as empty history", async () =>
   if (view.doc.kind === "loaded") expect(view.doc.backlog.items[0]?.answered).toEqual([]);
 });
 
-const expectedAsk = (question = "Which title?") =>
-  JSON.stringify(
-    question.startsWith("Question ")
-      ? {
-          question,
-          context: null,
-          options: ["Yes", "No"],
-          optionDetails: ["", ""],
-          rec: "Yes",
-          recReason: null,
-          discuss: null,
-        }
-      : {
-          question,
-          context: "It shows in the tab row",
-          options: ["Coordinate backlog", "Backlog", "Queue"],
-          optionDetails: ["Long form for the tab", "Short and clear", "A neutral alternative"],
-          rec: "Backlog",
-          recReason: "fits the pill",
-          discuss: null,
-        },
+const expectedAsk = (question = "Which title?") => {
+  const idFirst = question.startsWith("Question ");
+  const askNumber = question.startsWith("Question ")
+    ? (question.slice("Question ".length).split("?")[0] ?? "1")
+    : "1";
+  const ask = question.startsWith("Question ")
+    ? {
+        question,
+        context: null,
+        options: ["Yes", "No"],
+        optionDetails: ["", ""],
+        rec: "Yes",
+        recReason: null,
+        discuss: null,
+      }
+    : {
+        question,
+        context: "It shows in the tab row",
+        options: ["Coordinate backlog", "Backlog", "Queue"],
+        optionDetails: ["Long form for the tab", "Short and clear", "A neutral alternative"],
+        rec: "Backlog",
+        recReason: "fits the pill",
+        discuss: null,
+      };
+  return JSON.stringify(
+    idFirst ? { id: `a${askNumber}`, ...ask } : { ...ask, id: `a${askNumber}` },
   );
+};
 
 const answerArgs = (id: string, answer: string, note?: string, expected = expectedAsk()) => [
   "-u",
@@ -2809,6 +2901,8 @@ const answerArgs = (id: string, answer: string, note?: string, expected = expect
   "answer",
   "--domain",
   "alpha",
+  "--ask-id",
+  `a${id.slice(1)}`,
   ...(note === undefined ? [] : ["--note", note]),
   "--expected-ask",
   expected,

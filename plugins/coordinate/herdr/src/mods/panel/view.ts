@@ -126,6 +126,7 @@ import type {
   QueuedEntry,
   Screen,
   WikiPage,
+  WaitingAsk,
 } from "./model.ts";
 import { layoutAnswerFlowCards } from "./answer-flow.ts";
 
@@ -174,6 +175,8 @@ export type PanelModel = {
   openWikiPage: (name: string, cx: Context) => void;
   // The active list page, or undefined while the domain's main list is shown.
   page: DomainPage["kind"] | undefined;
+  // Every open ask, across items and findings, for the Waiting on you card.
+  waiting: WaitingAsk[];
   // The open findings.
   findings: Finding[];
   // The finding whose detail screen is on top of the lists, if any, the item it came from and
@@ -208,7 +211,7 @@ export type PanelModel = {
   askExpanded: (item: Item, index: number) => boolean;
   toggleAsk: (item: Item, index: number, cx: Context) => void;
   flow: AnswerFlowModel | undefined;
-  openWaiting: (item: Item, cx: Context) => void;
+  openWaiting: (record: Item | Finding, askId: string, cx: Context) => void;
   // Boundary paths can be edited on either card.
   boundary: BoundaryModel;
   // Edit and Delete on the shown domain's text fields.
@@ -679,25 +682,37 @@ const waitingAccentMark = (t: Theme, id: string): Element =>
     .rounded(2)
     .bg(t.accent);
 
-const waitingItemRow = (t: Theme, item: Item, model: PanelModel): Element =>
-  itemRow(
-    t,
-    item,
-    model.delegates.byItem.get(item.id) ?? [],
-    model.openWaiting,
-    waitingAccentMark(t, `waiting-accent-${item.id}`),
-  );
+const waitingAskRow = (t: Theme, entry: WaitingAsk, model: PanelModel): Element => {
+  const record = entry.record;
+  const id = entry.ask.id ?? record.id;
+  const firstItemAsk =
+    entry.recordKind === "item" &&
+    (entry.record.asks?.[0]?.id ?? entry.record.ask?.id ?? entry.record.id) === id;
+  const rowId = firstItemAsk ? `item-${record.id}` : `waiting-ask-${id}`;
+  const label = record.id;
+  const title = questionOf(entry.ask);
+  const open = (cx: Context) => model.openWaiting(record, id, cx);
+  return listRow(t, {
+    id: rowId,
+    label,
+    title,
+    height: ROW.compact,
+    mark: waitingAccentMark(t, `waiting-accent-${firstItemAsk ? record.id : id}`),
+    trailing: [small(t, t.muted, id)],
+    onClick: open,
+  });
+};
 
 const waitingCard = (t: Theme, model: PanelModel): Element[] => {
   if (model.doc.kind !== "loaded") return [];
-  const items = model.doc.backlog.items.filter((item) => item.ask !== null);
-  if (items.length === 0) return [];
+  const asks = model.waiting;
+  if (asks.length === 0) return [];
   return [
     cardSection(
       waitingHeader(t),
       card(t, "waiting").children(
-        pagedRows(t, "waiting", items, model, ROW.compact, (item) =>
-          waitingItemRow(t, item, model),
+        pagedRows(t, "waiting", asks, model, ROW.compact, (entry) =>
+          waitingAskRow(t, entry, model),
         ),
       ),
     ),

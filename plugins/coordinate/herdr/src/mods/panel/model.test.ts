@@ -27,6 +27,7 @@ import {
   formatFindingCounts,
   groupFindings,
   groupItems,
+  waitingAsks,
   promotedItemId,
   mergeEnded,
   outboxOutput,
@@ -78,6 +79,15 @@ import type {
 
 const loaded: DocumentState = { kind: "loaded", backlog: emptyBacklog("alpha", null) };
 const invalid: DocumentState = { kind: "invalid", reason: "items must be a list" };
+const makeAsk = (id: string) => ({
+  id,
+  question: `Question ${id}?`,
+  context: null,
+  options: [],
+  rec: null,
+  recReason: null,
+  discuss: null,
+});
 const shown = new Map<string, DocumentState>([
   ["alpha", loaded],
   ["beta", invalid],
@@ -244,6 +254,22 @@ test("trailOf links the home icon and domain, then leaves the current page or re
     },
     { id: "crumb-finding-f5", label: "f5", to: undefined, icon: undefined },
   ]);
+});
+
+test("collects pending asks from items and findings in record order", () => {
+  const backlog = emptyBacklog("alpha", null);
+  const item = addItem(backlog, { title: "Item", now: "2026-11-23T00:00:00.000Z" }).value;
+  const itemWithAsks = { ...item, ask: null, asks: [makeAsk("a1"), makeAsk("a2")] };
+  const record = { ...finding("f1", "issue"), asks: [makeAsk("a3")] };
+  const actual = waitingAsks({ ...backlog, items: [itemWithAsks], findings: [record] });
+  expect(
+    actual.map(({ recordKind, record: owner, ask: pending }) => [recordKind, owner.id, pending.id]),
+  ).toEqual([
+    ["item", "i1", "a1"],
+    ["item", "i1", "a2"],
+    ["finding", "f1", "a3"],
+  ]);
+  expect(groupItems({ ...backlog, items: [itemWithAsks] })).toEqual([]);
 });
 
 test("groups open findings by kind and formats singular and plural counts", () => {
@@ -1418,10 +1444,48 @@ test("passes the hc the build baked to every CLI call, and nothing when none was
         "a",
         undefined,
         '{"question":"Exact question?"}',
-      ).args.slice(-6),
+        "a1",
+      ).args.slice(-8),
     ]).toEqual([
       ["-u", "HC_TERMINAL_ID", "COORDINATE_HC=/Users/test/.local/bin/hc", "bun", cli],
-      ["alpha", "--expected-ask", '{"question":"Exact question?"}', "--", "i1", "a"],
+      [
+        "alpha",
+        "--ask-id",
+        "a1",
+        "--expected-ask",
+        '{"question":"Exact question?"}',
+        "--",
+        "i1",
+        "a",
+      ],
+    ]);
+    expect(
+      answerCommand(
+        home,
+        "alpha",
+        "f2",
+        "No",
+        undefined,
+        '{"id":"a3","question":"Exact finding question?"}',
+        "a3",
+        "finding",
+      ).args,
+    ).toEqual([
+      "-u",
+      "HC_TERMINAL_ID",
+      "COORDINATE_HC=/Users/test/.local/bin/hc",
+      "bun",
+      cli,
+      "finding",
+      "answer",
+      "--domain",
+      "alpha",
+      "--ask-id",
+      "a3",
+      "--expected-ask",
+      '{"id":"a3","question":"Exact finding question?"}',
+      "--answer=No",
+      "f2",
     ]);
   } finally {
     delete scope.COORDINATE_HC;

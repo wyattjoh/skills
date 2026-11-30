@@ -156,6 +156,7 @@ export const closeItem = (
     ...without(without(found, "outcomeMarkdown"), "startRequested"),
     status: input.dismissed ? "dismissed" : "done",
     ask: null,
+    ...(found.asks === undefined && found.ask === null ? {} : { asks: [] }),
     closedAt: input.now,
     ...outcome,
   };
@@ -284,6 +285,67 @@ export const addFinding = (
  * @param input Finding id, outcome, whether it was dismissed, and the time as an ISO string.
  * @returns The next document and the closed finding.
  */
+export const addAskToFinding = (backlog: Backlog, input: ItemUpdate): OpResult<Finding> => {
+  const finding = backlog.findings.find((entry) => entry.id === input.id);
+  if (!finding) return { ok: false, reason: `no finding ${input.id} in ${backlog.domain}` };
+  if (finding.status !== "open")
+    return { ok: false, reason: `${input.id} is already ${finding.status}` };
+  const ask = askOf(input);
+  if (!ask) return { ok: false, reason: "an ask needs --ask or --ask-md" };
+  if (typeof ask === "string") return { ok: false, reason: ask };
+  const added = { ...ask, id: `a${backlog.nextAskId ?? 1}` };
+  const updated = { ...finding, asks: [...(finding.asks ?? []), added] };
+  return {
+    ok: true,
+    backlog: {
+      ...backlog,
+      findings: backlog.findings.map((entry) => (entry.id === finding.id ? updated : entry)),
+      nextAskId: (backlog.nextAskId ?? 1) + 1,
+    },
+    value: updated,
+  };
+};
+
+export const answerFinding = (
+  backlog: Backlog,
+  input: { id: string; askId: string; answer: string; expectedAsk?: string; now: string },
+): OpResult<Finding> => {
+  const finding = backlog.findings.find((entry) => entry.id === input.id);
+  if (!finding) return { ok: false, reason: `no finding ${input.id} in ${backlog.domain}` };
+  const asks = finding.asks ?? [];
+  const ask = asks.find((entry) => entry.id === input.askId);
+  if (!ask) return { ok: false, reason: `${input.id} has no open ask ${input.askId}` };
+  if (input.expectedAsk !== undefined) {
+    let expectedAsk: unknown;
+    try {
+      expectedAsk = JSON.parse(input.expectedAsk);
+    } catch {
+      return { ok: false, reason: "--expected-ask must be a JSON snapshot of the displayed ask" };
+    }
+    if (canonicalJson(ask) !== canonicalJson(expectedAsk))
+      return { ok: false, reason: `${input.id}'s ask changed; refresh it before answering` };
+  }
+  const answer = input.answer.trim();
+  if (!answer) return { ok: false, reason: "answer is empty" };
+  if (/[\\r\\n]/.test(answer)) return { ok: false, reason: "answer must be one line" };
+  const updated: Finding = {
+    ...finding,
+    asks: asks.filter((entry) => entry.id !== ask.id),
+    answered: [
+      ...(finding.answered ?? []),
+      { ...ask, discuss: null, answer, note: null, answeredAt: input.now.slice(0, 10) },
+    ],
+  };
+  return {
+    ok: true,
+    backlog: {
+      ...backlog,
+      findings: backlog.findings.map((entry) => (entry.id === finding.id ? updated : entry)),
+    },
+    value: updated,
+  };
+};
+
 export const closeFinding = (
   backlog: Backlog,
   input: {
@@ -303,6 +365,7 @@ export const closeFinding = (
   const finding: Finding = {
     ...without(found, "outcomeMarkdown"),
     status: input.dismissed ? "dismissed" : "acted",
+    ...(found.asks === undefined ? {} : { asks: [] }),
     closedAt: input.now,
     ...outcome,
   };
@@ -333,14 +396,28 @@ export const promoteFinding = (
     return { ok: false, reason: `${input.id} is already ${found.status}` };
   const added = addItem(backlog, { title: input.title ?? found.title, now: input.now });
   if (!added.ok) return added;
-  const closed = closeFinding(added.backlog, {
+  const asks = found.asks ?? [];
+  const item =
+    asks.length === 0
+      ? added.value
+      : {
+          ...added.value,
+          status: "waiting-user" as const,
+          ask: asks[0] ?? null,
+          asks,
+        };
+  const promoted = {
+    ...added.backlog,
+    items: added.backlog.items.map((entry) => (entry.id === item.id ? item : entry)),
+  };
+  const closed = closeFinding(promoted, {
     id: found.id,
     outcome: `promoted to ${added.value.id}`,
     dismissed: false,
     now: input.now,
   });
   if (!closed.ok) return closed;
-  return { ok: true, backlog: closed.backlog, value: { item: added.value, finding: closed.value } };
+  return { ok: true, backlog: closed.backlog, value: { item, finding: closed.value } };
 };
 
 /**
@@ -349,6 +426,8 @@ export const promoteFinding = (
  */
 export type ItemUpdate = {
   id: string;
+  askId?: string | undefined;
+  appendAsk?: boolean | undefined;
   status: ItemStatus | undefined;
   outcome: string | undefined;
   outcomeMarkdown?: string | undefined;
@@ -475,7 +554,7 @@ const parseOptions = (
 /**
  * The ask an update attaches: undefined when it sets none, or why its parts do not fit together.
  */
-const askOf = (input: ItemUpdate): Ask | undefined | string => {
+export const askOf = (input: ItemUpdate): Ask | undefined | string => {
   const optionsMarkdown = input.optionsMarkdown ?? [];
   const question = proseInput("ask", input.ask, input.askMarkdown, true);
   if (typeof question === "string") return question;
@@ -597,17 +676,15 @@ const nextBlockers = (
 export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> => {
   const found = backlog.items.find((item) => item.id === input.id);
   if (!found) return refuse(`no item ${input.id} in ${backlog.domain}`);
+  let expectedAsk: unknown;
   if (input.expectedAsk !== undefined) {
     if (input.answer === undefined && input.answerMarkdown === undefined)
       return refuse("--expected-ask needs --answer or --answer-md");
-    let expectedAsk: unknown;
     try {
       expectedAsk = JSON.parse(input.expectedAsk);
     } catch {
       return refuse("--expected-ask must be a JSON snapshot of the displayed ask");
     }
-    if (!found.ask || canonicalJson(found.ask) !== canonicalJson(expectedAsk))
-      return refuse(`${input.id}'s ask changed; refresh it before answering`);
   }
   const decidedMarkdown = input.decidedMarkdown ?? [];
   const unchanged =
@@ -642,8 +719,9 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
     firstProblem("touch", input.touch) ??
     firstProblem("untouch", input.untouch);
   if (problem) return refuse(problem);
-  const asked = askOf(input);
-  if (typeof asked === "string") return refuse(asked);
+  const rawAsk = askOf(input);
+  if (typeof rawAsk === "string") return refuse(rawAsk);
+  const asked = rawAsk === undefined ? undefined : { ...rawAsk, id: `a${backlog.nextAskId ?? 1}` };
   const answer = proseInput("answer", input.answer, input.answerMarkdown, true);
   if (typeof answer === "string") return refuse(answer);
   const note = proseInput("note", input.note, input.noteMarkdown, false);
@@ -651,10 +729,21 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
   const outcome = proseInput("outcome", input.outcome, input.outcomeMarkdown, false);
   if (typeof outcome === "string") return refuse(outcome);
   const answerText = answer === undefined ? undefined : (answer.text ?? answer.markdown);
+  const activeAsk =
+    input.askId === undefined
+      ? (found.ask ?? found.asks?.at(-1) ?? null)
+      : ((found.asks ?? []).find((entry) => entry.id === input.askId) ?? null);
+  if (input.askId !== undefined && activeAsk === null)
+    return refuse(`${input.id} has no open ask ${input.askId}`);
+  if (
+    input.expectedAsk !== undefined &&
+    (activeAsk === null || canonicalJson(activeAsk) !== canonicalJson(expectedAsk))
+  )
+    return refuse(`${input.id}'s ask changed; refresh it before answering`);
   if (answer?.text === null) {
     if (discussionNoteFromAnswer(answer.markdown) !== undefined)
       return refuse("a Discuss request is plain: pass it with --answer");
-    if (found.ask?.options.includes(answer.markdown))
+    if (activeAsk?.options.includes(answer.markdown))
       return refuse(`${answer.markdown} is an option label: pass it with --answer`);
   }
   const discussionAnswerNote =
@@ -669,7 +758,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
     return refuse(note.text === null ? "--note-md needs --answer" : "--note needs --answer");
   if (answerText !== undefined) {
     if (asked) return refuse("--answer and --ask cannot be combined");
-    if (!found.ask) return refuse(`${input.id} has no ask to answer`);
+    if (!activeAsk) return refuse(`${input.id} has no ask to answer`);
     const unanswerable = oneLine("answer", answerText);
     if (unanswerable) return refuse(unanswerable);
     if (
@@ -703,7 +792,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
   });
   const noteSource = note === undefined ? undefined : (note.text ?? note.markdown);
   let item: Item = {
-    ...without(found, "blockedBy"),
+    ...without(without(found, "blockedBy"), "asks"),
     ...(blockedBy.length === 0 ? {} : { blockedBy }),
     status:
       discussionNote !== undefined
@@ -716,21 +805,38 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
             : found.status)),
     touches,
     due: input.due === undefined ? found.due : input.due,
+    ...(() => {
+      const currentAsks = found.asks ?? (found.ask ? [found.ask] : []);
+      const answeredId = input.askId ?? activeAsk?.id ?? currentAsks.at(-1)?.id;
+      const asks =
+        asked !== undefined
+          ? input.appendAsk === true
+            ? [...currentAsks, asked]
+            : [asked]
+          : answerText !== undefined && discussionNote === undefined
+            ? currentAsks.filter((entry) => entry.id !== answeredId)
+            : discussionNote !== undefined && activeAsk !== null
+              ? currentAsks.map((entry) =>
+                  entry.id === activeAsk.id ? discussed(entry, discussionNote) : entry,
+                )
+              : currentAsks;
+      return asks.length === 0 ? {} : { asks };
+    })(),
     ask:
       asked ??
       (answerText === undefined
-        ? found.ask
+        ? (found.ask ?? found.asks?.at(-1) ?? null)
         : discussionNote === undefined
-          ? null
-          : found.ask === null
+          ? ((found.asks ?? []).filter((entry) => entry.id !== activeAsk?.id).at(-1) ?? null)
+          : activeAsk === null
             ? null
-            : discussed(found.ask, discussionNote)),
+            : discussed(activeAsk, discussionNote)),
     answered:
-      answer !== undefined && found.ask && discussionNote === undefined
+      answer !== undefined && activeAsk && discussionNote === undefined
         ? [
             ...found.answered,
             {
-              ...found.ask,
+              ...activeAsk,
               discuss: null,
               ...(answer.text === null
                 ? { answerMarkdown: answer.markdown }
@@ -743,13 +849,13 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
         : found.answered,
     decided: [
       ...found.decided,
-      ...(answerText !== undefined && found.ask
+      ...(answerText !== undefined && activeAsk
         ? [
             {
               text:
                 discussionNote === undefined
-                  ? `${answerDecision(questionOf(found.ask), answerText.trim())}${noteSource?.trim() ? `. Note: ${flatten(noteSource)}` : ""}`
-                  : discussionDecision(questionOf(found.ask), discussionNote),
+                  ? `${answerDecision(questionOf(activeAsk), answerText.trim())}${noteSource?.trim() ? `. Note: ${flatten(noteSource)}` : ""}`
+                  : discussionDecision(questionOf(activeAsk), discussionNote),
               at,
               ...(discussionNote === undefined
                 ? { source: input.answerSource ?? "coordinator" }
@@ -769,6 +875,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
       item = {
         ...without(item, "outcomeMarkdown"),
         ask: null,
+        ...(found.asks === undefined && found.ask === null ? {} : { asks: [] }),
         closedAt: input.now,
         outcome: null,
         outcomeMarkdown: outcome.markdown,
@@ -779,6 +886,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
       item = {
         ...without(item, "outcomeMarkdown"),
         ask: null,
+        ...(found.asks === undefined && found.ask === null ? {} : { asks: [] }),
         closedAt: input.now,
         outcome: outcome.text.trim(),
       };
@@ -805,6 +913,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
     backlog: {
       ...backlog,
       items: backlog.items.map((entry) => (entry.id === item.id ? item : entry)),
+      ...(asked === undefined ? {} : { nextAskId: (backlog.nextAskId ?? 1) + 1 }),
     },
     value: item,
   };

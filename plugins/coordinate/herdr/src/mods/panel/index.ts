@@ -54,6 +54,7 @@ import {
   endedDate,
   endedPath,
   groupItems,
+  waitingAsks,
   attentionCommand,
   parseAttentionSummary,
   DEFAULT_ITEM_ORDER,
@@ -122,6 +123,7 @@ import type {
   ItemOrder,
   ListingState,
   OutboxEvent,
+  WaitingAsk,
   PolicyDialogProps,
   QueuedEntry,
   Screen,
@@ -145,7 +147,7 @@ import {
   canStartItem,
   documentPath,
 } from "../../lib/store.ts";
-import type { Backlog, Finding, Item, ItemStatus } from "../../lib/store.ts";
+import type { Ask, Backlog, Finding, Item, ItemStatus } from "../../lib/store.ts";
 import { harnessPolicyDialog } from "./policy-dialog.ts";
 import type { HarnessPolicyEditorModel } from "./policy-dialog.ts";
 import { panel } from "./view.ts";
@@ -175,6 +177,57 @@ const emptyAttentionSummary = (): AttentionSummary => ({
   counts: { asks: 0, delegates: 0, queued: 0, unreachable: 0 },
   domains: [],
 });
+
+const flowAskId = (entry: WaitingAsk): string =>
+  (entry.record.asks?.length ?? 1) === 1 ? entry.record.id : (entry.ask.id ?? entry.record.id);
+
+const itemFromFinding = (
+  finding: Finding,
+  ask: Ask | null,
+  answered = finding.answered ?? [],
+): Item => ({
+  id: finding.id,
+  title: finding.title,
+  status: "waiting-user",
+  touches: [],
+  decided: [],
+  ask,
+  asks: ask === null ? [] : [ask],
+  answered,
+  due: null,
+  delegates: [],
+  createdAt: finding.createdAt ?? "",
+  closedAt: finding.closedAt,
+  outcome: finding.outcome,
+});
+
+const flowItem = (entry: WaitingAsk): Item =>
+  entry.recordKind === "item"
+    ? { ...entry.record, ask: entry.ask }
+    : itemFromFinding(entry.record, entry.ask, []);
+
+const flowItemFor = (backlog: Backlog, id: string): Item | undefined => {
+  const pending = waitingAsks(backlog).find((entry) => flowAskId(entry) === id);
+  if (pending !== undefined) return flowItem(pending);
+  const item = backlog.items.find((entry) => entry.id === id);
+  if (item !== undefined) {
+    const answered =
+      item.answered.find((entry) => entry.id === id) ??
+      (id === item.id ? item.answered.at(-1) : undefined);
+    if (answered !== undefined) return { ...item, ask: null, asks: [], answered: [answered] };
+    return id === item.id ? item : undefined;
+  }
+  const finding = backlog.findings.find((entry) => entry.id === id);
+  if (finding === undefined) return undefined;
+  const answered =
+    (finding.answered ?? []).find((entry) => entry.id === id) ??
+    (id === finding.id ? finding.answered?.at(-1) : undefined);
+  return answered === undefined
+    ? id === finding.id
+      ? itemFromFinding(finding, null)
+      : undefined
+    : itemFromFinding(finding, null, [answered]);
+};
 
 type DomainRead = {
   document: DocumentState;
@@ -794,11 +847,18 @@ export default class Panel extends View {
       document.kind !== "loaded"
     )
       return;
-    const items = new Map(document.backlog.items.map((item) => [item.id, item] as const));
-    const stateOf = (id: string): FlowAskState => {
-      const item = items.get(id);
-      return item === undefined ? "missing" : item.ask === null ? "cleared" : "open";
-    };
+    const waiting = waitingAsks(document.backlog);
+    const openIds = new Set(waiting.map(flowAskId));
+    const answeredIds = new Set(
+      [...document.backlog.items, ...document.backlog.findings].flatMap((record) => [
+        ...(record.answered ?? [])
+          .map((entry) => entry.id)
+          .filter((id): id is string => id !== undefined),
+        ...((record.answered ?? []).length > 0 ? [record.id] : []),
+      ]),
+    );
+    const stateOf = (id: string): FlowAskState =>
+      openIds.has(id) ? "open" : answeredIds.has(id) ? "cleared" : "missing";
     const { flow: repaired, dropped } = dropClearedQuestions(flow, stateOf, keep);
     let next = repaired;
     const currentId = next.ids[next.current];
@@ -812,7 +872,9 @@ export default class Panel extends View {
     this.answerFlow = next;
     for (const id of dropped) this.forgetAnswerFlowCard(domain, id);
     const id = next.ids[next.current];
-    if (id !== undefined) this.selected = { kind: "item", domain, id };
+    const entry = waiting.find((candidate) => flowAskId(candidate) === id);
+    if (entry !== undefined)
+      this.selected = { kind: entry.recordKind, domain, id: entry.record.id };
   }
 
   queueFor(domain: string | undefined): QueuedAnswer[] {
@@ -846,10 +908,12 @@ export default class Panel extends View {
   pruneAnswerQueue(domain: string, document: DocumentState) {
     const queue = this.queueFor(domain);
     if (this.answerSending === domain || document.kind !== "loaded" || queue.length === 0) return;
-    const items = new Map(document.backlog.items.map((item) => [item.id, item] as const));
+    const waiting = new Map(
+      waitingAsks(document.backlog).map((entry) => [flowAskId(entry), entry]),
+    );
     const stale = staleQueuedAnswers(queue, (id) => {
-      const item = items.get(id);
-      return item === undefined || item.ask === null ? undefined : draftKey(domain, item, item.ask);
+      const entry = waiting.get(id);
+      return entry === undefined ? undefined : draftKey(domain, flowItem(entry), entry.ask);
     });
     if (stale.length > 0) this.forgetQueued(domain, stale);
   }
@@ -1241,24 +1305,28 @@ export default class Panel extends View {
     this.go({ kind: "item", domain: this.domain, id: item.id }, cx);
   }
 
-  openWaiting(item: Item, cx: Context) {
+  openWaiting(record: Item | Finding, askId: string, cx: Context) {
     const domain = this.target();
-    if (domain === undefined || item.ask === null) return;
+    if (domain === undefined) return;
     const doc = domain === this.domain ? this.doc : cachedDocument(this.docs, domain);
     if (doc.kind !== "loaded") return;
-    const ids = doc.backlog.items
-      .filter((candidate) => candidate.ask !== null)
-      .map((candidate) => candidate.id);
+    const waiting = waitingAsks(doc.backlog);
+    const selected = waiting.find(
+      (entry) => entry.record.id === record.id && (entry.ask.id ?? entry.record.id) === askId,
+    );
+    if (selected === undefined) return;
+    const selectedFlowId = flowAskId(selected);
+    const ids = waiting.map(flowAskId);
     this.invalidateAnswerFlowMotion();
     this.answerFlowCardSizes.clear();
     this.answerFlowViewport = undefined;
     this.answerFlow = startAnswerFlow(
       domain,
       ids,
-      item.id,
+      selectedFlowId,
       this.queueFor(domain).map((entry) => entry.id),
     );
-    this.selected = { kind: "item", domain, id: item.id };
+    this.selected = { kind: selected.recordKind, domain, id: record.id };
     this.page = undefined;
     this.restoreQueuedDraft();
     cx.notify();
@@ -1545,13 +1613,43 @@ export default class Panel extends View {
     cx.notify();
   }
 
-  // The open item's ask and the draft for it now, or undefined when it has no ask.
-  answering(): { item: Item; draft: AnswerDraft } | undefined {
+  // The open ask and draft, taken from the active flow card or the item's first pending ask.
+  answering():
+    | {
+        item: Item;
+        recordId: string;
+        recordKind: "item" | "finding";
+        flowId: string;
+        ask: Ask;
+        draft: AnswerDraft;
+      }
+    | undefined {
     const domain = this.target();
     const doc = domain === this.domain ? this.doc : cachedDocument(this.docs, domain);
-    const item = this.detail(domain, doc);
-    if (domain === undefined || item === undefined || item.ask === null) return undefined;
-    return { item, draft: draftFor(draftKey(domain, item, item.ask), item.ask, this.draft) };
+    if (domain === undefined || doc.kind !== "loaded") return undefined;
+    const flowId =
+      this.answerFlow?.domain === domain ? this.answerFlow.ids[this.answerFlow.current] : undefined;
+    const waiting = waitingAsks(doc.backlog);
+    const selected =
+      flowId === undefined ? undefined : waiting.find((entry) => flowAskId(entry) === flowId);
+    if (flowId !== undefined && selected === undefined) return undefined;
+    const detail = flowId === undefined ? this.detail(domain, doc) : undefined;
+    const active =
+      selected ??
+      (detail === undefined
+        ? undefined
+        : waiting.find((entry) => entry.recordKind === "item" && entry.record.id === detail.id));
+    const item = active === undefined ? detail : flowItem(active);
+    const ask = active?.ask ?? item?.asks?.[0] ?? (item?.ask == null ? undefined : item.ask);
+    if (item === undefined || ask === undefined) return undefined;
+    return {
+      item,
+      recordId: active?.record.id ?? item.id,
+      recordKind: active?.recordKind ?? "item",
+      flowId: active === undefined ? (ask.id ?? item.id) : flowAskId(active),
+      ask,
+      draft: draftFor(draftKey(domain, item, ask), ask, this.draft),
+    };
   }
 
   choose(option: string, cx: Context) {
@@ -1631,7 +1729,11 @@ export default class Panel extends View {
     const answer = chosenAnswer(open.draft);
     if (answer === undefined) return;
     const noteText =
-      open.draft.choice !== undefined || open.draft.discuss ? open.draft.text : open.draft.note;
+      open.recordKind !== "item"
+        ? ""
+        : open.draft.choice !== undefined || open.draft.discuss
+          ? open.draft.text
+          : open.draft.note;
     const note = noteText.trim() || undefined;
     const { key } = open.draft;
     // In the flow, Answer queues the answer and moves on; Send all and back records the queue.
@@ -1642,11 +1744,14 @@ export default class Panel extends View {
       this.setQueue(
         domain,
         queueAnswer(this.queueFor(domain), {
-          id: open.item.id,
+          id: open.flowId,
+          recordId: open.recordId,
+          recordKind: open.recordKind,
+          askId: open.ask.id,
           key,
           answer,
           note,
-          expectedAsk: JSON.stringify(open.item.ask),
+          expectedAsk: JSON.stringify(open.ask),
           draft: { choice, discuss, text, note: draftNote },
         }),
       );
@@ -1657,10 +1762,12 @@ export default class Panel extends View {
     const { command, args } = answerCommand(
       home(),
       domain,
-      open.item.id,
+      open.recordId,
       answer,
       note,
-      JSON.stringify(open.item.ask),
+      JSON.stringify(open.ask),
+      open.ask.id,
+      open.recordKind,
     );
     this.draft = { ...open.draft, busy: true, error: undefined };
     cx.notify();
@@ -1690,6 +1797,7 @@ export default class Panel extends View {
       this.answerFlowMotion !== undefined ||
       this.answerSending !== undefined ||
       open === undefined ||
+      open.recordKind !== "item" ||
       open.draft.busy ||
       this.domain === undefined ||
       !canDismissItem(open.item)
@@ -1697,6 +1805,16 @@ export default class Panel extends View {
       return;
     const { key } = open.draft;
     const domain = this.domain;
+    const doc = this.doc.kind === "loaded" ? this.doc : cachedDocument(this.docs, domain);
+    const clearIds = new Set(
+      this.queueFor(domain)
+        .filter((entry) => entry.recordKind === "item" && entry.recordId === open.recordId)
+        .map((entry) => entry.id),
+    );
+    if (doc.kind === "loaded")
+      for (const entry of waitingAsks(doc.backlog))
+        if (entry.recordKind === "item" && entry.record.id === open.recordId)
+          clearIds.add(flowAskId(entry));
     const { command, args } = dismissCommand(home(), this.domain, open.item.id);
     this.draft = { ...open.draft, busy: true, error: undefined };
     cx.notify();
@@ -1710,7 +1828,23 @@ export default class Panel extends View {
       }
       if (this.draft?.key !== key) return;
       if (error === undefined) {
-        this.forgetQueued(domain, [open.item.id]);
+        this.forgetQueued(domain, [...clearIds]);
+        const flow = this.answerFlow;
+        if (flow?.domain === domain) {
+          const ids = flow.ids.filter((id) => !clearIds.has(id));
+          const currentId = flow.ids[flow.current];
+          const current =
+            currentId === undefined || clearIds.has(currentId)
+              ? Math.min(flow.current, ids.length)
+              : ids.indexOf(currentId);
+          this.answerFlow = {
+            ...flow,
+            ids,
+            current: current < 0 ? ids.length : current,
+            answered: flow.answered.filter((id) => !clearIds.has(id)),
+            skipped: flow.skipped.filter((id) => !clearIds.has(id)),
+          };
+        }
         this.clearDraft();
         this.load(task, true);
       } else this.draft = { ...this.draft, busy: false, error };
@@ -1742,10 +1876,12 @@ export default class Panel extends View {
         const { command, args } = answerCommand(
           home(),
           domain,
-          entry.id,
+          entry.recordId,
           entry.answer,
           entry.note,
           entry.expectedAsk,
+          entry.askId,
+          entry.recordKind,
         );
         try {
           const ran = await exec(command, args);
@@ -1777,14 +1913,16 @@ export default class Panel extends View {
       draft: open.draft,
       input: this.input,
       typing: this.typing,
-      noteInput: this.noteInput,
-      noteTyping: this.noteTyping,
+      noteInput: open.recordKind === "item" ? this.noteInput : undefined,
+      noteTyping: open.recordKind === "item" && this.noteTyping,
       choose: (option, cx) => this.choose(option, cx),
       discuss: (cx) => this.discuss(cx),
       submit: (cx) => this.answer(cx),
       skip: inFlow ? (cx) => this.skipAnswerFlow(cx) : undefined,
       dismiss:
-        inFlow && canDismissItem(open.item) ? (cx) => this.dismissAnswerFlowItem(cx) : undefined,
+        inFlow && open.recordKind === "item" && canDismissItem(open.item)
+          ? (cx) => this.dismissAnswerFlowItem(cx)
+          : undefined,
     };
   }
 
@@ -1793,7 +1931,7 @@ export default class Panel extends View {
     if (flow === undefined || flow.domain !== this.target()) return undefined;
     const doc = this.flowDocument(flow.domain);
     const backlog = doc.kind === "loaded" ? doc.backlog : undefined;
-    const itemFor = (id: string) => backlog?.items.find((candidate) => candidate.id === id);
+    const itemFor = (id: string) => (backlog === undefined ? undefined : flowItemFor(backlog, id));
     const cards: AnswerFlowModel["cards"] = flow.ids.map((id) => {
       const sizes = this.answerFlowCardSizes.get(this.flowCardSizeKey(flow.domain, id));
       return {
@@ -1858,7 +1996,11 @@ export default class Panel extends View {
       answer: this.answerModel(),
       answerFor: (id) => {
         const selected = this.selected;
-        if (selected?.kind !== "item" || selected.domain !== flow.domain || selected.id !== id)
+        if (
+          (selected?.kind !== "item" && selected?.kind !== "finding") ||
+          selected.domain !== flow.domain ||
+          selected.id !== id
+        )
           return undefined;
         return this.answerModel();
       },
@@ -2861,6 +3003,7 @@ export default class Panel extends View {
       openWikiPage: (name, cx) => {
         if (domain !== undefined) this.go({ kind: "wiki-page", domain, name }, cx);
       },
+      waiting: doc.kind === "loaded" ? waitingAsks(doc.backlog) : [],
       findings: doc.kind === "loaded" ? openFindings(doc.backlog) : [],
       page: this.page === undefined || this.page.domain !== domain ? undefined : this.page.kind,
       finding,
@@ -2883,7 +3026,7 @@ export default class Panel extends View {
       statusChange: this.statusChangeModel(domain, detail),
       start: this.startModel(domain, detail),
       open: (item, cx) => this.open(item, cx),
-      openWaiting: (item, cx) => this.openWaiting(item, cx),
+      openWaiting: (item, askId, cx) => this.openWaiting(item, askId, cx),
       answer: this.answerModel(),
       askExpanded: (item, index) => this.expandedAsks.has(this.askKey(domain, item, index)),
       toggleAsk: (item, index, cx) => this.toggleAsk(domain, item, index, cx),

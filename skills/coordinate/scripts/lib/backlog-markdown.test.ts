@@ -100,6 +100,7 @@ describe("Markdown siblings in item update", () => {
     );
     if (!asked.ok) throw new Error(asked.reason);
     expect(asked.value.ask).toEqual({
+      id: "a1",
       questionMarkdown: "Which `store`?",
       context: null,
       contextMarkdown: "We need **one**.\n\n- fast\n- local",
@@ -563,6 +564,7 @@ eachBackend("coordinate CLI Markdown flags", () => {
       ),
     ).toEqual([0, "updated i1 [waiting-user] pick a store\n"]);
     expect(read().items[0]?.ask).toEqual({
+      id: "a1",
       questionMarkdown: "Which `store`?",
       context: null,
       contextMarkdown: "- fast\n- local",

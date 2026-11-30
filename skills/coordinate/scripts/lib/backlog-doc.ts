@@ -3,6 +3,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Effect, Option } from "effect";
 import {
+  addAskToFinding,
+  answerFinding,
   addBoundary,
   addCheckout,
   addFinding,
@@ -38,6 +40,7 @@ import {
 import { archivePath } from "./backlog-store/paths.ts";
 import { policyCitation, renderBacklog } from "./backlog-store/render.ts";
 import {
+  type Ask,
   type Backlog,
   blockedItems,
   type DelegateRef,
@@ -659,6 +662,32 @@ export const findingAdd = Effect.fn("findingAdd")(function* (
  * @param input Finding id, outcome, `--dismissed`, `--json`, and the time.
  * @returns Lines to print.
  */
+export const findingAsk = Effect.fn("findingAsk")(function* (
+  config: Config,
+  domain: string,
+  input: ItemUpdate & { json: boolean },
+) {
+  const finding = yield* change(config, domain, (backlog) => addAskToFinding(backlog, input));
+  const ask = finding.asks?.at(-1);
+  return input.json ? json(finding) : askPrompt(finding.id, ask);
+});
+
+export const findingAnswer = Effect.fn("findingAnswer")(function* (
+  config: Config,
+  domain: string,
+  input: {
+    id: string;
+    askId: string;
+    expectedAsk?: string;
+    answer: string;
+    now: string;
+    json: boolean;
+  },
+) {
+  const finding = yield* change(config, domain, (backlog) => answerFinding(backlog, input));
+  return input.json ? json(finding) : [`answered ${input.askId} on ${finding.id}: ${input.answer}`];
+});
+
 export const findingClose = Effect.fn("findingClose")(function* (
   config: Config,
   domain: string,
@@ -706,6 +735,28 @@ export const findingPromote = Effect.fn("findingPromote")(function* (
     : [`promoted ${promoted.finding.id} to ${promoted.item.id}: ${promoted.item.title}`];
 });
 
+const askPrompt = (recordId: string, ask: Ask | undefined): string[] => {
+  if (ask === undefined) return [`Open ask on ${recordId}:`];
+  const lines = [
+    `Open ask ${ask.id ?? ""} on ${recordId}:`,
+    `Question: ${proseSource(ask.question, ask.questionMarkdown)}`,
+  ];
+  const context = proseSource(ask.context, ask.contextMarkdown);
+  if (context) lines.push(`Context: ${context}`);
+  if (ask.options.length > 0) {
+    lines.push("Options:");
+    for (const [index, option] of ask.options.entries()) {
+      const detail = ask.optionDetailsMarkdown?.[index] ?? ask.optionDetails?.[index];
+      lines.push(`- ${option}${detail ? `: ${detail}` : ""}`);
+    }
+  }
+  if (ask.rec !== null) {
+    const reason = proseSource(ask.recReason, ask.recReasonMarkdown);
+    lines.push(`Recommended: ${ask.rec}${reason ? `, ${reason}` : ""}`);
+  }
+  return lines;
+};
+
 /**
  * `coordinate item update`: change an item's status, touches, due date, decisions or ask.
  * @param config Config.
@@ -716,11 +767,15 @@ export const findingPromote = Effect.fn("findingPromote")(function* (
 export const itemUpdate = Effect.fn("itemUpdate")(function* (
   config: Config,
   domain: string,
-  input: ItemUpdate & { json: boolean },
+  input: ItemUpdate & { json: boolean; prompt?: boolean },
 ) {
   yield* checkForeignBlockers(config, domain, input.blockedBy ?? []);
   const item = yield* change(config, domain, (backlog) => updateItem(backlog, input));
-  return input.json ? json(item) : [`updated ${item.id} [${item.status}] ${item.title}`];
+  return input.json
+    ? json(item)
+    : input.prompt === true
+      ? askPrompt(item.id, item.ask ?? undefined)
+      : [`updated ${item.id} [${item.status}] ${item.title}`];
 });
 
 /**

@@ -12,6 +12,9 @@ import type { FlowAskState, QueuedAnswer } from "./answer-flow.ts";
 
 const queued = (id: string, answer: string, key = `demo\0${id}\0Q?`): QueuedAnswer => ({
   id,
+  recordId: id,
+  recordKind: "item",
+  askId: undefined,
   key,
   answer,
   note: undefined,

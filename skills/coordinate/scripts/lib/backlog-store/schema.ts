@@ -281,6 +281,7 @@ export type DiscussionRequest = { note: string; noteMarkdown?: string; at: strin
  * With `questionMarkdown` the record has no `question`; with another sibling its text is null.
  */
 export type Ask = {
+  id?: string;
   question?: string;
   questionMarkdown?: string;
   context: string | null;
@@ -384,6 +385,8 @@ export type Item = {
   status: ItemStatus;
   touches: string[];
   decided: Dated[];
+  asks?: Ask[];
+  /** Legacy single ask, migrated to asks when read. */
   ask: Ask | null;
   answered: AnsweredAsk[];
   due: string | null;
@@ -430,6 +433,8 @@ export type Finding = {
    */
   createdAt?: string;
   status: "open" | "acted" | "dismissed";
+  asks?: Ask[];
+  answered?: AnsweredAsk[];
   closedAt: string | null;
   outcome: string | null;
   /**
@@ -468,6 +473,7 @@ export type Backlog = {
   findings: Finding[];
   nextId: number;
   nextPolicyId: number;
+  nextAskId?: number;
   /**
    * The user's edits not yet delivered to the coordinator; absent when there are none. Older
    * documents never have it.
@@ -482,6 +488,32 @@ export type Backlog = {
    * The coordinator lease (lease.ts): which machine and terminal coordinate the domain, until when.
    */
   lease?: Lease;
+};
+
+const normalizedQuestion = (question: string): string => question.replace(/\s+/gu, " ").trim();
+
+/**
+ * Whether one question exactly matches an open backlog ask after whitespace normalization.
+ * @param backlog A validated document.
+ * @param question Tool prompt's question text.
+ * @returns True when the question is already recorded and open.
+ */
+export const hasMatchingOpenAsk = (backlog: Backlog, question: string): boolean => {
+  const target = normalizedQuestion(question);
+  if (target.length === 0) return false;
+  const asks = [
+    ...backlog.items.flatMap((item) =>
+      item.status === "done" || item.status === "dismissed"
+        ? []
+        : (item.asks ?? (item.ask === null ? [] : [item.ask])),
+    ),
+    ...backlog.findings.flatMap((finding) =>
+      finding.status === "open" ? (finding.asks ?? []) : [],
+    ),
+  ];
+  return asks.some(
+    (ask) => normalizedQuestion(proseSource(ask.question, ask.questionMarkdown)) === target,
+  );
 };
 
 /**
@@ -593,15 +625,30 @@ export const validateBacklog = (value: unknown): Validated => {
       return Number.isSafeInteger(number) ? Math.max(next, number + 1) : next;
     }, 1);
   }
+  const validAskCounter =
+    typeof candidate.nextAskId === "number" &&
+    Number.isSafeInteger(candidate.nextAskId) &&
+    candidate.nextAskId > 0;
+  if ("nextAskId" in candidate && !validAskCounter)
+    errors.push("nextAskId must be a positive safe integer");
+  let askSequence: number = validAskCounter ? (candidate.nextAskId as number) : 1;
+  const migrateAsk = (ask: unknown): unknown =>
+    isRecord(ask) && !("discuss" in ask) ? { ...ask, discuss: null } : ask;
   if (Array.isArray(candidate.items)) {
-    const migrateAsk = (ask: unknown): unknown =>
-      isRecord(ask) && !("discuss" in ask) ? { ...ask, discuss: null } : ask;
     candidate.items = candidate.items.map((item: unknown) => {
       if (!isRecord(item)) return item;
+      const legacyAsk = item.ask === null || item.ask === undefined ? null : migrateAsk(item.ask);
+      const asks = Array.isArray(item.asks) ? item.asks : legacyAsk === null ? [] : [legacyAsk];
+      const identified = asks.map((ask: unknown) =>
+        isRecord(ask) && !("id" in ask) ? { ...ask, id: `a${askSequence++}` } : ask,
+      );
       return {
         ...item,
+        ...(identified.length === 0 ? {} : { asks: identified }),
         ...(!("answered" in item) ? { answered: [] } : {}),
-        ...(item.ask === null || item.ask === undefined ? {} : { ask: migrateAsk(item.ask) }),
+        ...(legacyAsk === null
+          ? {}
+          : { ask: { ...(legacyAsk as object), id: (identified[0] as { id?: string })?.id } }),
         ...(Array.isArray(item.answered)
           ? {
               answered: item.answered.map((entry: unknown) =>
@@ -618,6 +665,58 @@ export const validateBacklog = (value: unknown): Validated => {
       };
     });
   }
+  if (Array.isArray(candidate.findings)) {
+    candidate.findings = candidate.findings.map((finding: unknown) => {
+      if (!isRecord(finding)) return finding;
+      const asks = Array.isArray(finding.asks) ? finding.asks : [];
+      const identified = asks.map((ask: unknown) => {
+        const migrated = migrateAsk(ask);
+        return isRecord(migrated) && !("id" in migrated)
+          ? { ...migrated, id: `a${askSequence++}` }
+          : migrated;
+      });
+      return {
+        ...finding,
+        ...(identified.length === 0 ? {} : { asks: identified }),
+        ...(finding.answered === undefined && identified.length > 0 ? { answered: [] } : {}),
+        ...(Array.isArray(finding.answered)
+          ? {
+              answered: finding.answered.map((entry: unknown) =>
+                isRecord(entry)
+                  ? {
+                      ...(!("discuss" in entry) ? { discuss: null } : {}),
+                      ...(!("note" in entry) ? { note: null } : {}),
+                      ...entry,
+                    }
+                  : entry,
+              ),
+            }
+          : {}),
+      };
+    });
+  }
+  const existingAskIds = [
+    ...(Array.isArray(candidate.items)
+      ? candidate.items.flatMap((item: unknown) =>
+          isRecord(item) && Array.isArray(item.asks) ? item.asks : [],
+        )
+      : []),
+    ...(Array.isArray(candidate.findings)
+      ? candidate.findings.flatMap((finding: unknown) =>
+          isRecord(finding) && Array.isArray(finding.asks) ? finding.asks : [],
+        )
+      : []),
+  ].flatMap((ask: unknown) => {
+    if (!isRecord(ask) || typeof ask.id !== "string") return [];
+    const match = /^a([1-9]\d*)$/.exec(ask.id);
+    return match?.[1] ? [Number(match[1]) + 1] : [];
+  });
+  askSequence = Math.max(askSequence, ...existingAskIds);
+  if (askSequence > 1 || "nextAskId" in candidate)
+    candidate.nextAskId = Math.max(
+      askSequence,
+      validAskCounter ? (candidate.nextAskId as number) : 1,
+    );
   if (value.schemaVersion !== 1) errors.push("schemaVersion must be 1");
   nonEmpty("domain", candidate.domain);
   textOrNull("focus", candidate.focus);
@@ -736,6 +835,7 @@ export const validateBacklog = (value: unknown): Validated => {
     }
   };
 
+  const seenAskIds = new Set<string>();
   list("items", candidate.items).forEach((item: unknown, index) => {
     const where = `items[${index}]`;
     if (!isRecord(item)) {
@@ -814,6 +914,18 @@ export const validateBacklog = (value: unknown): Validated => {
         errors.push(`${askWhere}.rec must be one of its options`);
     };
     if (item.ask !== null) checkAsk(`${where}.ask`, item.ask);
+    list(`${where}.asks`, item.asks ?? [])
+      .filter((ask) => !isRecord(item.ask) || !isRecord(ask) || ask.id !== item.ask.id)
+      .forEach((ask, at) => {
+        const askWhere = `${where}.asks[${at}]`;
+        checkAsk(askWhere, ask);
+        if (isRecord(ask) && ask.id !== undefined) {
+          nonEmpty(`${askWhere}.id`, ask.id);
+          if (typeof ask.id === "string" && seenAskIds.has(ask.id))
+            errors.push(`${askWhere}.id is duplicated`);
+          if (typeof ask.id === "string") seenAskIds.add(ask.id);
+        }
+      });
     list(`${where}.answered`, item.answered).forEach((entry, at) => {
       const entryWhere = `${where}.answered[${at}]`;
       checkAsk(entryWhere, entry);
@@ -899,6 +1011,93 @@ export const validateBacklog = (value: unknown): Validated => {
     if ("createdAt" in finding) nonEmpty(`${where}.createdAt`, finding.createdAt);
     if (!["open", "acted", "dismissed"].includes(String(finding.status)))
       errors.push(`${where}.status must be open, acted or dismissed`);
+    const checkFindingAsk = (askWhere: string, ask: unknown): void => {
+      if (!isRecord(ask)) {
+        errors.push(`${askWhere} must be an object`);
+        return;
+      }
+      if (
+        !sibling(askWhere, "question", ask.question, "questionMarkdown", ask.questionMarkdown, true)
+      )
+        nonEmpty(`${askWhere}.question`, ask.question);
+      textOrNull(`${askWhere}.context`, ask.context);
+      sibling(askWhere, "context", ask.context, "contextMarkdown", ask.contextMarkdown, false);
+      strings(`${askWhere}.options`, ask.options);
+      for (const name of ["optionDetails", "optionDetailsMarkdown"] as const) {
+        if (ask[name] === undefined) continue;
+        strings(`${askWhere}.${name}`, ask[name]);
+        if (
+          Array.isArray(ask[name]) &&
+          Array.isArray(ask.options) &&
+          ask[name].length !== ask.options.length
+        )
+          errors.push(`${askWhere}.${name} must have the same length as options`);
+      }
+      if (ask.optionDetails !== undefined && ask.optionDetailsMarkdown !== undefined)
+        errors.push(`${askWhere} cannot have both optionDetails and optionDetailsMarkdown`);
+      textOrNull(`${askWhere}.rec`, ask.rec);
+      textOrNull(`${askWhere}.recReason`, ask.recReason);
+      sibling(
+        askWhere,
+        "recReason",
+        ask.recReason,
+        "recReasonMarkdown",
+        ask.recReasonMarkdown,
+        false,
+      );
+      if (ask.discuss !== null) {
+        if (!isRecord(ask.discuss)) errors.push(`${askWhere}.discuss must be an object or null`);
+        else {
+          text(`${askWhere}.discuss.note`, ask.discuss.note);
+          sibling(
+            `${askWhere}.discuss`,
+            "note",
+            ask.discuss.note,
+            "noteMarkdown",
+            ask.discuss.noteMarkdown,
+            false,
+          );
+          if (typeof ask.discuss.at !== "string" || !DATE.test(ask.discuss.at))
+            errors.push(`${askWhere}.discuss.at must be YYYY-MM-DD`);
+        }
+      }
+      if (
+        typeof ask.rec === "string" &&
+        !(Array.isArray(ask.options) && ask.options.includes(ask.rec))
+      )
+        errors.push(`${askWhere}.rec must be one of its options`);
+    };
+    if (Array.isArray(finding.asks))
+      finding.asks.forEach((ask: unknown, at: number) => {
+        const askWhere = `${where}.asks[${at}]`;
+        checkFindingAsk(askWhere, ask);
+        if (!isRecord(ask)) return;
+        if (typeof ask.id !== "string" || !/^a[1-9]\d*$/.test(ask.id))
+          errors.push(`${askWhere}.id must look like a1`);
+        else if (seenAskIds.has(ask.id)) errors.push(`${askWhere}.id is duplicated`);
+        else seenAskIds.add(ask.id);
+      });
+    if (Array.isArray(finding.answered))
+      finding.answered.forEach((entry: unknown, at: number) => {
+        const answerWhere = `${where}.answered[${at}]`;
+        checkFindingAsk(answerWhere, entry);
+        if (!isRecord(entry)) return;
+        if (
+          !sibling(
+            answerWhere,
+            "answer",
+            entry.answer,
+            "answerMarkdown",
+            entry.answerMarkdown,
+            true,
+          )
+        )
+          nonEmpty(`${answerWhere}.answer`, entry.answer);
+        textOrNull(`${answerWhere}.note`, entry.note);
+        sibling(answerWhere, "note", entry.note, "noteMarkdown", entry.noteMarkdown, false);
+        if (typeof entry.answeredAt !== "string" || !DATE.test(entry.answeredAt))
+          errors.push(`${answerWhere}.answeredAt must be YYYY-MM-DD`);
+      });
     closed(where, finding, finding.status !== "open");
   });
 

@@ -10,6 +10,8 @@ import {
   checkoutAdd,
   checkoutRm,
   findingAdd,
+  findingAnswer,
+  findingAsk,
   findingClose,
   findingEdit,
   findingPromote,
@@ -28,6 +30,7 @@ import {
 } from "./lib/backlog-doc.ts";
 import {
   FINDING_DETAIL_SHAPE,
+  hasMatchingOpenAsk,
   ITEM_STATUSES,
   type ItemStatus,
 } from "./lib/backlog-store/schema.ts";
@@ -52,6 +55,7 @@ import {
 import { readHarnessModelCatalog, renderHarnessModelCatalog } from "./lib/harness-models.ts";
 import {
   answerDomain,
+  callerRole,
   coordinatorDomain,
   statusDomain,
   domainOfCaller,
@@ -1746,10 +1750,101 @@ const itemUpdateCommand = Command.make(
   ),
 );
 
+const askCommand = Command.make(
+  "ask",
+  {
+    kind: choiceFlag("kind", ["item", "finding"] as const, "record type"),
+    id: argument("id", "item or finding id, such as i3 or f2"),
+    question: stringFlag("question", "the question as one line of Markdown"),
+    contextMd: optionalStringFlag("context-md", "why the ask is asked, as Markdown"),
+    optionMd: repeatedStringFlag(
+      "option-md",
+      "an answer choice, a plain one-line label optionally followed by ' :: <Markdown detail>' (repeatable)",
+    ),
+    rec: optionalStringFlag("rec", "the recommended option label, one of the options"),
+    whyMd: optionalStringFlag("why-md", "why the recommended option, as Markdown (with --rec)"),
+    domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
+  },
+  (options) =>
+    execute((config) =>
+      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
+        (options.kind === "item" ? itemUpdate : findingAsk)(config, domain, {
+          id: options.id,
+          status: options.kind === "item" ? "waiting-user" : undefined,
+          outcome: undefined,
+          decided: [],
+          touch: [],
+          untouch: [],
+          due: undefined,
+          ask: undefined,
+          context: undefined,
+          contextMarkdown: Option.getOrUndefined(options.contextMd),
+          options: [],
+          rec: Option.getOrUndefined(options.rec),
+          why: undefined,
+          whyMarkdown: Option.getOrUndefined(options.whyMd),
+          answer: undefined,
+          note: undefined,
+          now: new Date().toISOString(),
+          json: false,
+          askMarkdown: options.question,
+          appendAsk: true,
+          prompt: true,
+          optionsMarkdown: [...options.optionMd],
+          blockedBy: [],
+          unblock: [],
+        }),
+      ),
+    ),
+).pipe(
+  Command.withDescription(
+    "record an ask on an item or finding and print its question-tool prompt; items become waiting-user; repeat for several asks",
+  ),
+);
+
+const askCheckCommand = Command.make(
+  "ask-check",
+  {
+    question: repeatedStringFlag(
+      "question",
+      "a question from the tool prompt, repeat for each question",
+    ),
+    domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
+  },
+  (options) =>
+    execute(
+      (config) =>
+        Effect.flatMap(callerRole(), (caller) => {
+          if (caller.kind === "other") return Effect.succeed(["not a coordinator; check skipped"]);
+          if (options.question.length === 0)
+            return Effect.fail(new Refused({ message: "pass at least one --question" }));
+          const domain = Option.getOrUndefined(options.domain) ?? caller.domain;
+          return Effect.flatMap(readDocument(config, domain), ({ backlog }) => {
+            const missing = options.question.filter(
+              (question) => !hasMatchingOpenAsk(backlog, question),
+            );
+            return missing.length === 0
+              ? Effect.succeed(["all questions match open backlog asks"])
+              : Effect.fail(
+                  new Refused({
+                    message: `no open ask matches ${missing.map((question) => `“${question}”`).join(", ")} in ${domain}; record it first with coordinate ask <id> --question ...`,
+                  }),
+                );
+          });
+        }),
+      false,
+    ),
+).pipe(
+  Command.withDescription(
+    "check that each question has a matching open ask; used by question-tool hooks",
+  ),
+);
+
 const itemAnswerCommand = Command.make(
   "answer",
   {
     id: argument("id", "item id, such as i3"),
+    askId: optionalStringFlag("ask-id", "the specific open ask id, such as a3"),
     answer: optionalArgument(
       "answer",
       "the user's answer as an option label, Discuss or Discuss: <note> (put -- before the arguments if it starts with -)",
@@ -1781,6 +1876,7 @@ const itemAnswerCommand = Command.make(
           Effect.tap(
             itemUpdate(config, domain, {
               id: options.id,
+              askId: Option.getOrUndefined(options.askId),
               status: undefined,
               outcome: undefined,
               decided: [],
@@ -2130,6 +2226,34 @@ const findingPromoteCommand = Command.make(
   ),
 );
 
+const findingAnswerCommand = Command.make(
+  "answer",
+  {
+    id: argument("id", "finding id, such as f2"),
+    askId: stringFlag("ask-id", "the open ask id, such as a3"),
+    expectedAsk: optionalStringFlag(
+      "expected-ask",
+      "JSON snapshot of the full ask displayed when the answer was composed; refuses if it has changed",
+    ),
+    answer: stringFlag("answer", "the one-line answer"),
+    domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
+    json: booleanFlag("json", "print the updated finding as JSON"),
+  },
+  (options) =>
+    execute((config) =>
+      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
+        findingAnswer(config, domain, {
+          id: options.id,
+          askId: options.askId,
+          expectedAsk: Option.getOrUndefined(options.expectedAsk),
+          answer: options.answer,
+          now: new Date().toISOString(),
+          json: options.json,
+        }),
+      ),
+    ),
+).pipe(Command.withDescription("answer one open finding ask by its ask id"));
+
 const findingEditCommand = Command.make(
   "edit",
   {
@@ -2180,6 +2304,7 @@ const findingCommand = Command.make("finding").pipe(
   Command.withSubcommands([
     findingAddCommand,
     findingCloseCommand,
+    findingAnswerCommand,
     findingPromoteCommand,
     findingEditCommand,
   ]),
@@ -2746,6 +2871,8 @@ const program = Command.make("coordinate")
       statusCommand,
       backlogCommand,
       harnessPolicyCommand,
+      askCommand,
+      askCheckCommand,
       itemCommand,
       findingCommand,
       wikiCommand,

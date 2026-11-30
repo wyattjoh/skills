@@ -7,6 +7,7 @@ import {
   proseSource,
   questionOf,
   type Ask,
+  type AnsweredAsk,
   type Prose,
   type Backlog,
   type Finding,
@@ -48,6 +49,9 @@ const bullet = (head: string, value: Prose | null, indent: number): string[] =>
 
 const below = (value: Prose | null): boolean => value?.markdown === true && multiLine(value.value);
 
+const pendingAskHeader = (ask: Ask, includeId: boolean): string =>
+  `  - ask${includeId && ask.id !== undefined ? ` ${ask.id}` : ""}: ${questionOf(ask)}`;
+
 const askLines = (ask: Ask, header: string): string[] => {
   const lines = [header];
   const context = prose(ask.context, ask.contextMarkdown);
@@ -81,10 +85,10 @@ const askLines = (ask: Ask, header: string): string[] => {
 
 const oneLine = (text: string): string => text.replace(/[\r\n]+/g, " ").trim();
 
-const answeredLines = (item: Item, verbose: boolean): string[] => {
+const answeredLines = (answeredAsks: readonly AnsweredAsk[], verbose: boolean): string[] => {
   const lines: string[] = [];
-  for (let index = item.answered.length - 1; index >= 0; index -= 1) {
-    const answered = item.answered[index]!;
+  for (let index = answeredAsks.length - 1; index >= 0; index -= 1) {
+    const answered = answeredAsks[index]!;
     const answer = proseSource(answered.answer, answered.answerMarkdown);
     const note = prose(answered.note, answered.noteMarkdown);
     if (!verbose) {
@@ -136,8 +140,9 @@ const itemLines = (
   lines.push(...blockers.lines);
   if (item.startRequested)
     lines.push(`  - start requested ${item.startRequested.at}, not yet acted on`);
-  if (item.ask) lines.push(...askLines(item.ask, `  - ask: ${questionOf(item.ask)}`));
-  lines.push(...answeredLines(item, verbose));
+  const asks = item.asks ?? (item.ask === null ? [] : [item.ask]);
+  for (const ask of asks) lines.push(...askLines(ask, pendingAskHeader(ask, asks.length > 1)));
+  lines.push(...answeredLines(item.answered, verbose));
   for (const entry of item.decided)
     lines.push(
       ...(isDiscussion(entry.text)
@@ -151,13 +156,19 @@ const itemLines = (
   return lines;
 };
 
+const findingLines = (finding: Finding, verbose: boolean): string[] => [
+  `- ${finding.id} [${finding.kind}] ${finding.title}${findingOrigin(finding)}`,
+  ...(finding.asks ?? []).flatMap((ask) => askLines(ask, pendingAskHeader(ask, true))),
+  ...answeredLines(finding.answered ?? [], verbose),
+];
+
 const closedLines = (item: Item, verbose: boolean): string[] => [
   ...bullet(
     `- ${item.id} [${item.status} ${(item.closedAt ?? "").slice(0, 10)}] ${item.title}:`,
     prose(item.outcome, item.outcomeMarkdown),
     2,
   ),
-  ...answeredLines(item, verbose),
+  ...answeredLines(item.answered, verbose),
 ];
 
 const closed = (item: Item): boolean => item.status === "done" || item.status === "dismissed";
@@ -246,10 +257,7 @@ export const renderBacklog = (
     "## Findings",
     "",
     ...(findings.length > 0
-      ? findings.map(
-          (finding) =>
-            `- ${finding.id} [${finding.kind}] ${finding.title}${findingOrigin(finding)}`,
-        )
+      ? findings.flatMap((finding) => findingLines(finding, verbose))
       : ["(none)"]),
     "",
     "## Done",

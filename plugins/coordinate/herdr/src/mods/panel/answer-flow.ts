@@ -53,11 +53,15 @@ export type QueuedDraft = {
 };
 
 /**
- * An answer queued in the flow and not yet recorded. `key` is the draft key, which names the
- * domain, item and question, so an entry for a question that changed is recognisably stale.
+ * An answer queued in the flow and not yet recorded. `id` is the ask's flow key; `recordId` and
+ * `recordKind` identify its owner for the CLI write. `key` names the domain, record and question,
+ * so an entry for a question that changed is recognisably stale.
  */
 export type QueuedAnswer = {
   id: string;
+  recordId: string;
+  recordKind: "item" | "finding";
+  askId: string | undefined;
   key: string;
   answer: string;
   note: string | undefined;

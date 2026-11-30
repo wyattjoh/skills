@@ -718,6 +718,7 @@ describe("item update", () => {
       ),
     );
     expect(read(path).items[0].ask).toEqual({
+      id: "a1",
       question: "Which store?",
       context: "both work",
       options: ["sqlite", "json"],
@@ -737,6 +738,7 @@ describe("item update", () => {
     );
     await runWith(itemUpdate(cfg, "app", update({ ask: "Ship today?", options: ["yes", "no"] })));
     expect(read(path).items[0].ask).toEqual({
+      id: "a2",
       question: "Ship today?",
       context: null,
       options: ["yes", "no"],
@@ -782,6 +784,7 @@ describe("item update", () => {
     const item = JSON.parse(printed.join("\n"));
     expect(item.status).toBe("waiting-user");
     expect(item.ask).toEqual({
+      id: "a1",
       question: "Which store?",
       context: null,
       options: ["sqlite", "json"],
@@ -938,6 +941,7 @@ describe("item update", () => {
       ask: null,
       answered: [
         {
+          id: "a1",
           question: "Which store?",
           context: "Both options work",
           options: ["sqlite", "json"],
@@ -1746,6 +1750,10 @@ describe("backlog-store", () => {
         ].map((match) => `${name}: ${match[1]}`),
       );
     expect(specifiers).toEqual([
+      "asks.test.ts: bun:test",
+      "asks.test.ts: ./ops.ts",
+      "asks.test.ts: ./ops.ts",
+      "asks.test.ts: ./schema.ts",
       "attention.ts: ./schema.ts",
       "attention.ts: ./schema.ts",
       "ops.ts: ./schema.ts",
@@ -2004,6 +2012,7 @@ eachBackend("coordinator-only mutations", () => {
       ]),
     ).toEqual([0, "updated i1 [waiting-user] fix login\n"]);
     expect(readState(state, APP).items[0].ask).toEqual({
+      id: "a1",
       question: "Which provider?",
       context: null,
       options: ["-none-", "okta"],

@@ -14,4 +14,4 @@ Events arrive as the same `<event>` elements as from the watcher terminal, and c
 
 ## Questions
 
-The question tool for a backlog ask you need answered now is `AskUserQuestion`.
+The question tool for a backlog ask you need answered now is `AskUserQuestion`. Use the prompt printed by `coordinate ask`; its PreToolUse hook checks that every question exactly matches an open ask in this coordinator's domain.
