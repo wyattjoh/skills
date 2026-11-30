@@ -301,14 +301,28 @@ export const outboxPath = (worktree: string): string => `${worktree}/.scratch/OU
  * @param outbox Absolute outbox path there.
  * @returns The brief to write on that machine.
  */
-export const remoteBrief = (brief: string, machine: string, outbox: string): string =>
-  [
+const shellArg = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
+
+export const remoteBrief = (
+  brief: string,
+  machine: string,
+  outbox: string,
+  helper: string,
+): string => {
+  const helperArg = shellArg(helper);
+  const outboxArg = shellArg(outbox);
+  return [
     brief.endsWith("\n") || brief === "" ? brief : `${brief}\n`,
     "## Delegate outbox",
     "",
-    `This delegate runs on ${machine}, which has no coordinate CLI. Do not run \`coordinate finding add\` or \`coordinate notify\`: wherever this brief says to run one, append one JSON object on its own line to \`${outbox}\` instead, and never change earlier lines. Your coordinator's watcher reads the file and applies each line once.`,
+    `This delegate runs on ${machine}, which has no coordinate CLI. Do not run \`coordinate finding add\` or \`coordinate notify\`: wherever this brief says to run one, use the installed helper at \`${helper}\` to create and validate a JSON object, then append it as one line to \`${outbox}\`, preserving earlier lines. Your coordinator's watcher reads the file and applies each line once.`,
+    "",
+    `- Create then validate then append a finding: \`line=$(bun ${helperArg} finding issue "<title>" "<detailMarkdown>" "<item id>" "<path>") && bun ${helperArg} validate "$line" && printf '%s\\n' "$line" >> ${outboxArg}\`. Use kind \`issue\` or \`opportunity\`; \`from\` and \`path\` are optional.`,
+    `- Create then validate then append a notify: \`line=$(bun ${helperArg} notify "<name>: <status>, report at <absolute report path>") && bun ${helperArg} validate "$line" && printf '%s\\n' "$line" >> ${outboxArg}\`.`,
+    `- The helper is self-contained at \`${helper}\`; it was copied into this worktree by the remote launch.`,
     "",
     `- A finding: \`{"type":"finding","kind":"issue","title":"<title>","from":"<item id>","detailMarkdown":"<what, where, why it matters, suggested fix>","path":"<file or folder>"}\`. \`kind\` is \`issue\` or \`opportunity\`. \`detailMarkdown\` is required (newlines as \`\\n\`): ${FINDING_DETAIL_SHAPE}; a line without it is skipped. \`from\` and \`path\` are optional; plain-text \`detail\` is deprecated.`,
     '- The notify: `{"type":"notify","text":"<name>: <status>, report at <absolute report path>"}`.',
     "",
   ].join("\n");
+};

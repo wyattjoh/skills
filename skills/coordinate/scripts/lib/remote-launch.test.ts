@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { cleanGitEnv } from "./git-env.ts";
 import { commitFile, failureOf, g, initRepo, tempDir } from "./fixture.ts";
 import { fakeProc, Proc, type RunOutput, SpawnError } from "./proc.ts";
-import { preflightRemote, remoteProc, remoteWorktree } from "./remote-launch.ts";
+import { preflightRemote, remoteBrief, remoteProc, remoteWorktree } from "./remote-launch.ts";
 
 // A local Proc that answers `hc exec --on <m> --json ... -- argv` by running argv here, as hc does
 // on the machine, and printing hc's JSON result.
@@ -30,6 +30,25 @@ const hereAsRemote: Proc["Service"] = {
       };
     }),
 };
+
+describe("remoteBrief", () => {
+  it("instructs the delegate to create, validate, then append using the installed helper", () => {
+    const brief = remoteBrief(
+      "# Task\n",
+      "strix",
+      "/w/.scratch/OUTBOX.jsonl",
+      "/w/.scratch/outbox.ts",
+    );
+    expect(brief).toContain("which has no coordinate CLI");
+    expect(brief).toContain(
+      "The helper is self-contained at `/w/.scratch/outbox.ts`; it was copied into this worktree by the remote launch.",
+    );
+    expect(brief).toContain("line=$(bun '/w/.scratch/outbox.ts' finding issue");
+    expect(brief).toContain("bun '/w/.scratch/outbox.ts' validate \"$line\" && printf");
+    expect(brief).toContain(">> '/w/.scratch/OUTBOX.jsonl'");
+    expect(brief.indexOf('validate "$line"')).toBeLessThan(brief.indexOf(">>"));
+  });
+});
 
 describe("remoteProc", () => {
   it("runs in the working folder there and returns the program's exit code and output", async () => {

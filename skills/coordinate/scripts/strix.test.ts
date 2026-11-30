@@ -861,17 +861,23 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
  * @param outbox Absolute outbox path there.
  * @returns The section, with the blank line that separates it from the brief.
  */
-const outboxSection = (outbox: string): string =>
-  [
+const outboxSection = (outbox: string): string => {
+  const helper = outbox.replace(/OUTBOX\.jsonl$/, "outbox.ts");
+  return [
     "",
     "## Delegate outbox",
     "",
-    `This delegate runs on strix, which has no coordinate CLI. Do not run \`coordinate finding add\` or \`coordinate notify\`: wherever this brief says to run one, append one JSON object on its own line to \`${outbox}\` instead, and never change earlier lines. Your coordinator's watcher reads the file and applies each line once.`,
+    `This delegate runs on strix, which has no coordinate CLI. Do not run \`coordinate finding add\` or \`coordinate notify\`: wherever this brief says to run one, use the installed helper at \`${helper}\` to create and validate a JSON object, then append it as one line to \`${outbox}\`, preserving earlier lines. Your coordinator's watcher reads the file and applies each line once.`,
+    "",
+    `- Create then validate then append a finding: \`line=$(bun '${helper}' finding issue "<title>" "<detailMarkdown>" "<item id>" "<path>") && bun '${helper}' validate "$line" && printf '%s\\n' "$line" >> '${outbox}'\`. Use kind \`issue\` or \`opportunity\`; \`from\` and \`path\` are optional.`,
+    `- Create then validate then append a notify: \`line=$(bun '${helper}' notify "<name>: <status>, report at <absolute report path>") && bun '${helper}' validate "$line" && printf '%s\\n' "$line" >> '${outbox}'\`.`,
+    `- The helper is self-contained at \`${helper}\`; it was copied into this worktree by the remote launch.`,
     "",
     `- A finding: \`{"type":"finding","kind":"issue","title":"<title>","from":"<item id>","detailMarkdown":"<what, where, why it matters, suggested fix>","path":"<file or folder>"}\`. \`kind\` is \`issue\` or \`opportunity\`. \`detailMarkdown\` is required (newlines as \`\\n\`): ${FINDING_DETAIL_SHAPE}; a line without it is skipped. \`from\` and \`path\` are optional; plain-text \`detail\` is deprecated.`,
     '- The notify: `{"type":"notify","text":"<name>: <status>, report at <absolute report path>"}`.',
     "",
   ].join("\n");
+};
 
 describe.skipIf(!ready)("strix: draining a remote delegate's outbox", () => {
   let run: StrixRun | undefined;
@@ -936,6 +942,8 @@ describe.skipIf(!ready)("strix: draining a remote delegate's outbox", () => {
       exitCode: 0,
       output: `${run.brief}${outboxSection(outbox)}`,
     });
+    const helper = `${worktree}/.scratch/outbox.ts`;
+    expect(onStrix(`test -s ${shellWord(helper)}`, 20).exitCode).toBe(0);
 
     const settled = `<event kind="settled" delegate="${name}" address="${address}">read its REPORT.md, verify, then report</event>`;
     const notified = `<event kind="notify" delegate="${name}" address="${address}">done</event>`;
@@ -963,17 +971,9 @@ describe.skipIf(!ready)("strix: draining a remote delegate's outbox", () => {
     if (!both()) console.log(`events: ${JSON.stringify(events)}\nscreen:\n${screen()}`);
     expect(events.filter((event) => event.includes(' kind="notify"'))).toEqual([notified]);
 
-    // A finding line appended by hand, as a remote delegate would, lands with its source delegate.
-    const line = JSON.stringify({
-      type: "finding",
-      kind: "issue",
-      title: "strix outbox finding",
-      from: item,
-      detailMarkdown: "noticed on strix",
-    });
-    expect(onStrix(`printf '%s\\n' ${shellWord(line)} >> ${shellWord(outbox)}`, 20).exitCode).toBe(
-      0,
-    );
+    // A finding created and validated by the remote helper lands with its source delegate.
+    const append = `line=$(bun ${shellWord(helper)} finding issue ${shellWord("strix outbox finding")} ${shellWord("noticed on strix")} ${shellWord(item)}) && bun ${shellWord(helper)} validate "$line" && printf '%s\\n' "$line" >> ${shellWord(outbox)}`;
+    expect(onStrix(append, 20).exitCode).toBe(0);
     const findings = () => {
       const shown = run?.cli(["backlog", "show", "--json"]).output ?? "";
       return (

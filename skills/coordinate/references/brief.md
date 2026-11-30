@@ -93,6 +93,17 @@ This delegate runs on <machine>, which has no coordinate CLI. Do not run `coordi
 - The notify: `{"type":"notify","text":"<name>: <status>, report at <absolute report path>"}`.
 ```
 
+To avoid hand-escaping JSON, remote launch automatically copies the self-contained [`scripts/outbox.ts`](../scripts/outbox.ts) helper to `<worktree>/.scratch/outbox.ts` on the delegate's machine and includes its path in the brief. Build a record, validate it, then append only if validation succeeds:
+
+```sh
+helper=.scratch/outbox.ts
+outbox=.scratch/OUTBOX.jsonl
+line=$(bun "$helper" finding issue "<title>" "<detailMarkdown>" "<item id>" "<path>") && bun "$helper" validate "$line" && printf '%s\n' "$line" >> "$outbox"
+line=$(bun "$helper" notify "<name>: <status>, report at <absolute report path>") && bun "$helper" validate "$line" && printf '%s\n' "$line" >> "$outbox"
+```
+
+Quote each argument for the shell as usual. The helper serializes JSON and rejects missing required fields, unsupported record types, and legacy plain-text `detail`. The `&&` chain ensures a record is validated before it is appended.
+
 The domain watcher reads each remote delegate's delegate outbox every tick through `hc file read --on`, applies only newline-terminated lines, and remembers per session how many it has applied, so a restarted watcher or a resumed delegate never applies a line twice. A finding line becomes an open finding with source `delegate:<name>`; a notify line wakes the coordinator as a `notify` event; a line it cannot apply (not JSON, an unknown `type`, a missing field such as a finding's `detailMarkdown`, or a refused finding) is skipped with a `delegate-outbox-invalid` event naming its line number. A backlog that cannot be written leaves the line for the next tick. A `--skill` launch with no `--brief` writes no brief, so it gets no Delegate outbox section: give a remote skill launch a `--brief`.
 
 With `--skill`, the skill and its `--args` carry the task (for an implement skill, the spec or ticket carries the goal): point Goal at them and keep Decided, Boundary, Stop points and Report. `implement-spec` builds on an integration branch of its own, with a worktree per ticket and ticket updates in the tracker: name the delegate's branch as that branch, let Boundary allow those ticket worktrees and tracker updates, and say in Stop points that they override the skill's draft PR step unless the user named a PR.

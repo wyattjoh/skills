@@ -995,10 +995,15 @@ export const delegate = Effect.fn("delegate")(function* (
       if (!existsSync(source)) return yield* new Refused({ message: `no brief at ${source}` });
       brief = join(scratch, "BRIEF.md");
       const content = yield* Effect.promise(() => readFile(source, "utf8"));
+      const helper = join(scratch, "outbox.ts");
+      const helperContent = yield* Effect.promise(() =>
+        readFile(new URL("../outbox.ts", import.meta.url), "utf8"),
+      );
+      yield* hc.writeFileOn(away.machine, helper, helperContent);
       yield* hc.writeFileOn(
         away.machine,
         brief,
-        remoteBrief(content, away.machine, outboxPath(cwd)),
+        remoteBrief(content, away.machine, outboxPath(cwd), helper),
       );
       message = message.kind === "brief" ? { kind: "brief", path: brief } : { ...message, brief };
     } else if (briefSource !== undefined) {

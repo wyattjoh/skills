@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { appendFile, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { Effect } from "effect";
 import { readDocument } from "./backlog-doc.ts";
 import type { Config } from "./config.ts";
@@ -24,13 +25,38 @@ const ioError = (command: string) => (cause: unknown) =>
   new hc.HerdrError({ command, kind: "io", message: String(cause) });
 
 /**
+ * Create a disk-backed writer for ordered base64 chunks with a remote SHA-256 check.
+ * @param path Destination file.
+ * @param expectedSha Expected SHA-256 from the remote machine.
+ * @returns Chunk writer and completion verifier.
+ */
+export const artifactWriter = async (path: string, expectedSha: string) => {
+  const hash = createHash("sha256");
+  await writeFile(path, "");
+  return {
+    write: async (chunk: string) => {
+      const bytes = Buffer.from(chunk.replace(/\s+/gu, ""), "base64");
+      hash.update(bytes);
+      await appendFile(path, bytes);
+    },
+    finish: () => {
+      const got = hash.digest("hex");
+      if (got !== expectedSha)
+        throw new Error(`sha256 mismatch: expected ${expectedSha}, got ${got}`);
+      return path;
+    },
+  };
+};
+
+/**
  * Run a script on a machine that writes one artifact to `"$artifact"` (inside a fresh temporary
  * folder), then read that artifact to this Mac byte for byte. The script's own output lines come
- * back too; when it writes no artifact, only they do. The temporary folder is removed either way.
+ * back too; when it writes no artifact, only they do. Artifact data is decoded chunk by chunk to
+ * a local temporary file, avoiding whole-artifact memory use.
  * @param machine Herdr machine name.
  * @param script Shell script; `$artifact` names the file to write.
  * @param timeoutS Remote timeout for the script, in seconds.
- * @returns The script's lines, and the artifact's bytes when it wrote one.
+ * @returns The script's lines, and a local artifact path when it wrote one.
  */
 const pullArtifact = Effect.fn("pullArtifact")(function* (
   machine: string,
@@ -60,41 +86,55 @@ const pullArtifact = Effect.fn("pullArtifact")(function* (
   const tmp = value("tmp") ?? "";
   const count = Number(value("lines"));
   const sha = value("sha");
-  if (sha === undefined || !Number.isSafeInteger(count)) return { lines, bytes: undefined };
-  const read = Effect.gen(function* () {
-    const parts: string[] = [];
-    for (let offset = 1; offset <= count; offset += CHUNK_LINES)
-      parts.push(
-        yield* hc.herdr(
-          [
-            "hc",
-            "file",
-            "read",
-            "--on",
-            machine,
-            `${tmp}/artifact.b64`,
-            "--offset",
-            String(offset),
-            "--limit",
-            String(CHUNK_LINES),
-          ],
-          120_000,
-        ),
-      );
-    const bytes = Buffer.from(parts.join("").replace(/\s+/gu, ""), "base64");
-    const got = createHash("sha256").update(bytes).digest("hex");
-    if (got !== sha)
-      return yield* new hc.HerdrError({
-        command: "hc file read",
-        kind: "io",
-        message: `the copy read from ${machine} does not match its sha256 there (${sha}, read ${got})`,
-      });
-    return bytes;
+  if (sha === undefined || !Number.isSafeInteger(count)) {
+    yield* hc.execOn(machine, `rm -rf ${word(tmp)}`, 30).pipe(Effect.ignore);
+    return { lines, file: undefined, localDir: undefined };
+  }
+  const localDir = yield* Effect.tryPromise({
+    try: () => mkdtemp(join(tmpdir(), "coordinate-pull-")),
+    catch: ioError("fetch"),
   });
-  const bytes = yield* read.pipe(
+  const file = join(localDir, "artifact");
+  let complete = false;
+  const read = Effect.gen(function* () {
+    const writer = yield* Effect.tryPromise({
+      try: () => artifactWriter(file, sha),
+      catch: ioError("fetch"),
+    });
+    for (let offset = 1; offset <= count; offset += CHUNK_LINES) {
+      const chunk = yield* hc.herdr(
+        [
+          "hc",
+          "file",
+          "read",
+          "--on",
+          machine,
+          `${tmp}/artifact.b64`,
+          "--offset",
+          String(offset),
+          "--limit",
+          String(CHUNK_LINES),
+        ],
+        120_000,
+      );
+      yield* Effect.tryPromise({ try: () => writer.write(chunk), catch: ioError("fetch") });
+    }
+    yield* Effect.tryPromise({
+      try: () => Promise.resolve(writer.finish()),
+      catch: ioError("fetch"),
+    });
+    complete = true;
+    return file;
+  });
+  const result = yield* read.pipe(
     Effect.ensuring(hc.execOn(machine, `rm -rf ${word(tmp)}`, 30).pipe(Effect.ignore)),
+    Effect.ensuring(
+      Effect.promise(async () => {
+        if (!complete) await rm(localDir, { recursive: true, force: true });
+      }),
+    ),
   );
-  return { lines, bytes };
+  return { lines, file: result, localDir };
 });
 
 /**
@@ -177,19 +217,20 @@ export const copyScratch = Effect.fn("copyScratch")(function* (
   );
   if (pulled.lines.includes("gone"))
     return [`no .scratch copied: ${delegate.worktree} is gone on ${delegate.machine}`];
-  if (pulled.bytes === undefined)
+  if (pulled.file === undefined || pulled.localDir === undefined)
     return [`no .scratch copied: ${delegate.worktree} on ${delegate.machine} has none`];
   yield* excludeScratch(repo).pipe(Effect.ignore);
   const destination = join(repo, ".scratch", "parked", delegate.name);
   const archive = join(repo, ".scratch", "parked", `.${delegate.name}.tgz`);
-  const bytes = pulled.bytes;
+  const file = pulled.file;
+  const localDir = pulled.localDir;
   yield* Effect.tryPromise({
     try: async () => {
       await mkdir(destination, { recursive: true });
-      await writeFile(archive, bytes);
+      await copyFile(file, archive);
     },
     catch: ioError("copy-back"),
-  });
+  }).pipe(Effect.ensuring(Effect.promise(() => rm(localDir, { recursive: true, force: true }))));
   const proc = yield* Proc;
   const untar = yield* proc
     .run(["tar", "-xzf", archive, "-C", destination], {
@@ -343,19 +384,20 @@ export const fetchRemoteBranch = Effect.fn("fetchRemoteBranch")(function* (
     });
   const count = Number(value("count") ?? "0");
   const tip = value("tip") ?? "";
-  if (pulled.bytes === undefined || count === 0)
+  if (pulled.file === undefined || pulled.localDir === undefined || count === 0)
     return yield* new Refused({
       message: `${branch} has no commits past ${short} on ${delegate.machine}; nothing to fetch`,
     });
   const bundle = join(repo, ".scratch", "bundles", `${delegate.name}.bundle`);
-  const bytes = pulled.bytes;
+  const file = pulled.file;
+  const localDir = pulled.localDir;
   yield* Effect.tryPromise({
     try: async () => {
       await mkdir(join(repo, ".scratch", "bundles"), { recursive: true });
-      await writeFile(bundle, bytes);
+      await copyFile(file, bundle);
     },
     catch: ioError("fetch"),
-  });
+  }).pipe(Effect.ensuring(Effect.promise(() => rm(localDir, { recursive: true, force: true }))));
   const fetched = yield* git(repo, ["fetch", "-q", bundle, `${ref}:${ref}`]);
   if (fetched.exitCode !== 0)
     return yield* new Refused({

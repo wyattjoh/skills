@@ -1,11 +1,35 @@
 import { describe, expect, it } from "bun:test";
-import { rmSync } from "node:fs";
+import { createReadStream, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { resolveConfig } from "./config.ts";
 import { failureOf, tempDir } from "./fixture.ts";
 import { fakeProc } from "./proc.ts";
-import { copyBackSettled } from "./remote-fetch.ts";
+import { artifactWriter, copyBackSettled } from "./remote-fetch.ts";
+
+describe("artifactWriter", () => {
+  it("streams an aggregate artifact larger than 64 MiB to disk and verifies its hash", async () => {
+    const state = tempDir();
+    try {
+      const path = join(state, "artifact");
+      const chunk = Buffer.alloc(1024 * 1024, 42);
+      const encoded = chunk.toString("base64");
+      const expected = createHash("sha256");
+      for (let index = 0; index < 65; index += 1) expected.update(chunk);
+      const digest = expected.digest("hex");
+      const streamWriter = await artifactWriter(path, digest);
+      for (let index = 0; index < 65; index += 1) await streamWriter.write(encoded);
+      expect(await streamWriter.finish()).toBe(path);
+
+      const actual = createHash("sha256");
+      for await (const part of createReadStream(path)) actual.update(part);
+      expect(actual.digest("hex")).toBe(digest);
+    } finally {
+      rmSync(state, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("copyBackSettled", () => {
   it("refuses a terminal address that names no other machine, calling nothing", async () => {
