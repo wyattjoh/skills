@@ -51,6 +51,21 @@ export const hcDefine = (which: (name: string) => string | null = Bun.which): st
 };
 
 /**
+ * The Claude Code config folder the coordinate skill is installed under, baked into the bundle as
+ * `COORDINATE_CLAUDE_DIR`: the build's `CLAUDE_CONFIG_DIR` when set, since the app's environment
+ * may not carry it. A build without it bakes none, and the panel uses `~/.claude`.
+ * @returns The define flags.
+ */
+export const claudeDirDefine = (
+  env: Record<string, string | undefined> = process.env,
+): string[] => {
+  const dir = env.CLAUDE_CONFIG_DIR?.replace(/\/+$/, "");
+  return dir === undefined || dir === ""
+    ? []
+    : ["--define", `COORDINATE_CLAUDE_DIR=${JSON.stringify(dir)}`];
+};
+
+/**
  * Bundle and check every mod in a fresh stage.
  * @returns The stage folder, laid out like a Herdr home (mods/<name>/).
  */
@@ -71,6 +86,7 @@ export const build = async (): Promise<string> => {
       ...FLAGS,
       ...bunDefine(),
       ...hcDefine(),
+      ...claudeDirDefine(),
     ]);
     if (built !== 0) throw new Error(`Bundling ${mod.name} failed (${built})`);
     await copyIcons(folder);
