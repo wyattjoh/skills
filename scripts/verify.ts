@@ -262,7 +262,12 @@ const emDashStep: Step["run"] = async () => {
 
 const oxlintWarnings = (files: string[], cwd: string, config: string): Warning[] => {
   if (files.length === 0) return [];
-  const ignore = ["--ignore-pattern", ".claude/references/**"];
+  const ignore = [
+    "--ignore-pattern",
+    ".claude/references/**",
+    "--ignore-pattern",
+    ".claude/worktrees/**",
+  ];
   const ran = runSync(
     [bin("oxlint"), "-c", config, ...ignore, "--format", "json", ...files],
     cwd,
