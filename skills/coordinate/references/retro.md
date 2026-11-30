@@ -10,7 +10,7 @@ A `settled` event with `retro="due"` says why in `reason`: `problem` (a problem 
 
 Pass the source harness (`pi` or `claude`), session ID, cwd, and exact local transcript path when known in the retro arguments. The retro tries Pensieve once for the recorded harness, using the active harness's discovery or authoritative tool manifest to confirm its tool name. On not-found, use the supplied transcript path; otherwise use the matching local harness store. For Claude Code, the fallback is `~/.local/share/agents/claude/projects/<slug>/`. For Pi, find the session JSONL under `~/.pi/agent/sessions/`. Verify the transcript header matches both session ID and cwd before relying on it, and label evidence numbering as local transcript lines when using that fallback.
 
-After you verify the delegate, launch the retro as a read-only delegate filed under the item:
+After you verify the delegate, launch the retro as a read-only delegate filed under the item. Delegate names are limited to 32 characters and may contain only lowercase letters, digits, `-` and `_`; shorten `retro-<name>` to fit when needed.
 
 ```sh
 coordinate delegate retro-<name> --task "retro <name>" --no-space --cwd "$(coordinate wiki path)" --skill retro --args "harness <pi|claude> session <session> cwd <its cwd> transcript <absolute path when known>[ since-turn <n>]" --brief <brief> --item <id>

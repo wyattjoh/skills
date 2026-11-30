@@ -8,6 +8,8 @@ When writing a real brief, replace `<absolute coordinate skill path>` with the a
 
 For work on a PR head, launch on that head or fetch the PR head and fast-forward a clean branch with `git merge --ff-only origin/<head>`, rather than prescribing `git reset --hard`. For paginated GitHub API JSON, use `gh api --paginate --slurp` so the output is one JSON document; its pages form an array.
 
+When the brief covers a docs-only batch accepted as a combined result, put staged checks for each commit and one full gate on the clean final tip in Stop points; put full verification per commit there only when each clean commit tree needs independent proof. When the brief covers one-commit-per-item work touching shared files, put in Stop points that each item's staged diff is inspected and committed before starting the next; if edits are already mixed, verify the staged diff rather than relying on interactive hunk positions. When the brief covers children sharing a worktree, put in Stop points that name one integration-gate owner: children report scoped checks, the owner checks whether the base moved immediately before the full gate, and rechecks if it advances during verification.
+
 ```markdown
 # Brief: <task in a few words>
 
@@ -39,7 +41,7 @@ PR, or land anything: the coordinator integrates when the user names how.
 Stop and report before bumping a version, releasing, messaging a person, changing CI or
 infrastructure, a second round of measurement, and after two failed attempts at the final verification of one check.
 A version bump means the version this repo publishes; updating a dependency pin the task asks for is not one.
-The final verification is the run that gates your commit; red tests while you develop are not attempts. Run the named gate directly so its exit status is authoritative; if output must be bounded, capture the process status separately from display filtering. For docs-only batches accepted as a combined result, require staged checks for each commit and one full gate on the clean final tip. Require full verification per commit only when each clean commit tree needs independent proof. For one-commit-per-item batches touching shared files, edit, inspect the staged diff against the item, and commit before starting the next; if edits are already mixed, verify the staged diff instead of relying on interactive hunk positions. When children share a worktree, name one integration-gate owner; children report scoped checks, and the owner checks whether the base moved immediately before the full gate, then rechecks if it advances during verification.
+The final verification is the run that gates your commit; red tests while you develop are not attempts. Run the named gate directly so its exit status is authoritative; if output must be bounded, capture the process status separately from display filtering.
 A lock timeout or a model usage-limit error is not a failed attempt: wait and retry.
 When the repo has one gate script, name only it: in wyattjoh/skills that is `bun run verify`, which runs the same checks as its pre-push hook and CI.
 List only fast checks (format, lint, typecheck, unit tests, bundle). Name native or machine-heavy gates as "coordinator runs at landing"; the coordinator runs each once before landing. When a suite needs a private `TMPDIR`, place it outside every git checkout (for example `/tmp/<item>-tmp`) and allow and report that folder as an exception to the worktree-only boundary. Add task-specific stop points, including choices the user still has to make.
