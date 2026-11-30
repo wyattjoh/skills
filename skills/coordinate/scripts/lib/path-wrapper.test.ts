@@ -1,16 +1,8 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cliEnv, eachBackend, tempDir } from "./fixture.ts";
-import { loadingLink, WRAPPER_MARK, wrapperScript } from "./path-wrapper.ts";
+import { WRAPPER_MARK, wrapperCli, wrapperScript } from "./path-wrapper.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -22,16 +14,15 @@ const skillDir = join(import.meta.dir, "..", "..");
 const bun = Bun.which("bun") ?? process.execPath;
 
 /**
- * A sandbox: HOME under state with a Claude Code skill link to this checkout, and a PATH of the
- * fixture stubs, `~/.local/bin` when `onPath`, bun's folder and the system folders.
+ * A sandbox: HOME under state, and a PATH of the fixture stubs, `~/.local/bin` when `onPath`,
+ * bun's folder and the system folders. The wrapper runs this checkout's skill folder, which the
+ * CLI runs from.
  */
 const sandbox = (onPath: boolean) => {
   const state = tempDir("coordinate-path-wrapper-");
   made.push(state);
   const home = join(state, "home");
-  const link = join(home, ".claude", "skills", "coordinate");
-  mkdirSync(dirname(link), { recursive: true });
-  symlinkSync(skillDir, link);
+  mkdirSync(home, { recursive: true });
   const localBin = join(home, ".local", "bin");
   const base = cliEnv(state, { "fleet.role": "coordinator", "fleet.domain": "app" });
   const env = {
@@ -56,18 +47,18 @@ const sandbox = (onPath: boolean) => {
     return { exit: result.exitCode, last: lines.at(-1) ?? "", stdout: result.stdout.toString() };
   };
   const start = () => run(["start", "app"]);
-  return { home, link, localBin, target: join(localBin, "coordinate"), run, start };
+  return { home, localBin, target: join(localBin, "coordinate"), run, start };
 };
 
 eachBackend("coordinate PATH wrapper", () => {
   it("writes ~/.local/bin/coordinate on start when missing, then leaves it on a rerun", () => {
-    const { link, target, start } = sandbox(true);
+    const { target, start } = sandbox(true);
     const first = start();
     expect(first.exit).toBe(0);
     expect(first.last).toBe(
-      `wrote ${target}: coordinate now runs ${link}/scripts/coordinate.ts; allowlist prefix: coordinate *`,
+      `wrote ${target}: coordinate now runs ${skillDir}/scripts/coordinate.ts; allowlist prefix: coordinate *`,
     );
-    const script = wrapperScript(bun, link);
+    const script = wrapperScript(bun, skillDir);
     expect(readFileSync(target, "utf8")).toBe(script);
     expect(statSync(target).mode & 0o777).toBe(0o755);
     const second = start();
@@ -112,15 +103,30 @@ eachBackend("coordinate PATH wrapper", () => {
     expect(existsSync(target)).toBe(false);
   }, 30_000);
 
-  it("keeps an existing wrapper even when it names another link", () => {
-    const { localBin, target, start } = sandbox(true);
+  it("keeps an existing wrapper whose CLI exists, even in another skill folder", () => {
+    const { home, localBin, target, start } = sandbox(true);
+    const other = join(home, "patched", "pi", "coordinate");
+    mkdirSync(join(other, "scripts"), { recursive: true });
+    writeFileSync(join(other, "scripts", "coordinate.ts"), "");
     mkdirSync(localBin, { recursive: true });
-    const stale = wrapperScript("/old/bun", "/old/link");
-    writeFileSync(target, stale, { mode: 0o755 });
+    const kept = wrapperScript("/old/bun", other);
+    writeFileSync(target, kept, { mode: 0o755 });
     const result = start();
     expect(result.exit).toBe(0);
     expect(result.last).toBe("no delegate of app has been quiet for 24h");
-    expect(readFileSync(target, "utf8")).toBe(stale);
+    expect(readFileSync(target, "utf8")).toBe(kept);
+  }, 30_000);
+
+  it("replaces an existing wrapper whose CLI is gone", () => {
+    const { localBin, target, start } = sandbox(true);
+    mkdirSync(localBin, { recursive: true });
+    writeFileSync(target, wrapperScript("/old/bun", "/gone/coordinate"), { mode: 0o755 });
+    const result = start();
+    expect(result.exit).toBe(0);
+    expect(result.last).toBe(
+      `replaced ${target}: its CLI /gone/coordinate/scripts/coordinate.ts is gone; coordinate now runs ${skillDir}/scripts/coordinate.ts`,
+    );
+    expect(readFileSync(target, "utf8")).toBe(wrapperScript(bun, skillDir));
   }, 30_000);
 
   it("skips writing when ~/.local/bin is not on PATH", () => {
@@ -134,55 +140,27 @@ eachBackend("coordinate PATH wrapper", () => {
   }, 30_000);
 
   it("writes the wrapper from status --resume too", () => {
-    const { link, target, run, start } = sandbox(true);
+    const { target, run, start } = sandbox(true);
     expect(start().exit).toBe(0);
     rmSync(target);
     const resumed = run(["status", "--resume", "--domain", "app"]);
     expect(resumed.exit).toBe(0);
     expect(resumed.last).toBe(
-      `wrote ${target}: coordinate now runs ${link}/scripts/coordinate.ts; allowlist prefix: coordinate *`,
+      `wrote ${target}: coordinate now runs ${skillDir}/scripts/coordinate.ts; allowlist prefix: coordinate *`,
     );
-    expect(readFileSync(target, "utf8")).toBe(wrapperScript(bun, link));
+    expect(readFileSync(target, "utf8")).toBe(wrapperScript(bun, skillDir));
   }, 30_000);
 });
 
-describe("loadingLink", () => {
-  it("picks the harness link that resolves to the running skill folder", () => {
-    const home = tempDir("coordinate-links-");
-    made.push(home);
-    const claudeTarget = join(home, "patched", "claude-code", "coordinate");
-    const piTarget = join(home, "patched", "pi", "coordinate");
-    mkdirSync(claudeTarget, { recursive: true });
-    mkdirSync(piTarget, { recursive: true });
-    mkdirSync(join(home, ".claude", "skills"), { recursive: true });
-    mkdirSync(join(home, ".pi", "agent", "skills"), { recursive: true });
-    symlinkSync(claudeTarget, join(home, ".claude", "skills", "coordinate"));
-    symlinkSync(piTarget, join(home, ".pi", "agent", "skills", "coordinate"));
-    expect(loadingLink(home, piTarget)).toEqual({
-      link: join(home, ".pi", "agent", "skills", "coordinate"),
-      matched: true,
-    });
-    expect(loadingLink(home, claudeTarget)).toEqual({
-      link: join(home, ".claude", "skills", "coordinate"),
-      matched: true,
-    });
-    expect(loadingLink(home, join(home, "elsewhere"))).toEqual({
-      link: join(home, ".claude", "skills", "coordinate"),
-      matched: false,
-    });
-  });
-
-  it("finds no link when no harness links the skill", () => {
-    const home = tempDir("coordinate-links-");
-    made.push(home);
-    expect(loadingLink(home, home)).toBe(undefined);
-  });
-
-  it("marks the wrapper on its second line", () => {
-    expect(wrapperScript("/b/bun", "/h/link").split("\n").slice(0, 3)).toEqual([
+describe("wrapperScript", () => {
+  it("marks the wrapper on its second line and reads its CLI back", () => {
+    const script = wrapperScript("/b/bun", "/h/it's");
+    expect(script.split("\n").slice(0, 3)).toEqual([
       "#!/bin/sh",
       WRAPPER_MARK,
-      "exec '/b/bun' '/h/link/scripts/coordinate.ts' \"$@\"",
+      "exec '/b/bun' '/h/it'\\''s/scripts/coordinate.ts' \"$@\"",
     ]);
+    expect(wrapperCli(script)).toBe("/h/it's/scripts/coordinate.ts");
+    expect(wrapperCli("#!/bin/sh\necho mine\n")).toBe(undefined);
   });
 });
