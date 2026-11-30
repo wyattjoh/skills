@@ -619,8 +619,19 @@ const remoteRows = Effect.fn("remoteRows")(function* (remote: RemotePlace, ctx: 
       `git worktree list failed in ${placeKey(remote.machine, remote.checkout)}: ${listed}`,
     );
   const rows: Row[] = [];
-  for (const worktree of listed.slice(1))
+  for (const worktree of listed.slice(1)) {
+    if (worktree.prunable) {
+      const path = placeKey(remote.machine, worktree.path);
+      rows.push({
+        verdict: "ASK",
+        path,
+        stop: [],
+        text: `worktree ${path} [${worktree.branch ?? "detached"}] prunable; run git worktree prune on ${remote.machine}`,
+      });
+      continue;
+    }
     rows.push(yield* worktreeRow(remote.checkout, worktree, ctx, remote));
+  }
   return rows;
 });
 

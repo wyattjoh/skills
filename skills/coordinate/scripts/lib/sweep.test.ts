@@ -232,6 +232,50 @@ describe("report processes in deleted folders", () => {
 });
 
 describe("report", () => {
+  it("shows a remote prunable worktree as an actionable row", async () => {
+    const { repo } = repoWithEmptyWorktree();
+    const checkout = "/remote/repo";
+    const path = `${checkout}/.claude/worktrees/review-sdkpy-256-s/.scratch/pr256`;
+    const listed = `worktree ${checkout}\nHEAD aaa\nbranch refs/heads/main\n\nworktree ${path}\nHEAD bbb\ndetached\nprunable gitdir file points to non-existent location\n`;
+    const baseFake = fakes();
+    const fake = gitAndFake((argv) => {
+      if (argv[0] === "hc" && argv[1] === "exec" && argv.includes("--json")) {
+        const worktreeList = argv.some(
+          (arg, index) => arg === "worktree" && argv[index + 1] === "list",
+        );
+        return ok(
+          JSON.stringify({
+            code: 0,
+            stdout: Buffer.from(worktreeList ? listed : "").toString("base64"),
+            stderr: "",
+            timed_out: false,
+          }),
+        );
+      }
+      return baseFake(argv);
+    });
+    const rows = await runWith(
+      report(
+        await config(track(tempDir())),
+        [repo],
+        {
+          bases: [],
+          keep: [],
+          sizes: false,
+          nowMs: Date.now(),
+        },
+        [{ repo, machine: "strix", checkout }],
+      ),
+      fake.layer,
+    );
+
+    expect(
+      rows.filter((row) => row.path === `strix:${path}`).map((row) => [row.verdict, row.text]),
+    ).toEqual([
+      ["ASK", `worktree strix:${path} [detached] prunable; run git worktree prune on strix`],
+    ]);
+  });
+
   it("sees a squash-merged worktree under .claude/worktrees as SAFE", async () => {
     const { repo } = repoWithWorktree();
     squashIntoMain(repo);

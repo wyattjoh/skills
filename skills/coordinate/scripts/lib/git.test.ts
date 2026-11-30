@@ -26,14 +26,14 @@ afterAll(() => {
 });
 
 describe("parseWorktrees", () => {
-  it("reads branches and detached heads", () => {
+  it("reads branches, detached heads, and prunable markers", () => {
     expect(
       parseWorktrees(
-        "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/x\nHEAD bbb\ndetached\n",
+        "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/x\nHEAD bbb\ndetached\nprunable gitdir file points to non-existent location\n",
       ),
     ).toEqual([
-      { path: "/r", branch: "main", head: "aaa" },
-      { path: "/r/.claude/worktrees/x", branch: undefined, head: "bbb" },
+      { path: "/r", branch: "main", head: "aaa", prunable: false },
+      { path: "/r/.claude/worktrees/x", branch: undefined, head: "bbb", prunable: true },
     ]);
   });
 });

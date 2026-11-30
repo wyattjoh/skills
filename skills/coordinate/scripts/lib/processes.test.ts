@@ -1,10 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import { failureOf, processMachine, runWith } from "./fixture.ts";
+import { mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { Effect } from "effect";
+import { failureOf, processMachine, runWith, tempDir } from "./fixture.ts";
 import { fakeProc } from "./proc.ts";
 import {
   ownedBy,
   parsePs,
   parseRemoteScan,
+  remoteRealPath,
   scanProcesses,
   type StopOptions,
   stopProcesses,
@@ -14,6 +18,35 @@ import {
 const STOP: StopOptions = { graceMs: 0, pollMs: 0, selfPid: "999999" };
 const HOLD = "/Apps/Herdr Core.app/Contents/MacOS/herdr-core hold --socket /s.sock";
 const WT = "/r/.claude/worktrees/x";
+const fakeExecOn = (_machine: string, script: string) =>
+  Effect.sync(() => {
+    const result = Bun.spawnSync({
+      cmd: ["/bin/sh", "-c", script],
+      env: { ...process.env },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(result.exitCode).toBe(0);
+    return result.stdout.toString();
+  });
+
+describe("remoteRealPath", () => {
+  it("resolves through missing parents to the nearest existing ancestor", async () => {
+    const root = tempDir();
+    const existing = join(root, "existing");
+    mkdirSync(existing);
+    symlinkSync(existing, join(root, "alias"));
+    const missing = join(root, "alias", "missing-parent", "nested", "worktree");
+
+    try {
+      expect(await runWith(remoteRealPath("fake", missing, fakeExecOn))).toBe(
+        `${join(existing, "missing-parent", "nested", "worktree")}\n`,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("parsePs", () => {
   it("reads pid, parent, start time and command line", () => {

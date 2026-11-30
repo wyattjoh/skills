@@ -376,12 +376,19 @@ export const parseRemoteScan = (text: string): ProcessTable => {
  * @param machine Herdr machine name.
  * @returns The host.
  */
-export const remoteRealPath = (machine: string, path: string) =>
-  hc.execOn(
+export const remoteRealPath = (machine: string, path: string, execOn = hc.execOn) =>
+  execOn(
     machine,
     [
       `path=${word(path)}`,
-      'if [ -d "$path" ]; then cd "$path" && pwd -P; else parent=$(dirname "$path"); name=$(basename "$path"); cd "$parent" && printf "%s/%s\\n" "$(pwd -P)" "$name"; fi',
+      "ancestor=$path; suffix=",
+      'while ! (cd "$ancestor" 2>/dev/null); do',
+      '  parent=$(dirname "$ancestor"); name=$(basename "$ancestor")',
+      '  if [ "$parent" = "$ancestor" ]; then printf "%s\\n" "$path"; exit 0; fi',
+      "  suffix=/$name$suffix; ancestor=$parent",
+      "done",
+      'resolved=$(cd "$ancestor" 2>/dev/null && pwd -P) || { printf "%s\\n" "$path"; exit 0; }',
+      'case "$resolved" in /) printf "/%s\\n" "${suffix#/}" ;; *) printf "%s%s\\n" "$resolved" "$suffix" ;; esac',
     ].join("\n"),
     15,
   );

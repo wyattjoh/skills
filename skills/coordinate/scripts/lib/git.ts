@@ -98,7 +98,12 @@ export const inside = (path: string, folder: string): boolean =>
 /**
  * One entry of `git worktree list --porcelain`.
  */
-export type Worktree = { path: string; branch: string | undefined; head: string | undefined };
+export type Worktree = {
+  path: string;
+  branch: string | undefined;
+  head: string | undefined;
+  prunable: boolean;
+};
 
 /**
  * Parse `git worktree list --porcelain`.
@@ -122,6 +127,7 @@ export const parseWorktrees = (text: string): Worktree[] =>
         path: fields.get("worktree") ?? "",
         branch: branch === undefined ? undefined : branch.replace(/^refs\/heads\//, ""),
         head: fields.get("HEAD"),
+        prunable: fields.has("prunable"),
       };
     });
 
