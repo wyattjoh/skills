@@ -627,17 +627,14 @@ test("attention strip shows nonzero fleet counts and per-domain details on hover
   expect(strip.styles.tooltip).toBe("alpha: 2 asks, 1 done/idle, 1 queued, 1 unavailable machine");
 });
 
-test("Waiting on you rows use a pulsing accent bar", async () => {
+test("Waiting on you rows use a static accent bar", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withAsk()));
   const { render } = await mount();
   const root = render();
   expect(text(get(root, "waiting-header"))).toBe("Waiting on you");
-  expect(get(root, "waiting-accent-i1").styles.opacity).toBe(0.4);
-  expect(get(root, "waiting-accent-i1").styles.loop).toEqual([
-    "opacity",
-    { from: 0.4, to: 1, period: 1_100 },
-  ]);
+  expect(get(root, "waiting-accent-i1").styles.backgroundColor).toBe(theme.accent);
+  expect(get(root, "waiting-accent-i1").styles.loop).toBeUndefined();
 });
 
 test("answer-flow cards share an item header while the body expands beneath it", async () => {

@@ -131,9 +131,6 @@ import { layoutAnswerFlowCards } from "./answer-flow.ts";
 
 export type { Theme } from "@wyattjoh/herdr-ui";
 
-const WAITING_PULSE_PERIOD = 1_100;
-const WAITING_PULSE_FROM = 0.4;
-const WAITING_PULSE_TO = 1;
 // Herdr-ui's house glyph is pending, so keep the globe stand-in behind this one-line switch.
 const HOME_CRUMB_ICON = GLOBE_ICON;
 const HOME_CRUMB_LABEL = "All domains";
@@ -678,13 +675,7 @@ const waitingAccentMark = (t: Theme, id: string): Element =>
     .h(ROW.compact - 10)
     .flex_none()
     .rounded(2)
-    .bg(t.accent)
-    .opacity(WAITING_PULSE_FROM)
-    .loop("opacity", {
-      from: WAITING_PULSE_FROM,
-      to: WAITING_PULSE_TO,
-      period: WAITING_PULSE_PERIOD,
-    });
+    .bg(t.accent);
 
 const waitingItemRow = (t: Theme, item: Item, model: PanelModel): Element =>
   itemRow(
