@@ -1700,11 +1700,12 @@ describe("watch --deliver outbox", () => {
     const { config, stateFile } = await dueDomain();
     let ownerReads = 0;
     let sends = 0;
+    const deliveries: string[] = [];
     const fake = fakeProc((argv) => {
       if (argv[1] === "ls") return ok('{"terminals":[]}');
       if (argv[1] === "get" && argv[2] === "t1") {
         ownerReads += 1;
-        return ownerReads <= 3 ? ok(liveCoordinator) : goneCoordinator;
+        return ownerReads <= 8 ? ok(liveCoordinator) : goneCoordinator;
       }
       if (argv[1] === "send") {
         sends += 1;
@@ -1719,7 +1720,15 @@ describe("watch --deliver outbox", () => {
       throw new Error(`unexpected command: ${argv.join(" ")}`);
     });
 
-    expect(await runWith(watch(config, options), fake.layer)).toEqual([]);
+    expect(
+      await runWith(
+        watch(config, {
+          ...options,
+          render: (view) => deliveries.push(...view.log.map((entry) => entry.delivery)),
+        }),
+        fake.layer,
+      ),
+    ).toEqual([]);
     const messages = fake.calls
       .filter((call) => call.argv[1] === "send")
       .map((call) => call.argv[3]);
@@ -1727,6 +1736,7 @@ describe("watch --deliver outbox", () => {
       '<event id="e1" kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>',
       '<event id="e1" kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>',
     ]);
+    expect(deliveries.some((delivery) => delivery.includes("refused: dialog"))).toBe(true);
     const saved = JSON.parse(readFileSync(stateFile, "utf8"));
     expect(saved.due).toEqual(["i1 2026-11-12"]);
     expect(saved.nextEventId).toBe(2);
