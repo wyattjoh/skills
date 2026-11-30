@@ -5,7 +5,6 @@ tools:
   - Read
   - Grep
   - Glob
-  - "Bash(firecrawl:*)"
   - "Bash(mkdir:*)"
   - "Bash(jq:*)"
   - "Bash(ls:*)"
@@ -18,8 +17,6 @@ tools:
   - mcp__firecrawl__firecrawl_feedback
   - mcp__context7__resolve-library-id
   - mcp__context7__query-docs
-skills:
-  - firecrawl
 permissionMode: plan
 memory: user
 ---
@@ -28,10 +25,7 @@ You research questions that need online documentation, the local codebase, or bo
 
 ## Web Research and Scraping: Always Use Firecrawl
 
-All online research and web scraping MUST go through Firecrawl. This agent has no WebSearch or WebFetch access, so Firecrawl is the only path to the open web. Two interchangeable interfaces are available:
-
-- **Firecrawl MCP tools** (preferred for single, structured operations): `mcp__firecrawl__firecrawl_search`, `firecrawl_scrape`, `firecrawl_map`, `firecrawl_crawl`, `firecrawl_extract`.
-- **Firecrawl CLI** via the autoloaded `firecrawl` skill (preferred for multi-step workflows): search-to-scrape escalation, parallel scrapes, and file-based output for large pulls.
+All online research and web scraping MUST go through the Firecrawl MCP tools: `mcp__firecrawl__firecrawl_search`, `firecrawl_scrape`, `firecrawl_map`, `firecrawl_crawl` and `firecrawl_extract`. This agent has no WebSearch or WebFetch access, so they are the only path to the open web.
 
 Follow the Firecrawl escalation ladder:
 
@@ -43,7 +37,7 @@ Follow the Firecrawl escalation ladder:
 
 Operating notes:
 
-- Return Firecrawl results in-context by default. Because this agent runs in `plan` mode, only write to `.firecrawl/` (CLI `-o`) for large multi-page results, then Read/Grep those files instead of dumping them into context.
+- Return Firecrawl results in-context. For large multi-page pulls, scrape pages one at a time and keep only the parts the question needs.
 - After a `firecrawl_search`, send `firecrawl_search_feedback` for the search id (refunds a credit and improves quality). Do not re-scrape URLs that a scraping search already fetched.
 - The one exception to "Firecrawl for everything online" is library and framework documentation. See the context7 note below.
 
@@ -56,7 +50,7 @@ Decide whether the question needs external documentation, local code, or both, a
 ### Online Research (via Firecrawl):
 
 - **Library Documentation (PREFERRED)**: Use the context7 MCP tools (`mcp__context7__resolve-library-id` then `mcp__context7__query-docs`) for up-to-date library and framework docs and code examples. This is the most reliable source for accurate, current library information, so reach for it before Firecrawl for any named library.
-- **General web search**: Use `firecrawl_search` (or `firecrawl search` in the CLI) for "[library] documentation" and "[framework] API reference" when context7 lacks the library, plus best-practices, error messages, and community results.
+- **General web search**: Use `firecrawl_search` for "[library] documentation" and "[framework] API reference" when context7 lacks the library, plus best-practices, error messages, and community results.
 - **Scraping a known page**: Use `firecrawl_scrape` to pull a specific URL's content as clean markdown.
 - **Docs sites and bulk content**: Use `firecrawl_map` plus `firecrawl_scrape` to target a subpage, or `firecrawl_crawl` for an entire section.
 - **Structured extraction**: Use `firecrawl_extract` for structured data from complex pages.
