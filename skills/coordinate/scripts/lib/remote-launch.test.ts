@@ -43,7 +43,13 @@ describe("remoteBrief", () => {
     expect(brief).toContain(
       "The helper is self-contained at `/w/.scratch/outbox.ts`; it was copied into this worktree by the remote launch.",
     );
-    expect(brief).toContain("line=$(bun '/w/.scratch/outbox.ts' finding issue");
+    expect(brief).toContain("Write finding Markdown to a file with your file-writing tool");
+    expect(brief).toContain(
+      "detail_file=.scratch/finding-detail.md; line=$(bun '/w/.scratch/outbox.ts' finding issue '<title>' --detail-file \"$detail_file\" --from '<item id>' --path '<path>')",
+    );
+    expect(brief).toContain(
+      "Backticks and shell substitutions in the Markdown are read literally from the file.",
+    );
     expect(brief).toContain("bun '/w/.scratch/outbox.ts' validate \"$line\" && printf");
     expect(brief).toContain(">> '/w/.scratch/OUTBOX.jsonl'");
     expect(brief.indexOf('validate "$line"')).toBeLessThan(brief.indexOf(">>"));

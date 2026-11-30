@@ -869,11 +869,11 @@ const outboxSection = (outbox: string): string => {
     "",
     `This delegate runs on strix, which has no coordinate CLI. Do not run \`coordinate finding add\` or \`coordinate notify\`: wherever this brief says to run one, use the installed helper at \`${helper}\` to create and validate a JSON object, then append it as one line to \`${outbox}\`, preserving earlier lines. Your coordinator's watcher reads the file and applies each line once.`,
     "",
-    `- Create then validate then append a finding: \`line=$(bun '${helper}' finding issue "<title>" "<detailMarkdown>" "<item id>" "<path>") && bun '${helper}' validate "$line" && printf '%s\\n' "$line" >> '${outbox}'\`. Use kind \`issue\` or \`opportunity\`; \`from\` and \`path\` are optional.`,
+    `- Write finding Markdown to a file with your file-writing tool, then create, validate and append a finding: \`detail_file=.scratch/finding-detail.md; line=$(bun '${helper}' finding issue '<title>' --detail-file "$detail_file" --from '<item id>' --path '<path>') && bun '${helper}' validate "$line" && printf '%s\\n' "$line" >> '${outbox}'\`. Use kind \`issue\` or \`opportunity\`; \`from\` and \`path\` are optional. Backticks and shell substitutions in the Markdown are read literally from the file.`,
     `- Create then validate then append a notify: \`line=$(bun '${helper}' notify "<name>: <status>, report at <absolute report path>") && bun '${helper}' validate "$line" && printf '%s\\n' "$line" >> '${outbox}'\`.`,
     `- The helper is self-contained at \`${helper}\`; it was copied into this worktree by the remote launch.`,
     "",
-    `- A finding: \`{"type":"finding","kind":"issue","title":"<title>","from":"<item id>","detailMarkdown":"<what, where, why it matters, suggested fix>","path":"<file or folder>"}\`. \`kind\` is \`issue\` or \`opportunity\`. \`detailMarkdown\` is required (newlines as \`\\n\`): ${FINDING_DETAIL_SHAPE}; a line without it is skipped. \`from\` and \`path\` are optional; plain-text \`detail\` is deprecated.`,
+    `- The helper emits a finding record with \`type\` set to \`finding\`, \`kind\` set to \`issue\` or \`opportunity\`, a \`title\`, and the required \`detailMarkdown\`; \`from\` and \`path\` are optional. Write \`detailMarkdown\` as Markdown with ${FINDING_DETAIL_SHAPE}. Plain-text \`detail\` is deprecated, and a line without \`detailMarkdown\` is skipped.`,
     '- The notify: `{"type":"notify","text":"<name>: <status>, report at <absolute report path>"}`.',
     "",
   ].join("\n");

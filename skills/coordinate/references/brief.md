@@ -89,20 +89,22 @@ A delegate started with `--machine` runs where there is no coordinate CLI, so it
 
 This delegate runs on <machine>, which has no coordinate CLI. Do not run `coordinate finding add` or `coordinate notify`: wherever this brief says to run one, append one JSON object on its own line to `<outbox>` instead, and never change earlier lines. Your coordinator's watcher reads the file and applies each line once.
 
-- A finding: `{"type":"finding","kind":"issue","title":"<title>","from":"<item id>","detailMarkdown":"<what, where, why it matters, suggested fix>","path":"<file or folder>"}`. `kind` is `issue` or `opportunity`. `detailMarkdown` is required (newlines as `\n`): Markdown with **What** (the problem or opportunity), **Where** (files, commands or screens), **Why it matters** and **Suggested fix**, plus evidence (a command, log path or commit) when there is one; keep it short when the finding is small; a line without it is skipped. `from` and `path` are optional; plain-text `detail` is deprecated.
+- The helper emits a finding record with `type` set to `finding`, `kind` set to `issue` or `opportunity`, a `title`, and the required `detailMarkdown`; `from` and `path` are optional. Write `detailMarkdown` as Markdown with **What** (the problem or opportunity), **Where** (files, commands or screens), **Why it matters** and **Suggested fix**, plus evidence (a command, log path or commit) when there is one. Keep it short when the finding is small. Plain-text `detail` is deprecated, and a line without `detailMarkdown` is skipped.
 - The notify: `{"type":"notify","text":"<name>: <status>, report at <absolute report path>"}`.
 ```
 
-To avoid hand-escaping JSON, remote launch automatically copies the self-contained [`scripts/outbox.ts`](../scripts/outbox.ts) helper to `<worktree>/.scratch/outbox.ts` on the delegate's machine and includes its path in the brief. Build a record, validate it, then append only if validation succeeds:
+To avoid hand-escaping JSON, remote launch automatically copies the self-contained [`scripts/outbox.ts`](../scripts/outbox.ts) helper to `<worktree>/.scratch/outbox.ts` on the delegate's machine and includes its path in the brief. Write finding Markdown to a file with your file-writing tool, then build a record, validate it, and append only if validation succeeds:
 
 ```sh
 helper=.scratch/outbox.ts
 outbox=.scratch/OUTBOX.jsonl
-line=$(bun "$helper" finding issue "<title>" "<detailMarkdown>" "<item id>" "<path>") && bun "$helper" validate "$line" && printf '%s\n' "$line" >> "$outbox"
+detail_file=.scratch/finding-detail.md
+# Write the finding Markdown to "$detail_file" with your file-writing tool first.
+line=$(bun "$helper" finding issue '<title>' --detail-file "$detail_file" --from '<item id>' --path '<path>') && bun "$helper" validate "$line" && printf '%s\n' "$line" >> "$outbox"
 line=$(bun "$helper" notify "<name>: <status>, report at <absolute report path>") && bun "$helper" validate "$line" && printf '%s\n' "$line" >> "$outbox"
 ```
 
-Quote each argument for the shell as usual. The helper serializes JSON and rejects missing required fields, unsupported record types, and legacy plain-text `detail`. The `&&` chain ensures a record is validated before it is appended.
+Quote non-Markdown arguments for the shell as usual. The finding detail is read literally from the file, so backticks and shell substitutions remain Markdown instead of being interpreted by the shell. The helper serializes JSON and rejects missing required fields, unsupported record types, and legacy plain-text `detail`. The `&&` chain ensures a record is validated before it is appended.
 
 The domain watcher reads each remote delegate's delegate outbox every tick through `hc file read --on`, applies only newline-terminated lines, and remembers per session how many it has applied, so a restarted watcher or a resumed delegate never applies a line twice. A finding line becomes an open finding with source `delegate:<name>`; a notify line wakes the coordinator as a `notify` event; a line it cannot apply (not JSON, an unknown `type`, a missing field such as a finding's `detailMarkdown`, or a refused finding) is skipped with a `delegate-outbox-invalid` event naming its line number. A backlog that cannot be written leaves the line for the next tick. A `--skill` launch with no `--brief` writes no brief, so it gets no Delegate outbox section: give a remote skill launch a `--brief`.
 

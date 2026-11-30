@@ -42,11 +42,68 @@ export const validateOutboxLine = (line: string): string | undefined => {
 
 const usage = (): never => {
   throw new Error(
-    "Usage: bun outbox.ts validate <json-line> | notify <text> | finding <issue|opportunity> <title> <detailMarkdown> [from] [path]",
+    "Usage: bun outbox.ts validate <json-line> | notify <text> | finding <issue|opportunity> <title> --detail-file <path> [--from <id>] [--path <p>]",
   );
 };
 
-const main = (args: string[]): void => {
+/**
+ * Read finding Markdown from a file and serialize a validated finding record.
+ * @param args Finding kind, title, detail-file path, and optional finding metadata.
+ * @returns A JSONL-ready finding record.
+ */
+export const createFindingLine = async (args: string[]): Promise<string> => {
+  const [kind, title, ...options] = args;
+  let detailFile: string | undefined;
+  let from: string | undefined;
+  let path: string | undefined;
+  for (let index = 0; index < options.length; index += 2) {
+    const flag = options[index];
+    const value = options[index + 1];
+    if (value === undefined) usage();
+    if (flag === "--detail-file") {
+      if (detailFile !== undefined) usage();
+      detailFile = value;
+      continue;
+    }
+    if (flag === "--from") {
+      if (from !== undefined) usage();
+      from = value;
+      continue;
+    }
+    if (flag === "--path") {
+      if (path !== undefined) usage();
+      path = value;
+      continue;
+    }
+    usage();
+  }
+  if (kind !== "issue" && kind !== "opportunity") usage();
+  if (!nonBlank(title)) usage();
+  if (!nonBlank(detailFile)) usage();
+  if (from !== undefined && !nonBlank(from)) usage();
+  if (path !== undefined && !nonBlank(path)) usage();
+  const findingKind = kind as Finding["kind"];
+  const findingTitle = title as string;
+  const detailPath = detailFile as string;
+  let detailMarkdown: string;
+  try {
+    detailMarkdown = await Bun.file(detailPath).text();
+  } catch {
+    throw new Error(`cannot read detail file: ${detailPath}`);
+  }
+  if (!nonBlank(detailMarkdown)) throw new Error("finding detail file must not be blank");
+  const finding: Finding = {
+    type: "finding",
+    kind: findingKind,
+    title: findingTitle,
+    detailMarkdown,
+    ...(from === undefined ? {} : { from }),
+    ...(path === undefined ? {} : { path }),
+  };
+  return JSON.stringify(finding);
+};
+
+const main = async (args: string[]): Promise<void> => {
   const [command, ...values] = args;
   if (command === "validate") {
     const line = values.join(" ");
@@ -63,24 +120,7 @@ const main = (args: string[]): void => {
     return;
   }
   if (command === "finding") {
-    const [kind, title, detailMarkdown, from, path] = values;
-    if (
-      (kind !== "issue" && kind !== "opportunity") ||
-      !nonBlank(title) ||
-      !nonBlank(detailMarkdown) ||
-      (from !== undefined && !nonBlank(from)) ||
-      (path !== undefined && !nonBlank(path))
-    )
-      usage();
-    const finding: Finding = {
-      type: "finding",
-      kind: kind as Finding["kind"],
-      title,
-      detailMarkdown,
-      ...(from === undefined ? {} : { from }),
-      ...(path === undefined ? {} : { path }),
-    };
-    console.log(JSON.stringify(finding));
+    console.log(await createFindingLine(values));
     return;
   }
   usage();
@@ -88,7 +128,7 @@ const main = (args: string[]): void => {
 
 if (import.meta.main) {
   try {
-    main(Bun.argv.slice(2));
+    await main(Bun.argv.slice(2));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
