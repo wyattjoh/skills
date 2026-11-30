@@ -6,5 +6,8 @@
   "enabledPlugins": {
     "typescript-lsp@claude-plugins-official": true,
     "opentui-testing@wyattjoh-marketplace": true
+  },
+  "permissions": {
+    "allow": ["Bash(git push origin main)"]
   }
 }
