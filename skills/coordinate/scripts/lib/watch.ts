@@ -37,6 +37,7 @@ import {
 } from "./delegate-capacity.ts";
 import { resolveEffectiveHarnessPolicy } from "./harness-policy.ts";
 import { stateStore } from "./state.ts";
+import { updateWaitingIndicatorBestEffort } from "./waiting-indicator.ts";
 import { isOffline, keys, optionUnlessOffline, type StoreOffline } from "./state-store.ts";
 import { outboxPath } from "./remote-launch.ts";
 import { lastLint, LINT_INTERVAL_DAYS, settledWikiPages, wikiCreated } from "./wiki.ts";
@@ -1497,21 +1498,64 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
 
     renderView([]);
 
+    let sendInFlight = false;
+    let completedSend: { ids: string[]; result: Result.Result<void, unknown> } | undefined;
+    let lastSendFailure: { kind: string; message: string } | undefined;
+    let deliveredThisTick = new Set<string>();
     const deliverPending = () =>
       Effect.gen(function* () {
+        deliveredThisTick = new Set();
+        if (completedSend !== undefined) {
+          const completed = completedSend;
+          completedSend = undefined;
+          sendInFlight = false;
+          if (Result.isSuccess(completed.result)) {
+            lastSendFailure = undefined;
+            const delivered = new Set(completed.ids);
+            deliveredThisTick = delivered;
+            const completedAt = clock();
+            for (const event of state.outbox)
+              if (delivered.has(event.id))
+                appendLog(event, `sent to ${options.owner}`, completedAt);
+            state = { ...state, outbox: state.outbox.filter((event) => !delivered.has(event.id)) };
+            yield* writeState(path, state);
+          } else {
+            lastSendFailure = {
+              kind: "delivery failed",
+              message: failureText(completed.result.failure),
+            };
+          }
+        }
         if (state.outbox.length === 0) return { sent: true, failure: undefined };
         if (options.deliver) {
-          const result = yield* hc
-            .send(options.owner ?? "", state.outbox.map(renderEvent).join("\n"))
-            .pipe(Effect.result);
-          if (Result.isFailure(result))
-            return {
-              sent: false,
-              failure: { kind: result.failure.kind, message: result.failure.message },
-            };
-          state = { ...state, outbox: [] };
-          yield* writeState(path, state);
-          return { sent: true, failure: undefined };
+          if (sendInFlight) return { sent: false, failure: undefined };
+          const pending = [...state.outbox];
+          if (!options.follow) {
+            const result = yield* hc
+              .send(options.owner ?? "", pending.map(renderEvent).join("\n"))
+              .pipe(Effect.result);
+            if (Result.isFailure(result))
+              return {
+                sent: false,
+                failure: { kind: result.failure.kind, message: result.failure.message },
+              };
+            const delivered = new Set(pending.map((event) => event.id));
+            state = { ...state, outbox: state.outbox.filter((event) => !delivered.has(event.id)) };
+            yield* writeState(path, state);
+            return { sent: true, failure: undefined };
+          }
+          sendInFlight = true;
+          yield* Effect.forkChild(
+            hc.send(options.owner ?? "", pending.map(renderEvent).join("\n")).pipe(
+              Effect.result,
+              Effect.tap((result) =>
+                Effect.sync(() => {
+                  completedSend = { ids: pending.map((event) => event.id), result };
+                }),
+              ),
+            ),
+          );
+          return { sent: false, failure: lastSendFailure };
         }
         for (const event of state.outbox) {
           yield* Effect.promise(async () => {
@@ -2051,18 +2095,9 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         owner.terminal.labels[L.role] === "coordinator" &&
         owner.terminal.labels[L.domain] === options.domain
       ) {
-        const count = document.value.backlog.items.filter(
-          (item) => item.status === "waiting-user" && item.ask !== null,
-        ).length;
-        const value =
-          count === 0 ? "" : JSON.stringify({ text: "Waiting", count, color: "purple" });
-        const current = owner.terminal.labels["finbar.indicator.coordinate-waiting"] ?? "";
-        if (current !== value)
-          yield* hc
-            .label(options.owner ?? "", {
-              "finbar.indicator.coordinate-waiting": value,
-            })
-            .pipe(Effect.ignore);
+        // The document was read this tick, so the count is current; the owner's labels are already
+        // in hand, which keeps this to one hc call, and only when the count changed.
+        yield* updateWaitingIndicatorBestEffort(config, options.domain);
       }
       const ownerGone = owner.state === "gone";
       const ownerNotice = ownerGone
@@ -2100,14 +2135,14 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       const items = Option.isSome(document) ? document.value.backlog.items : [];
       lastTick = clock();
       viewOwnerState = owner.state;
-      if (ownerGone && options.deliver) {
+      if (ownerGone && options.deliver && !sendInFlight) {
         lastDelivery =
           state.outbox.length > 0 ? "error: owner gone; events remain queued" : "owner gone";
         for (const event of state.outbox) appendLog(event, "error: owner gone", lastTick);
         renderView(items);
         return [];
       }
-      if (owner.state === "unknown" && options.deliver) {
+      if (owner.state === "unknown" && options.deliver && !sendInFlight) {
         const retryMs = Math.min(
           options.intervalMs * 2 ** Math.max(0, failures),
           MAX_RETRY_DELAY_MS,
@@ -2121,12 +2156,13 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       const pendingEvents = [...state.outbox];
       const pending = pendingEvents.length > 0;
       const delivery = yield* deliverPending();
-      if (options.deliver && pending) {
+      if (options.deliver && pending && !sendInFlight) {
         const retrySeconds = Math.ceil(options.intervalMs / 1000);
         lastDelivery = delivery.sent
           ? `sent to ${options.owner}`
           : `${delivery.failure?.kind === "blocked" ? "refused" : "error"}: ${delivery.failure?.message ?? "delivery failed"}; retry in ${retrySeconds}s`;
         for (const event of pendingEvents) {
+          if (deliveredThisTick.has(event.id)) continue;
           const replayed = newEventIds.has(event.id) ? "" : "replayed from outbox, ";
           appendLog(
             event,

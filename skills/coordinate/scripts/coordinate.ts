@@ -77,6 +77,7 @@ import { migrateState } from "./lib/migrate.ts";
 import { renameDomain } from "./lib/rename.ts";
 import { renameCoordinatorTab } from "./lib/tab-title.ts";
 import { listBacklogs } from "./lib/backlog-list.ts";
+import { updateWaitingIndicatorBestEffort } from "./lib/waiting-indicator.ts";
 import { readFleetAttention } from "./lib/attention.ts";
 import { showOutbox, watch, WATCH_ROLES } from "./lib/watch.ts";
 import { showCapacityQueue } from "./lib/capacity-queue.ts";
@@ -1576,34 +1577,37 @@ const itemUpdateCommand = Command.make(
       Effect.flatMap(
         statusOnly ? statusDomain(domainFlag, status) : coordinatorDomain(domainFlag),
         (domain) =>
-          itemUpdate(config, domain, {
-            id: options.id,
-            status,
-            outcome: Option.getOrUndefined(options.outcome),
-            outcomeMarkdown: Option.getOrUndefined(options.outcomeMd),
-            decided: [...options.decided],
-            decidedMarkdown: [...options.decidedMd],
-            touch: [...options.touch],
-            untouch: [...options.untouch],
-            blockedBy: [...options.blockedBy],
-            unblock: [...options.unblock],
-            due: options.noDue ? null : Option.getOrUndefined(options.due),
-            ask: Option.getOrUndefined(options.ask),
-            askMarkdown: Option.getOrUndefined(options.askMd),
-            context: Option.getOrUndefined(options.context),
-            contextMarkdown: Option.getOrUndefined(options.contextMd),
-            options: [...options.option],
-            optionsMarkdown: [...options.optionMd],
-            rec: Option.getOrUndefined(options.rec),
-            why: Option.getOrUndefined(options.why),
-            whyMarkdown: Option.getOrUndefined(options.whyMd),
-            answer: Option.getOrUndefined(options.answer),
-            answerMarkdown: Option.getOrUndefined(options.answerMd),
-            note: Option.getOrUndefined(options.note),
-            noteMarkdown: Option.getOrUndefined(options.noteMd),
-            json: options.json,
-            now: new Date().toISOString(),
-          }),
+          Effect.tap(
+            itemUpdate(config, domain, {
+              id: options.id,
+              status,
+              outcome: Option.getOrUndefined(options.outcome),
+              outcomeMarkdown: Option.getOrUndefined(options.outcomeMd),
+              decided: [...options.decided],
+              decidedMarkdown: [...options.decidedMd],
+              touch: [...options.touch],
+              untouch: [...options.untouch],
+              blockedBy: [...options.blockedBy],
+              unblock: [...options.unblock],
+              due: options.noDue ? null : Option.getOrUndefined(options.due),
+              ask: Option.getOrUndefined(options.ask),
+              askMarkdown: Option.getOrUndefined(options.askMd),
+              context: Option.getOrUndefined(options.context),
+              contextMarkdown: Option.getOrUndefined(options.contextMd),
+              options: [...options.option],
+              optionsMarkdown: [...options.optionMd],
+              rec: Option.getOrUndefined(options.rec),
+              why: Option.getOrUndefined(options.why),
+              whyMarkdown: Option.getOrUndefined(options.whyMd),
+              answer: Option.getOrUndefined(options.answer),
+              answerMarkdown: Option.getOrUndefined(options.answerMd),
+              note: Option.getOrUndefined(options.note),
+              noteMarkdown: Option.getOrUndefined(options.noteMd),
+              json: options.json,
+              now: new Date().toISOString(),
+            }),
+            () => updateWaitingIndicatorBestEffort(config, domain),
+          ),
       ),
     );
   },
@@ -1641,26 +1645,29 @@ const itemAnswerCommand = Command.make(
     return execute(
       (config) =>
         Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-          itemUpdate(config, domain, {
-            id: options.id,
-            status: undefined,
-            outcome: undefined,
-            decided: [],
-            touch: [],
-            untouch: [],
-            due: undefined,
-            ask: undefined,
-            context: undefined,
-            options: [],
-            rec: undefined,
-            why: undefined,
-            answer: Option.getOrUndefined(options.answer),
-            answerMarkdown: Option.getOrUndefined(options.md),
-            note: Option.getOrUndefined(options.note),
-            noteMarkdown: Option.getOrUndefined(options.noteMd),
-            json: options.json,
-            now: new Date().toISOString(),
-          }),
+          Effect.tap(
+            itemUpdate(config, domain, {
+              id: options.id,
+              status: undefined,
+              outcome: undefined,
+              decided: [],
+              touch: [],
+              untouch: [],
+              due: undefined,
+              ask: undefined,
+              context: undefined,
+              options: [],
+              rec: undefined,
+              why: undefined,
+              answer: Option.getOrUndefined(options.answer),
+              answerMarkdown: Option.getOrUndefined(options.md),
+              note: Option.getOrUndefined(options.note),
+              noteMarkdown: Option.getOrUndefined(options.noteMd),
+              json: options.json,
+              now: new Date().toISOString(),
+            }),
+            () => updateWaitingIndicatorBestEffort(config, domain),
+          ),
         ),
       false,
     );
@@ -1690,14 +1697,17 @@ const itemCloseCommand = Command.make(
   (options) =>
     execute((config) =>
       Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        itemClose(config, domain, {
-          id: options.id,
-          outcome: options.outcome,
-          outcomeMarkdown: Option.getOrUndefined(options.outcomeMd),
-          dismissed: options.dismissed,
-          json: options.json,
-          now: new Date().toISOString(),
-        }),
+        Effect.tap(
+          itemClose(config, domain, {
+            id: options.id,
+            outcome: options.outcome,
+            outcomeMarkdown: Option.getOrUndefined(options.outcomeMd),
+            dismissed: options.dismissed,
+            json: options.json,
+            now: new Date().toISOString(),
+          }),
+          () => updateWaitingIndicatorBestEffort(config, domain),
+        ),
       ),
     ),
 ).pipe(

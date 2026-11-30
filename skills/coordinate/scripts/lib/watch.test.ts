@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import {
   createDocument,
   itemAdd,
@@ -27,7 +27,7 @@ import {
   runWith,
   tempDir,
 } from "./fixture.ts";
-import { FAKE_CORE, fakeProc, ok, type RunOutput } from "./proc.ts";
+import { FAKE_CORE, fakeProc, ok, Proc, type RunOutput } from "./proc.ts";
 import { enqueueCapacityWait } from "./capacity-queue.ts";
 import { setHarnessPolicy } from "./harness-policy.ts";
 import {
@@ -1713,6 +1713,45 @@ describe("watch --deliver outbox", () => {
     expect(saved.outbox).toEqual([]);
   });
 
+  it("continues polling while one delivery waits on the coordinator draft", async () => {
+    const { config } = await dueDomain();
+    let ownerReads = 0;
+    let sends = 0;
+    const fake = fakeProc((argv) => {
+      if (argv[1] === "ls") return ok('{"terminals":[]}');
+      if (argv[1] === "get" && argv[2] === "t1") {
+        ownerReads += 1;
+        return ownerReads <= 4 ? ok(liveCoordinator) : goneCoordinator;
+      }
+      throw new Error(`unexpected command: ${argv.join(" ")}`);
+    });
+    const delayed = Layer.succeed(
+      Proc,
+      Proc.of({
+        run: (argv, runOptions) => {
+          fake.calls.push({ argv: [...argv], cwd: runOptions?.cwd });
+          if (argv[1] === "send") {
+            sends += 1;
+            return Effect.promise(
+              () => new Promise<RunOutput>((resolve) => setTimeout(() => resolve(ok()), 30)),
+            );
+          }
+          return Effect.sync(() => {
+            if (argv[1] === "get" && argv[2] === "t1") {
+              ownerReads += 1;
+              return ownerReads <= 4 ? ok(liveCoordinator) : goneCoordinator;
+            }
+            return argv[1] === "ls" ? ok('{"terminals":[]}') : ok("{}");
+          });
+        },
+      }),
+    );
+
+    expect(await runWith(watch(config, options), delayed)).toEqual([]);
+    expect(ownerReads).toBeGreaterThan(2);
+    expect(sends).toBe(1);
+  });
+
   it("keeps delivery working when the read-only renderer throws", async () => {
     const { config } = await dueDomain();
     let ownerReads = 0;
@@ -2744,7 +2783,7 @@ describe("watch waiting indicator", () => {
     };
     const writes: string[] = [];
     const fake = fakeProc((argv) => {
-      if (argv[1] === "ls") return ok('{"terminals":[]}');
+      if (argv[1] === "ls") return ok('{"terminals":[{"address":"t9","state":"live"}]}');
       if (argv[1] === "get" && argv[2] === "t9")
         return ok(JSON.stringify({ address: "t9", state: "live", labels }));
       if (argv[1] === "label" && argv[2] === "t9") {
