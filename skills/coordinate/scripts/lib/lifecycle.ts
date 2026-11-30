@@ -15,7 +15,14 @@ import {
   seedDocument,
   documentExists,
 } from "./backlog-doc.ts";
-import { abandonedLease, currentLease, leaseLive, leaseRefusal, takeLease } from "./lease.ts";
+import {
+  abandonedLease,
+  currentLease,
+  leaseLive,
+  leaseRefusal,
+  releaseLease,
+  takeLease,
+} from "./lease.ts";
 import { stateStore } from "./state.ts";
 import { keys, optionUnlessOffline } from "./state-store.ts";
 import { filedUnder, idleDelegated, updateItem, type ItemUpdate } from "./backlog-store/ops.ts";
@@ -68,12 +75,18 @@ import {
   remoteWorktree,
 } from "./remote-launch.ts";
 import { countResume, readSession } from "./sessions.ts";
-import { armWatcher, WATCHER_DOMAIN_LABEL, watcherInfoLine } from "./watch-terminal.ts";
+import {
+  armWatcher,
+  stopWatcher,
+  WATCHER_DOMAIN_LABEL,
+  watcherInfoLine,
+} from "./watch-terminal.ts";
 import { writeDelegateWiki } from "./wiki.ts";
 import { localSetupHost, remoteSetupHost, runWorktreeSetup } from "./worktree-setup.ts";
 import {
   capacityItemEligible,
   enqueueCapacityWait,
+  pruneCapacityWaits,
   readCapacityQueue,
   removeCapacityWait,
   withCapacityClaim,
@@ -156,6 +169,87 @@ export const start = Effect.fn("start")(function* (
 });
 
 /**
+ * Stop this coordinator without ending its delegates.
+ * @param config Config.
+ * @param env Environment (`HC_TERMINAL_ID`).
+ * @returns Lines describing stopped coordination and work left running.
+ */
+export const stopCoordinator = Effect.fn("stopCoordinator")(function* (
+  config: Config,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const { terminal, domain } = yield* ownCoordinator(env);
+  const address = terminal.address;
+  const machine = yield* localMachine();
+  const heldBefore = yield* currentLease(stateStore(config.stateDir), domain);
+  if (
+    heldBefore !== undefined &&
+    leaseLive(heldBefore, Date.now()) &&
+    (heldBefore.machine !== machine || heldBefore.address !== address)
+  )
+    return yield* new Refused({
+      message: `cannot stop ${domain}: coordinator lease belongs to ${heldBefore.machine}/${heldBefore.address}`,
+    });
+  const watcher = yield* stopWatcher(config, domain, address);
+  const refusal = watcher.find((line) => line.startsWith("refused:"));
+  if (refusal !== undefined)
+    return yield* new Refused({ message: refusal.slice("refused: ".length) });
+
+  const document = yield* readDocument(config, domain);
+  const active = yield* members(domain, yield* refSessions(config, domain));
+  const activeSessions = new Set(active.map((delegate) => delegate.session));
+  const queued = yield* pruneCapacityWaits(config, domain, new Set());
+  const lines = [...watcher];
+  for (const entry of queued)
+    lines.push(`removed queued launch for ${entry.item} on ${entry.machine}`);
+
+  for (const item of document.backlog.items) {
+    if (item.status === "done" || item.status === "dismissed" || item.status === "parked") continue;
+    const working = item.delegates.some((delegate) => activeSessions.has(delegate.session));
+    const status =
+      item.ask !== null
+        ? "waiting-user"
+        : working
+          ? "delegated"
+          : item.status === "building" || item.status === "delegated"
+            ? "open"
+            : undefined;
+    if (status === undefined || status === item.status) continue;
+    yield* itemUpdate(config, domain, {
+      id: item.id,
+      status,
+      outcome: undefined,
+      decided: [],
+      touch: [],
+      untouch: [],
+      due: undefined,
+      ask: undefined,
+      context: undefined,
+      options: [],
+      rec: undefined,
+      why: undefined,
+      answer: undefined,
+      now: new Date().toISOString(),
+      json: false,
+    });
+    lines.push(`reset ${item.id} [${item.status}] to [${status}]`);
+  }
+
+  const held = yield* releaseLease(stateStore(config.stateDir), domain, { machine, address });
+  yield* hc.label(address, { [L.role]: "", [L.domain]: "" });
+  if (held === undefined) lines.push(`released ${domain} coordinator lease (none was present)`);
+  else if (held.machine === machine && held.address === address)
+    lines.push(`released ${domain} coordinator lease`);
+  else lines.push(`left coordinator lease held by ${held.machine}/${held.address}`);
+  lines.push(`removed coordinator labels from ${address}`);
+  if (active.length > 0)
+    lines.push(
+      `left delegates running, now unwatched: ${active.map((delegate) => `${delegate.name} (${delegate.address}, ${delegate.status ?? "status unknown"})`).join(", ")}`,
+    );
+  return lines;
+});
+
+/**
  * Options for `coordinate delegate`.
  */
 export type DelegateOptions = {
@@ -192,14 +286,29 @@ export type DelegateOptions = {
  * @param seconds Budget.
  * @returns True when the agent showed.
  */
+const STARTUP_SCREENS: readonly [string, RegExp][] = [
+  ["Claude theme picker", /choose.*(?:theme|color)|select.*(?:theme|color)/i],
+  ["folder trust prompt", /trust.*(?:folder|directory)|(?:folder|directory).*trust/i],
+  ["MCP server prompt", /(?:new|unknown).*mcp|trust.*mcp/i],
+  ["Pi is not logged in", /no models available|not logged in/i],
+];
+
+export const startupScreen = (text: string): string | undefined =>
+  STARTUP_SCREENS.find(([, pattern]) => pattern.test(text))?.[0];
+
 const agentShowed = Effect.fn("agentShowed")(function* (address: string, seconds: number) {
   for (let elapsed = 0; elapsed < seconds; elapsed += 1) {
     const terminal = yield* hc.get(address).pipe(Effect.catch(() => Effect.succeed(undefined)));
-    if (terminal === undefined || !terminal.live) return false;
-    if (terminal.status !== undefined) return true;
+    if (terminal === undefined || !terminal.live) return { showed: false };
+    if (terminal.status === "blocked") {
+      const screen = yield* hc.read(address, 40).pipe(Effect.catch(() => Effect.succeed("")));
+      const detected = startupScreen(screen);
+      if (detected !== undefined) return { showed: false, screen: detected };
+    }
+    if (terminal.status !== undefined && terminal.status !== "blocked") return { showed: true };
     yield* Effect.sleep("1 second");
   }
-  return false;
+  return { showed: false };
 });
 
 /**
@@ -1176,13 +1285,17 @@ export const delegate = Effect.fn("delegate")(function* (
                 ),
             }),
           );
-    const showed = yield* agentShowed(launched.address, 60);
-    if (!showed) {
+    const startup = yield* agentShowed(launched.address, 20);
+    if (startup.screen !== undefined)
+      return yield* new Refused({
+        message: `blocked at start: ${startup.screen}; the user answers it in tab ${options.name} (${launched.address})`,
+      });
+    if (!startup.showed) {
       const text = yield* hc
         .read(launched.address, 40)
         .pipe(Effect.catch(() => Effect.succeed("")));
       lines.push(
-        `warning: no agent status in ${launched.address} within 60s; it shows:\n${text.trim().slice(-1500)}`,
+        `warning: no agent status in ${launched.address} within 20s; it shows:\n${text.trim().slice(-1500)}`,
       );
     }
     lines.push(
@@ -1584,7 +1697,7 @@ export const resumeDelegate = Effect.fn("resumeDelegate")(function* (
     coordinatorSpace: coordinatorTerminal?.labels["herdr.space"],
   });
   const showed = yield* agentShowed(launched.address, 60);
-  if (!showed)
+  if (!showed.showed)
     return yield* new Refused({
       message: `${name} did not show an agent status in ${launched.address} within 60s; read it with hc read ${launched.address}`,
     });

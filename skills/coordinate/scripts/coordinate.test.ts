@@ -2,9 +2,11 @@ import { afterAll, expect, it } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FINDING_DETAIL_SHAPE } from "./lib/backlog-store/schema.ts";
+import { emptyBacklog } from "./lib/backlog-store/ops.ts";
 import {
   asFileAddresses,
   cliEnv,
+  cliState,
   eachBackend,
   readState,
   stateSnapshot,
@@ -163,6 +165,87 @@ eachBackend("coordinate CLI waiting indicator refresh", () => {
     writeFileSync(hcPath, hcScript);
     expect(run(["item", "answer", "i1", "Yes", "--domain", "app"]).exit).toBe(0);
     expect(readState(state, keys.backlog("app")).items[0].answered[0].answer).toBe("Yes");
+  }, 30_000);
+});
+
+eachBackend("coordinate CLI stop", () => {
+  it("stops coordination, clears queued launches, and reopens orphaned work", () => {
+    const state = tempDir("coordinate-stop-cli-");
+    made.push(state);
+    cliState(state);
+    writeState(state, keys.backlog("app"), {
+      ...emptyBacklog("app", null),
+      lease: {
+        machine: FAKE_CORE,
+        address: "t1",
+        expiry: "2026-11-30T12:03:00.000Z",
+      },
+    });
+    const env = cliEnv(
+      state,
+      COORDINATOR,
+      undefined,
+      {
+        t2: {
+          address: "t2",
+          name: "fix-b",
+          state: "live",
+          status: { state: "working" },
+          labels: { "fleet.role": "delegate", "fleet.domain": "app", "fleet.session": "s2" },
+        },
+      },
+      {
+        "coordinate.watch-domain=app": [],
+        "fleet.domain=app": [{ address: "t2", agent: "pi", state: "live", status: "working" }],
+      },
+    );
+    const run = (args: string[]): Result => {
+      const result = Bun.spawnSync(["bun", cli, ...args], {
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 10_000,
+      });
+      return {
+        args,
+        exit: result.exitCode ?? 1,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+      };
+    };
+
+    expect(run(["item", "add", "queued work", "--domain", "app"]).exit).toBe(0);
+    expect(run(["item", "update", "i1", "--status", "building", "--domain", "app"]).exit).toBe(0);
+    expect(run(["item", "add", "active work", "--domain", "app"]).exit).toBe(0);
+    const seeded = readState(state, keys.backlog("app"));
+    seeded.items[1].status = "delegated";
+    seeded.items[1].delegates.push({
+      name: "fix-b",
+      session: "s2",
+      branch: null,
+      worktree: null,
+      brief: "",
+      report: "",
+    });
+    writeState(state, keys.backlog("app"), seeded);
+    writeState(state, keys.queue("app"), {
+      version: 1,
+      nextOrder: 2,
+      entries: [{ item: "i1", machine: FAKE_CORE, order: 1 }],
+    });
+
+    const stopped = run(["stop"]);
+    expect(stopped.exit).toBe(0);
+    expect(stopped.stdout).toContain("removed queued launch for i1 on fake-core");
+    expect(stopped.stdout).toContain("reset i1 [building] to [open]");
+    expect(stopped.stdout).toContain("left delegates running, now unwatched: fix-b (t2, working)");
+    expect(stopped.stdout).toContain("released app coordinator lease");
+    expect(readState(state, keys.backlog("app")).items[0].status).toBe("open");
+    expect(readState(state, keys.backlog("app")).items[1].status).toBe("delegated");
+    expect(Object.hasOwn(readState(state, keys.backlog("app")), "lease")).toBe(false);
+    expect(readState(state, keys.queue("app")).entries).toEqual([]);
+    const calls = readFileSync(join(state, "bin", "calls.log"), "utf8").split("\n");
+    expect(calls.filter((call) => call === "kill t2").length).toBe(0);
   }, 30_000);
 });
 

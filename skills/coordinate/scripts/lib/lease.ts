@@ -157,6 +157,27 @@ export const renewLease = (store: StateStore, domain: string, holder: LeaseHolde
   });
 
 /**
+ * Release a coordinator lease only when this terminal still owns it.
+ * @param store The store holding the backlog.
+ * @param domain Domain.
+ * @param holder This coordinator's machine and terminal address.
+ * @returns The removed lease, or the other lease still in place.
+ */
+export const releaseLease = (store: StateStore, domain: string, holder: LeaseHolder) =>
+  runCommand(store, keys.backlog(domain), (current) => {
+    if (!isRecord(current.value))
+      return Effect.succeed({ write: false as const, value: undefined });
+    const rawLease = current.value.lease;
+    if (rawLease === undefined) return Effect.succeed({ write: false as const, value: undefined });
+    const held = leaseOf(current.value);
+    if (held === undefined)
+      return Effect.fail(new Refused({ message: `cannot release ${domain}'s malformed lease` }));
+    if (!sameHolder(held, holder)) return Effect.succeed({ write: false as const, value: held });
+    const { lease: _lease, ...next } = current.value;
+    return Effect.succeed({ write: true as const, next, value: held });
+  });
+
+/**
  * The coordinator address a reader on `reader` uses for a lease's holder: the bare address when the
  * holder runs on the reader's own machine, else `<machine>/<address>`. This assumes the reader's
  * Herdr names each machine by that machine's own core name.

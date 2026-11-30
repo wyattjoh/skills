@@ -72,6 +72,7 @@ import {
   spawn,
   spawnOutput,
   start,
+  stopCoordinator,
 } from "./lib/lifecycle.ts";
 import { Proc } from "./lib/proc.ts";
 import { domainRepos, domainStatus, domainStatusJson } from "./lib/status.ts";
@@ -638,6 +639,14 @@ const startCommand = Command.make(
 ).pipe(
   Command.withDescription(
     "take the domain's coordinator lease (refused while another coordinator holds a live one), label this terminal as its coordinator, create the backlog document if missing, then print status",
+  ),
+);
+
+const stopCommand = Command.make("stop", {}, () =>
+  execute((config) => stopCoordinator(config), false),
+).pipe(
+  Command.withDescription(
+    "stop this coordinator's watcher, cancel queued launches, reset orphaned active items, release its lease, and leave delegates running",
   ),
 );
 
@@ -2711,6 +2720,7 @@ const program = Command.make("coordinate")
   .pipe(
     Command.withSubcommands([
       startCommand,
+      stopCommand,
       delegateCommand,
       spawnCommand,
       sendCommand,

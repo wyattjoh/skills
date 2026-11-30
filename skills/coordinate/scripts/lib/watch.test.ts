@@ -32,6 +32,7 @@ import { enqueueCapacityWait } from "./capacity-queue.ts";
 import { DEFAULT_DELEGATE_ROLES, setHarnessPolicy } from "./harness-policy.ts";
 import {
   capacityWakeEvents,
+  cliScriptHash,
   delegateEvents,
   dialogKind,
   EDIT_TEXT_LIMIT,
@@ -60,6 +61,26 @@ const ev = (
   text = "",
   fields: WatchEventData["fields"] = {},
 ): WatchEventData => ({ kind, attrs, fields, text });
+
+describe("cliScriptHash", () => {
+  it("hashes runtime modules under the CLI directory but skips tests", () => {
+    const root = tempDir("coordinate-cli-hash-");
+    made.push(root);
+    const scripts = join(root, "scripts");
+    writeFileSync(join(root, "package.json"), '{"name":"fixture"}\n');
+    mkdirSync(join(scripts, "lib"), { recursive: true });
+    writeFileSync(join(scripts, "coordinate.ts"), "export {}\n");
+    writeFileSync(join(scripts, "lib", "watch.ts"), "export const value = 1\n");
+    const entry = join(scripts, "coordinate.ts");
+    const initial = cliScriptHash(entry);
+
+    writeFileSync(join(scripts, "lib", "watch.test.ts"), "test-only change\n");
+    expect(cliScriptHash(entry)).toBe(initial);
+    writeFileSync(join(scripts, "lib", "watch.ts"), "export const value = 2\n");
+    const changed = cliScriptHash(entry);
+    expect(new Set([initial, changed]).size).toBe(2);
+  });
+});
 
 describe("renderEvent", () => {
   it("renders id and kind first, then attributes, child fields and the action text", () => {

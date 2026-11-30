@@ -2,13 +2,15 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
+import { createDocument } from "./backlog-doc.ts";
 import { emptyBacklog } from "./backlog-store/ops.ts";
 import { resolveConfig } from "./config.ts";
 import { runWith, tempDir } from "./fixture.ts";
 import { fakeDocCores, memoryDocTransport } from "./herdr-docs-fake.ts";
-import { domainLeases, renewWatchedLease, takeLease } from "./lease.ts";
+import { domainLeases, releaseLease, renewWatchedLease, takeLease } from "./lease.ts";
 import { FAKE_CORE, fakeProc, ok } from "./proc.ts";
 import { herdrStore } from "./state-herdr.ts";
+import { stateStore } from "./state.ts";
 import { keys, runCommand } from "./state-store.ts";
 
 const made: string[] = [];
@@ -64,6 +66,32 @@ describe("renewWatchedLease", () => {
         down.layer,
       ),
     ).toBe(T0);
+  });
+});
+
+describe("releaseLease", () => {
+  it("removes only the matching coordinator's lease", async () => {
+    const state = tempDir();
+    made.push(state);
+    const config = await Effect.runPromise(
+      resolveConfig({ state_dir: state, backlog_dir: join(state, "md") }, "/c"),
+    );
+    const store = stateStore(config.stateDir);
+    await Effect.runPromise(createDocument(config, "app"));
+    const holder = { machine: FAKE_CORE, address: "t9" };
+    const other = { machine: FAKE_CORE, address: "t8" };
+    const ownLease = await Effect.runPromise(takeLease(store, "app", holder, T0));
+
+    expect(await Effect.runPromise(releaseLease(store, "app", holder))).toEqual(ownLease);
+    expect(
+      Object.hasOwn(JSON.parse(readFileSync(join(state, "backlogs", "app.json"), "utf8")), "lease"),
+    ).toBe(false);
+
+    const otherLease = await Effect.runPromise(takeLease(store, "app", other, T0));
+    expect(await Effect.runPromise(releaseLease(store, "app", holder))).toEqual(otherLease);
+    expect(JSON.parse(readFileSync(join(state, "backlogs", "app.json"), "utf8")).lease).toEqual(
+      otherLease,
+    );
   });
 });
 

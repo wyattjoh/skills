@@ -1,6 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Effect, Option, Result } from "effect";
 import { editsClear, findingAdd, readDocument } from "./backlog-doc.ts";
@@ -1280,6 +1282,32 @@ export type WatchOptions = {
 // Keep a watcher alive through a Herdr restart without retrying more than once per minute.
 const MAX_RETRY_DELAY_MS = 60_000;
 
+export const cliScriptHash = (path: string | undefined): string | undefined => {
+  if (path === undefined) return undefined;
+  try {
+    const root = dirname(path);
+    const files: string[] = [];
+    const collect = (directory: string): void => {
+      for (const entry of readdirSync(directory, { withFileTypes: true }).toSorted((a, b) =>
+        a.name.localeCompare(b.name),
+      )) {
+        const child = join(directory, entry.name);
+        if (entry.isDirectory()) collect(child);
+        else if (entry.isFile() && entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts"))
+          files.push(child);
+      }
+    };
+    collect(root);
+    const hash = createHash("sha256");
+    hash.update("../package.json\0").update(readFileSync(join(root, "..", "package.json")));
+    for (const file of files.toSorted())
+      hash.update(file.slice(root.length)).update("\0").update(readFileSync(file));
+    return hash.digest("hex");
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * Watch one domain, durably queuing each event before committing its snapshot. Events are removed
  * only after stdout accepts them or Herdr confirms a send.
@@ -1597,7 +1625,18 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         return { state: "live" as const, terminal: result.success };
       });
 
+    const installedCliHash = cliScriptHash(process.argv[1]);
     for (;;) {
+      const currentCliHash = cliScriptHash(process.argv[1]);
+      if (installedCliHash !== undefined && currentCliHash !== installedCliHash) {
+        const notice =
+          "watcher stale: installed coordinate CLI changed; run coordinate watch --arm to restart it";
+        if (options.follow) {
+          yield* Effect.promise(async () => options.emit(notice));
+          return [];
+        }
+        return [notice];
+      }
       homeDown = undefined;
       const snapshot: WatchSnapshot = {
         delegates: state.delegates,

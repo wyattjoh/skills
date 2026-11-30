@@ -23,6 +23,7 @@ import {
   listIdle,
   resumeDelegate,
   sendTo,
+  startupScreen,
   spawn,
   type SpawnOptions,
   spawnOutput,
@@ -449,6 +450,21 @@ describe("start", () => {
     expect(lines[0]).toBe(
       "warning: t3 also coordinates app; end or unlabel it (hc label <t> fleet.role= fleet.domain=)",
     );
+  });
+});
+
+describe("startupScreen", () => {
+  it.each([
+    ["Select a theme", "Claude theme picker"],
+    ["Do you trust this folder?", "folder trust prompt"],
+    ["Trust this new MCP server?", "MCP server prompt"],
+    ["No models available", "Pi is not logged in"],
+  ])("recognizes %s", (screen, expected) => {
+    expect(startupScreen(screen)).toBe(expected);
+  });
+
+  it("does not classify ordinary terminal output", () => {
+    expect(startupScreen("Working on your task")).toBeUndefined();
   });
 });
 
