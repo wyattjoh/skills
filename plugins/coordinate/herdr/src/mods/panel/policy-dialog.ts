@@ -5,6 +5,8 @@
 // its pieces rather than importing them. The editor's state and CLI calls live in the panel View.
 import { div, svg } from "gpui-kit";
 import type { Context, Element, FocusHandle } from "gpui-kit";
+import { Input } from "gpui-base";
+import type { InputState } from "gpui-base";
 import { h_flex, v_flex } from "gpui-base";
 import { HERDR_ICONS, MENU, TEXT, menuPanel, menuRow } from "@wyattjoh/herdr-ui";
 import type { Theme } from "@wyattjoh/herdr-ui";
@@ -12,6 +14,8 @@ import { GLOBE_ICON, HARNESS_DIALOG } from "./look.ts";
 import { harnessPolicyNotices, machineChoices } from "./model.ts";
 import type {
   DelegateHarness,
+  DelegateRole,
+  HarnessModelCatalogState,
   HarnessPolicyDraft,
   HarnessPolicyNotice,
   HarnessPolicyState,
@@ -44,6 +48,12 @@ export type HarnessPolicyEditorModel = {
   // Whether the Discard changes? confirm is showing.
   confirming: boolean;
   focus: FocusHandle;
+  modelCatalog: HarnessModelCatalogState;
+  modelMenu: { role: string; harness: DelegateHarness } | undefined;
+  roleNameInput: InputState | undefined;
+  renamingRole: string | undefined;
+  roleError: string | undefined;
+  customModelInput: InputState | undefined;
   selectGlobal: (cx: Context) => void;
   selectDomain: (domain: string, cx: Context) => void;
   setDomainMenuOpen: (open: boolean, cx: Context) => void;
@@ -53,6 +63,19 @@ export type HarnessPolicyEditorModel = {
   setAnyMachine: (any: boolean, cx: Context) => void;
   toggleMachine: (name: string, cx: Context) => void;
   setDefaultMachine: (name: string | null, cx: Context) => void;
+  setModelMenu: (role: string, harness: DelegateHarness, cx: Context) => void;
+  closeModelMenu: (cx: Context) => void;
+  setRoleModel: (
+    role: string,
+    harness: DelegateHarness,
+    model: string | undefined,
+    cx: Context,
+  ) => void;
+  beginRenameRole: (role: string, cx: Context) => void;
+  removeRole: (role: string, cx: Context) => void;
+  commitRoleName: (cx: Context) => void;
+  cancelRoleName: (cx: Context) => void;
+  applyCustomModel: (cx: Context) => void;
   reload: (cx: Context) => void;
   save: (cx: Context) => void;
   cancel: (cx: Context) => void;
@@ -292,6 +315,168 @@ const dialogButton = (
         .on_click((_event, cx) => onClick!(cx)),
     )
     .child(label);
+
+const policyInput = (t: Theme, id: string, state: InputState | undefined): Element =>
+  div()
+    .id(id)
+    .flex_1()
+    .min_w(0)
+    .h(SETTINGS.controlHeight)
+    .px(SETTINGS.actionPaddingX)
+    .flex()
+    .items_center()
+    .rounded(SETTINGS.actionRadius)
+    .border_1()
+    .border_color(t.border)
+    .bg(t.surface)
+    .when(state === undefined, (el) => el.opacity(INERT_OPACITY))
+    .when(state !== undefined, (el) =>
+      el.child(Input.new(state!).h_full().text_size(SETTINGS.segmentText)),
+    );
+
+const roleModelPicker = (
+  t: Theme,
+  model: HarnessPolicyEditorModel,
+  role: DelegateRole,
+  harness: DelegateHarness,
+  editable: boolean,
+): Element => {
+  const catalogState = model.modelCatalog;
+  const options =
+    catalogState.kind === "loaded" ? catalogState.catalog.harnesses[harness] : undefined;
+  const open = model.modelMenu?.role === role.name && model.modelMenu.harness === harness;
+  const selected = role.models[harness];
+  const harnessLabel = HARNESS_LABELS[harness];
+  const option = (id: string, label: string, value: string | undefined): Element =>
+    menuRow(t, {
+      id,
+      label,
+      selected: value === selected,
+      onClick: (cx) => {
+        model.setRoleModel(role.name, harness, value, cx);
+        model.closeModelMenu(cx);
+      },
+    });
+  return v_flex()
+    .id(`harness-policy-role-${role.name}-${harness}-picker`)
+    .flex_1()
+    .min_w(0)
+    .gap(4)
+    .child(
+      settingsAction(
+        t,
+        `harness-policy-role-${role.name}-${harness}-trigger`,
+        `${harnessLabel}: ${selected ?? "Harness default"}`,
+        editable ? (cx) => model.setModelMenu(role.name, harness, cx) : undefined,
+      ),
+    )
+    .when(open, (el) =>
+      el.child(
+        menuPanel(t, 250, MENU.padding)
+          .id(`harness-policy-role-${role.name}-${harness}-options`)
+          .role("menu")
+          .accessibility_label(`${role.name} ${harnessLabel} model`)
+          .max_h(SETTINGS.menuMaxHeight)
+          .overflow_y_scroll()
+          .children([
+            option(
+              `harness-policy-role-${role.name}-${harness}-default`,
+              "Harness default",
+              undefined,
+            ),
+            ...(options?.models ?? []).map((value) =>
+              option(`harness-policy-role-${role.name}-${harness}-${value}`, value, value),
+            ),
+            ...(catalogState.kind === "loading"
+              ? [
+                  div()
+                    .id(`harness-policy-role-${role.name}-${harness}-loading`)
+                    .py(6)
+                    .text_color(t.dim)
+                    .child("Loading models…"),
+                ]
+              : catalogState.kind === "error"
+                ? [
+                    div()
+                      .id(`harness-policy-role-${role.name}-${harness}-error`)
+                      .py(6)
+                      .text_color(t.blocked)
+                      .child(catalogState.message),
+                  ]
+                : options?.error
+                  ? [
+                      div()
+                        .id(`harness-policy-role-${role.name}-${harness}-error`)
+                        .py(6)
+                        .text_color(t.blocked)
+                        .child(options.error),
+                    ]
+                  : []),
+            ...(options?.allowCustom && model.customModelInput !== undefined
+              ? [
+                  policyInput(
+                    t,
+                    `harness-policy-role-${role.name}-custom-input`,
+                    model.customModelInput,
+                  ),
+                  settingsAction(
+                    t,
+                    `harness-policy-role-${role.name}-custom-apply`,
+                    "Use custom model ID",
+                    editable ? (cx) => model.applyCustomModel(cx) : undefined,
+                  ),
+                ]
+              : []),
+          ]),
+      ),
+    );
+};
+
+const roleCard = (
+  t: Theme,
+  model: HarnessPolicyEditorModel,
+  role: DelegateRole,
+  editable: boolean,
+): Element =>
+  v_flex()
+    .id(`harness-policy-role-${role.name}`)
+    .w_full()
+    .gap(8)
+    .py(SETTINGS.rowPaddingY)
+    .border_b(1)
+    .border_color(t.border)
+    .child(
+      h_flex()
+        .id(`harness-policy-role-${role.name}-actions`)
+        .items_center()
+        .gap(SETTINGS.footerGap)
+        .child(div().flex_1().text_size(SETTINGS.rowTitle).font_semibold().child(role.name))
+        .child(
+          settingsAction(
+            t,
+            `harness-policy-role-${role.name}-rename`,
+            "Rename",
+            editable ? (cx) => model.beginRenameRole(role.name, cx) : undefined,
+          ),
+        )
+        .child(
+          settingsAction(
+            t,
+            `harness-policy-role-${role.name}-remove`,
+            "Remove",
+            editable ? (cx) => model.removeRole(role.name, cx) : undefined,
+          ),
+        ),
+    )
+    .child(
+      h_flex()
+        .id(`harness-policy-role-${role.name}-models`)
+        .gap(SETTINGS.footerGap)
+        .children([
+          roleModelPicker(t, model, role, "pi", editable),
+          roleModelPicker(t, model, role, "claude", editable),
+        ]),
+    );
 
 // The Discard changes? confirm, in the same window: a dim layer over everything, with a card
 // that follows the dialog's surface. Clicks on the layer do nothing.
@@ -751,6 +936,51 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
     ),
   );
   rows.push(
+    heading(t, "harness-policy-role-heading", "Role models"),
+    div()
+      .id("harness-policy-role-about")
+      .pb(SETTINGS.rowPaddingY)
+      .text_size(SETTINGS.rowAbout)
+      .line_height(SETTINGS.rowAboutLine)
+      .text_color(t.dim)
+      .child("Choose each role's model per harness. An unset model uses that harness's default."),
+    ...selection.roles.map((role) => roleCard(t, model, role, editable)),
+    h_flex()
+      .id("harness-policy-role-editor")
+      .gap(SETTINGS.footerGap)
+      .items_center()
+      .py(SETTINGS.rowPaddingY)
+      .child(policyInput(t, "harness-policy-role-name-input", model.roleNameInput))
+      .child(
+        settingsAction(
+          t,
+          "harness-policy-role-name-submit",
+          model.renamingRole === undefined ? "Add role" : "Save name",
+          editable ? (cx) => model.commitRoleName(cx) : undefined,
+        ),
+      )
+      .when(model.renamingRole !== undefined, (el) =>
+        el.child(
+          settingsAction(
+            t,
+            "harness-policy-role-name-cancel",
+            "Cancel",
+            editable ? (cx) => model.cancelRoleName(cx) : undefined,
+          ),
+        ),
+      ),
+    ...(model.roleError === undefined
+      ? []
+      : [
+          div()
+            .id("harness-policy-role-error")
+            .pb(SETTINGS.rowPaddingY)
+            .text_size(SETTINGS.rowAbout)
+            .text_color(t.blocked)
+            .child(model.roleError),
+        ]),
+  );
+  rows.push(
     ...harnessPolicyNotices(view, draft, model.overrideSelections).map((notice) =>
       noticeRow(t, notice),
     ),
@@ -794,6 +1024,7 @@ const settingsWindow = (t: Theme, model: HarnessPolicyEditorModel): Element =>
       if (event.key !== "escape") return;
       cx.stop_propagation();
       if (model.confirming) model.keepEditing(cx);
+      else if (model.modelMenu !== undefined) model.closeModelMenu(cx);
       else if (model.domainMenuOpen) model.setDomainMenuOpen(false, cx);
       else model.cancel(cx);
     })

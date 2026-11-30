@@ -829,17 +829,39 @@ export type MachineSelection = {
   default: string | null;
 };
 
+export type DelegateRole = {
+  name: string;
+  models: Record<DelegateHarness, string | undefined>;
+};
+
+export type HarnessModelOptions = {
+  models: string[];
+  allowCustom: boolean;
+  error: string | null;
+};
+
+export type HarnessModelCatalog = {
+  schemaVersion: 1;
+  harnesses: Record<DelegateHarness, HarnessModelOptions>;
+};
+
+export type HarnessModelCatalogState =
+  | { kind: "loading" }
+  | { kind: "loaded"; catalog: HarnessModelCatalog }
+  | { kind: "error"; message: string };
+
 export type HarnessSelection = {
   enabled: DelegateHarness[];
   default: DelegateHarness | null;
   machines: MachineSelection;
+  roles: DelegateRole[];
 };
 
 // The machines the CLI found through Herdr: this core and the others it knows.
 export type KnownMachines = { local: string | null; others: string[] };
 
 export type HarnessPolicyView = {
-  schemaVersion: 2;
+  schemaVersion: 3;
   revision: number;
   path: string;
   machines: KnownMachines;
@@ -977,6 +999,14 @@ export const harnessPolicyShowCommand = (home: string, domain: string | undefine
   ]);
 
 /**
+ * Build the read-only model catalog call used by the panel; harness CLIs never run from the panel.
+ * @param home The user's home directory.
+ * @returns The program and its arguments.
+ */
+export const harnessModelCatalogCommand = (home: string) =>
+  runner(home, ["harness-policy", "models", "--json"]);
+
+/**
  * Build a revision-checked complete replacement policy command.
  * @param home The user's home directory.
  * @param domain The domain to replace, or undefined to replace global defaults.
@@ -1005,6 +1035,8 @@ export const harnessPolicySetCommand = (
     ...(selection.machines.default === null
       ? ["--no-default-machine"]
       : ["--default-machine", selection.machines.default]),
+    "--roles-json",
+    JSON.stringify(selection.roles),
     "--expected-revision",
     String(revision),
     "--json",
@@ -1092,6 +1124,7 @@ export const seedHarnessPolicyDraft = (
         enabled: source.machines.enabled === "any" ? "any" : [...source.machines.enabled],
         default: source.machines.default,
       },
+      roles: source.roles.map((role) => ({ ...role, models: { ...role.models } })),
     },
   };
 };
@@ -1133,6 +1166,38 @@ export const harnessPolicySaveCommand = (
 const harnessOf = (value: unknown): value is DelegateHarness =>
   value === "pi" || value === "claude";
 
+const roleNameOf = (value: unknown): value is string =>
+  typeof value === "string" && value.length <= 32 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value);
+
+const roleListOf = (value: unknown): DelegateRole[] | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const names = new Set<string>();
+  const roles: DelegateRole[] = [];
+  for (const candidate of value) {
+    if (!isRecord(candidate) || !roleNameOf(candidate.name) || !isRecord(candidate.models))
+      return undefined;
+    if (names.has(candidate.name)) return undefined;
+    names.add(candidate.name);
+    if (Object.keys(candidate.models).some((harness) => !harnessOf(harness))) return undefined;
+    const models: DelegateRole["models"] = { pi: undefined, claude: undefined };
+    for (const harness of ["pi", "claude"] as const) {
+      const model = candidate.models[harness];
+      if (model === undefined) continue;
+      if (
+        typeof model !== "string" ||
+        model.length === 0 ||
+        model.length > 256 ||
+        model.trim() !== model ||
+        /\s/.test(model)
+      )
+        return undefined;
+      models[harness] = model;
+    }
+    roles.push({ name: candidate.name, models });
+  }
+  return roles;
+};
+
 const selectionOf = (value: unknown): HarnessSelection | undefined => {
   if (!isRecord(value) || !Array.isArray(value.enabled)) return undefined;
   const enabledValues = value.enabled;
@@ -1144,7 +1209,9 @@ const selectionOf = (value: unknown): HarnessSelection | undefined => {
     return undefined;
   const machines = machinesOf(value.machines);
   if (machines === undefined) return undefined;
-  return { enabled, default: defaultHarness, machines };
+  const roles = roleListOf(value.roles);
+  if (roles === undefined) return undefined;
+  return { enabled, default: defaultHarness, machines, roles };
 };
 
 // Copy-then-sort, not toSorted: the mod's lib lacks ES2023.
@@ -1206,7 +1273,81 @@ export const sameHarnessSelection = (left: HarnessSelection, right: HarnessSelec
   left.default === right.default &&
   left.enabled.length === right.enabled.length &&
   left.enabled.every((harness) => right.enabled.includes(harness)) &&
-  sameMachineSelection(left.machines, right.machines);
+  sameMachineSelection(left.machines, right.machines) &&
+  left.roles.length === right.roles.length &&
+  left.roles.every((role, index) => {
+    const other = right.roles[index];
+    return (
+      other !== undefined &&
+      role.name === other.name &&
+      role.models.pi === other.models.pi &&
+      role.models.claude === other.models.claude
+    );
+  });
+
+/**
+ * Whether a role name is a supported lowercase kebab-case identifier.
+ * @param name Candidate name.
+ * @returns True for a 1 to 32 character role name.
+ */
+export const validDelegateRoleName = (name: string): boolean => roleNameOf(name);
+
+/**
+ * Add a role to a selection, refusing malformed or duplicate names.
+ */
+export const roleWithAdded = (
+  selection: HarnessSelection,
+  name: string,
+): HarnessSelection | undefined => {
+  if (!validDelegateRoleName(name) || selection.roles.some((role) => role.name === name))
+    return undefined;
+  return {
+    ...selection,
+    roles: [...selection.roles, { name, models: { pi: undefined, claude: undefined } }],
+  };
+};
+
+/**
+ * Rename a role, refusing malformed or duplicate names.
+ */
+export const roleWithRenamed = (
+  selection: HarnessSelection,
+  previous: string,
+  next: string,
+): HarnessSelection | undefined => {
+  if (
+    !validDelegateRoleName(next) ||
+    selection.roles.some((role) => role.name === next && role.name !== previous)
+  )
+    return undefined;
+  const roles = selection.roles.map((role) =>
+    role.name === previous ? { ...role, name: next, models: { ...role.models } } : role,
+  );
+  return roles.some((role) => role.name === next) ? { ...selection, roles } : undefined;
+};
+
+/**
+ * Remove a role from a selection.
+ */
+export const roleWithRemoved = (selection: HarnessSelection, name: string): HarnessSelection => ({
+  ...selection,
+  roles: selection.roles.filter((role) => role.name !== name),
+});
+
+/**
+ * Assign or clear one role's model for one harness.
+ */
+export const roleWithModel = (
+  selection: HarnessSelection,
+  name: string,
+  harness: DelegateHarness,
+  model: string | undefined,
+): HarnessSelection => ({
+  ...selection,
+  roles: selection.roles.map((role) =>
+    role.name === name ? { ...role, models: { ...role.models, [harness]: model } } : role,
+  ),
+});
 
 /**
  * The machines the policy pane offers for a selection: every machine the CLI knows, then any the
@@ -1290,7 +1431,7 @@ export const harnessPolicyOutput = (
 ): HarnessPolicyView | undefined => {
   try {
     const parsed: unknown = JSON.parse(text);
-    if (!isRecord(parsed) || parsed.schemaVersion !== 2) return undefined;
+    if (!isRecord(parsed) || parsed.schemaVersion !== 3) return undefined;
     const machines = knownMachinesOf(parsed.machines);
     if (machines === undefined) return undefined;
     if (!Number.isSafeInteger(parsed.revision) || (parsed.revision as number) < 0) return undefined;
@@ -1303,7 +1444,7 @@ export const harnessPolicyOutput = (
     if (parsed.domain === null) {
       if (domain !== undefined) return undefined;
       return {
-        schemaVersion: 2,
+        schemaVersion: 3,
         revision: parsed.revision as number,
         path: parsed.path,
         machines,
@@ -1322,7 +1463,7 @@ export const harnessPolicyOutput = (
     const expectedEffective = override ?? globalPolicy;
     if (!sameHarnessSelection(effective, expectedEffective)) return undefined;
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       revision: parsed.revision as number,
       path: parsed.path,
       machines,
@@ -1340,6 +1481,47 @@ export const harnessPolicyOutput = (
 };
 
 /**
+ * Parse the model catalog printed by `coordinate harness-policy models --json`.
+ * @param text The CLI's stdout.
+ * @returns Catalog when every harness entry is well-formed.
+ */
+export const harnessModelCatalogOutput = (text: string): HarnessModelCatalog | undefined => {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!isRecord(parsed) || parsed.schemaVersion !== 1 || !isRecord(parsed.harnesses))
+      return undefined;
+    const harnesses = {} as HarnessModelCatalog["harnesses"];
+    for (const harness of ["pi", "claude"] as const) {
+      const entry = parsed.harnesses[harness];
+      if (!isRecord(entry) || !Array.isArray(entry.models) || !entry.models.every(modelIdOf))
+        return undefined;
+      if (typeof entry.allowCustom !== "boolean") return undefined;
+      if (entry.error !== null && typeof entry.error !== "string") return undefined;
+      if (new Set(entry.models).size !== entry.models.length) return undefined;
+      harnesses[harness] = {
+        models: [...entry.models],
+        allowCustom: entry.allowCustom,
+        error: entry.error,
+      };
+    }
+    return { schemaVersion: 1, harnesses };
+  } catch {
+    return undefined;
+  }
+};
+
+const modelIdOf = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length <= 256 &&
+  value.trim() === value &&
+  !/\s/.test(value) &&
+  !Array.from(value).some((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    return code < 0x20 || code === 0x7f;
+  });
+
+/**
  * Turn a policy CLI failure into an actionable editor message.
  * @param result The failed command's exit code and output.
  * @returns The user-facing message.
@@ -1354,7 +1536,7 @@ export const harnessPolicyFailure = (result: {
     return "Policy changed elsewhere. The latest is shown; reapply your change.";
   if (
     /(unknown|unrecognized|no) (command|subcommand)/i.test(output) &&
-    /(harness-policy|global-set|domain-set|domain-reset)/i.test(output)
+    /(harness-policy|global-set|domain-set|domain-reset|models)/i.test(output)
   )
     return "The installed Coordinate CLI is too old for harness policy. Update the Coordinate skill, then reopen this panel.";
   return output || `coordinate exited ${result.code}`;

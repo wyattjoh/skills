@@ -29,7 +29,7 @@ import {
 } from "./fixture.ts";
 import { FAKE_CORE, fakeProc, ok, Proc, type RunOutput } from "./proc.ts";
 import { enqueueCapacityWait } from "./capacity-queue.ts";
-import { setHarnessPolicy } from "./harness-policy.ts";
+import { DEFAULT_DELEGATE_ROLES, setHarnessPolicy } from "./harness-policy.ts";
 import {
   capacityWakeEvents,
   delegateEvents,
@@ -588,6 +588,26 @@ describe("watch", () => {
     expect(await arm("stable")).toEqual([
       '<event kind="harness-policy" domain="stable" enabled="claude" default="none" machines="any" default-machine="none" reenabled="none" reenabled-machines="any"/>',
     ]);
+
+    await Effect.runPromise(
+      setHarnessPolicy(config, {
+        scope: "global",
+        domain: undefined,
+        selection: {
+          roles: DEFAULT_DELEGATE_ROLES.map((role) =>
+            role.name === "implementer"
+              ? { ...role, models: { pi: "openai/gpt-5", claude: undefined } }
+              : role,
+          ),
+        },
+        expectedRevision: 5,
+        json: true,
+      }),
+    );
+    expect(await arm("app")).toEqual([
+      '<event kind="harness-policy" domain="app" enabled="pi, claude" default="claude" machines="nuc" default-machine="nuc" roles="implementer[pi=openai/gpt-5, claude=default]; reviewer[pi=default, claude=default]; researcher[pi=default, claude=default]; retro[pi=default, claude=default]"/>',
+    ]);
+    expect(await arm("stable")).toEqual(alive);
   });
 
   it("notifies a domain whose replacement keeps a harness a global edit disables", async () => {

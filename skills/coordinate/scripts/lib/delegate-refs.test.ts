@@ -99,6 +99,7 @@ const options = (fields: Partial<DelegateOptions>): DelegateOptions => ({
   base: undefined,
   harness: "pi",
   model: undefined,
+  role: "implementer",
   effort: undefined,
   message: { kind: "skill", skill: "implement", args: ".scratch/spec.md" },
   space: false,
@@ -226,7 +227,7 @@ describe("delegate --item", () => {
       fake.layer,
     );
     const prefix = "preserved existing brief at ";
-    const preservedLine = lines[0] ?? "";
+    const preservedLine = lines.find((line) => line.startsWith(prefix)) ?? "";
     expect(preservedLine.startsWith(prefix)).toBe(true);
     const preserved = preservedLine.slice(prefix.length);
     expect(preserved.startsWith(join(scratch, "BRIEF."))).toBe(true);
@@ -322,7 +323,12 @@ describe("delegate --item", () => {
     const lines = await runWith(
       delegate(
         cfg,
-        options({ cwd: state, domain: "app", message: { kind: "brief", path: brief } }),
+        options({
+          cwd: state,
+          domain: "app",
+          role: undefined,
+          message: { kind: "brief", path: brief },
+        }),
       ),
       fake.layer,
     );

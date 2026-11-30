@@ -13,7 +13,7 @@ Pass the source harness (`pi` or `claude`), session ID, cwd, and exact local tra
 After you verify the delegate, launch the retro as a read-only delegate filed under the item. Delegate names are limited to 32 characters and may contain only lowercase letters, digits, `-` and `_`; shorten `retro-<name>` to fit when needed.
 
 ```sh
-coordinate delegate retro-<name> --task "retro <name>" --no-space --cwd "$(coordinate wiki path)" --skill retro --args "harness <pi|claude> session <session> cwd <its cwd> transcript <absolute path when known>[ since-turn <n>]" --brief <brief> --item <id>
+coordinate delegate retro-<name> --task "retro <name>" --no-space --cwd "$(coordinate wiki path)" --skill retro --role retro --args "harness <pi|claude> session <session> cwd <its cwd> transcript <absolute path when known>[ since-turn <n>]" --brief <brief> --item <id>
 ```
 
 It counts against the budget like any delegate. Its brief and REPORT.md sit under the wiki's ignored `.scratch/retro-<name>/`; file each candidate's Markdown detail to a file, then use `coordinate finding add "<title>" --kind opportunity --source retro:<name> --detail-file <path>`. This preserves Markdown literally at the shell boundary. The retro never edits the wiki.

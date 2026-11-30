@@ -12,6 +12,7 @@ import {
   writeState,
 } from "./lib/fixture.ts";
 import { FAKE_CORE } from "./lib/proc.ts";
+import { DEFAULT_DELEGATE_ROLES } from "./lib/harness-policy.ts";
 import { keys } from "./lib/state-store.ts";
 
 const made: string[] = [];
@@ -459,6 +460,8 @@ eachBackend("coordinate CLI parity", () => {
         "fix-a",
         "--task",
         "check parser",
+        "--role",
+        "implementer",
         "--harness",
         "pi",
         "--model",
@@ -506,6 +509,8 @@ eachBackend("coordinate CLI parity", () => {
         "fix-b",
         "--task",
         "check cwd",
+        "--role",
+        "implementer",
         "--harness",
         "claude",
         "--model",
@@ -527,6 +532,8 @@ eachBackend("coordinate CLI parity", () => {
         "fix-c",
         "--task",
         "check repo",
+        "--role",
+        "implementer",
         "--harness",
         "pi",
         "--repo",
@@ -1068,7 +1075,12 @@ eachBackend("coordinate CLI harness policy", () => {
     const anyMachine = { enabled: "any", default: null };
     expect(legacy.global).toEqual({
       source: "legacy",
-      policy: { enabled: ["pi", "claude"], default: null, machines: anyMachine },
+      policy: {
+        enabled: ["pi", "claude"],
+        default: null,
+        machines: anyMachine,
+        roles: DEFAULT_DELEGATE_ROLES,
+      },
       reenabledBy: [],
     });
     expect(legacy.machines).toEqual({ local: FAKE_CORE, others: ["strix"] });
@@ -1108,8 +1120,18 @@ eachBackend("coordinate CLI harness policy", () => {
     expect(JSON.parse(domain.stdout).domain).toEqual({
       name: "app",
       mode: "replace",
-      override: { enabled: ["claude"], default: "claude", machines: anyMachine },
-      effective: { enabled: ["claude"], default: "claude", machines: anyMachine },
+      override: {
+        enabled: ["claude"],
+        default: "claude",
+        machines: anyMachine,
+        roles: DEFAULT_DELEGATE_ROLES,
+      },
+      effective: {
+        enabled: ["claude"],
+        default: "claude",
+        machines: anyMachine,
+        roles: DEFAULT_DELEGATE_ROLES,
+      },
       reenabled: [],
       reenabledMachines: [],
     });
@@ -1157,7 +1179,24 @@ eachBackend("coordinate CLI harness policy", () => {
       enabled: ["pi", "claude"],
       default: null,
       machines: { enabled: [FAKE_CORE, "strix"].toSorted(), default: "strix" },
+      roles: DEFAULT_DELEGATE_ROLES,
     });
+
+    const roles = [{ name: "implementer", models: { pi: "openai/gpt-5", claude: "opus" } }];
+    const roleSet = run(
+      [
+        "harness-policy",
+        "global-set",
+        "--roles-json",
+        JSON.stringify(roles),
+        "--expected-revision",
+        "4",
+        "--json",
+      ],
+      localEnv,
+    );
+    expect(roleSet.exit).toBe(0);
+    expect(JSON.parse(roleSet.stdout).global.policy.roles).toEqual(roles);
 
     const unknown = run(
       [
@@ -1167,7 +1206,7 @@ eachBackend("coordinate CLI harness policy", () => {
         "nowhere",
         "--no-default-machine",
         "--expected-revision",
-        "4",
+        "5",
       ],
       localEnv,
     );
@@ -1177,7 +1216,7 @@ eachBackend("coordinate CLI harness policy", () => {
     );
 
     const lonely = run(
-      ["harness-policy", "global-set", "--default-machine", "strix", "--expected-revision", "4"],
+      ["harness-policy", "global-set", "--default-machine", "strix", "--expected-revision", "5"],
       localEnv,
     );
     expect(lonely.exit).toBe(1);

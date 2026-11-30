@@ -59,6 +59,12 @@ import {
   DEFAULT_ITEM_ORDER,
   harnessPolicyFailure,
   harnessPolicyOutput,
+  harnessModelCatalogCommand,
+  harnessModelCatalogOutput,
+  roleWithAdded,
+  roleWithModel,
+  roleWithRemoved,
+  roleWithRenamed,
   harnessPolicyDraftDirty,
   harnessPolicySaveCommand,
   harnessPolicyShowCommand,
@@ -104,6 +110,8 @@ import type {
   EditTarget,
   EndedRecords,
   HarnessPolicyState,
+  HarnessModelCatalog,
+  HarnessModelCatalogState,
   HarnessSelection,
   HarnessPolicyDraft,
   MachineSelection,
@@ -159,6 +167,8 @@ import type {
 // the document in case a folder watch was reclaimed.
 const FOLLOW_MS = 1_000;
 const REFRESH_MS = 30_000;
+const MODEL_CATALOG_TTL_MS = 60_000;
+let modelCatalogCache: { catalog: HarnessModelCatalog; readAt: number } | undefined;
 const ROW_PAGE_SIZE = 10;
 
 const emptyAttentionSummary = (): AttentionSummary => ({
@@ -234,6 +244,13 @@ export default class Panel extends View {
   policyStateDir: string | undefined;
   policyGeneration = 0;
   harnessPolicyState: HarnessPolicyState = { kind: "loading" };
+  harnessModelCatalogState: HarnessModelCatalogState = { kind: "loading" };
+  modelCatalogLoading = false;
+  policyModelMenu: { role: string; harness: DelegateHarness } | undefined;
+  policyRoleNameInput: InputState | undefined;
+  policyRenamingRole: string | undefined;
+  policyRoleError: string | undefined;
+  policyCustomModelInput: InputState | undefined;
   // The domains the dialog's picker lists, which of them have their own saved override, and
   // whether that menu is open.
   policyDomains: string[] = [];
@@ -356,6 +373,14 @@ export default class Panel extends View {
     this.policyDialog = policyDialogProps(props());
     if (this.policyDialog !== undefined) {
       this.policyDialogFocus = cx.focus_handle();
+      this.policyRoleNameInput = InputState.new({ placeholder: "Role name" });
+      this.policyRoleNameInput.on("submit", (_event, submitted) =>
+        this.commitPolicyRoleName(submitted),
+      );
+      this.policyCustomModelInput = InputState.new({ placeholder: "Full Claude model ID" });
+      this.policyCustomModelInput.on("submit", (_event, submitted) =>
+        this.applyCustomPolicyModel(submitted),
+      );
       if (checking()) return;
       this.policyDialogFocus.focus();
       this.loadPolicyDialog(cx);
@@ -437,6 +462,41 @@ export default class Panel extends View {
       if (backend === "files") this.watchHarnessPolicy(stateDir, task);
       this.loadHarnessPolicy(stateDir, this.target(), task);
       this.loadPolicyDomains(stateDir, task);
+    });
+  }
+
+  loadHarnessModelCatalog(cx: Context) {
+    const now = Date.now();
+    if (modelCatalogCache !== undefined && now - modelCatalogCache.readAt < MODEL_CATALOG_TTL_MS) {
+      this.harnessModelCatalogState = { kind: "loaded", catalog: modelCatalogCache.catalog };
+      cx.notify();
+      return;
+    }
+    if (this.modelCatalogLoading) return;
+    this.modelCatalogLoading = true;
+    this.harnessModelCatalogState = { kind: "loading" };
+    cx.spawn(async (task) => {
+      let state: HarnessModelCatalogState;
+      try {
+        const command = harnessModelCatalogCommand(home());
+        const result = await exec(command.command, command.args);
+        if (result.code !== 0) state = { kind: "error", message: harnessPolicyFailure(result) };
+        else {
+          const catalog = harnessModelCatalogOutput(result.stdout);
+          if (catalog === undefined)
+            state = { kind: "error", message: "Coordinate returned an invalid model catalog." };
+          else {
+            modelCatalogCache = { catalog, readAt: Date.now() };
+            state = { kind: "loaded", catalog };
+          }
+        }
+      } catch (error) {
+        state = { kind: "error", message: `could not read model catalog: ${String(error)}` };
+      }
+      this.modelCatalogLoading = false;
+      if (this.policyDialog === undefined) return;
+      this.harnessModelCatalogState = state;
+      task.notify();
     });
   }
 
@@ -2211,6 +2271,7 @@ export default class Panel extends View {
       this.harnessPolicyDrafts.delete(key);
     else this.harnessPolicyDrafts.set(key, { base: view, draft });
     this.policyFailure = undefined;
+    this.policyRoleError = undefined;
     cx.notify();
   }
 
@@ -2272,6 +2333,111 @@ export default class Panel extends View {
     this.storePolicyDraft({ ...draft, selection: { ...draft.selection, machines } }, cx);
   }
 
+  setPolicyModelMenu(role: string, harness: DelegateHarness, cx: Context) {
+    if (this.harnessPolicyBusy || this.policyConflict(this.target())) return;
+    const current = this.policyModelMenu;
+    this.policyModelMenu =
+      current?.role === role && current.harness === harness ? undefined : { role, harness };
+    if (this.policyModelMenu !== undefined) this.loadHarnessModelCatalog(cx);
+    this.policyRoleError = undefined;
+    this.policyCustomModelInput?.set_value("");
+    cx.notify();
+  }
+
+  closePolicyModelMenu(cx: Context) {
+    if (this.policyModelMenu === undefined) return;
+    this.policyModelMenu = undefined;
+    cx.notify();
+  }
+
+  setPolicyRoleModel(
+    role: string,
+    harness: DelegateHarness,
+    model: string | undefined,
+    cx: Context,
+  ) {
+    const draft = this.editablePolicyDraft(this.target());
+    if (draft === undefined || draft.inherit) return;
+    this.storePolicyDraft(
+      { ...draft, selection: roleWithModel(draft.selection, role, harness, model) },
+      cx,
+    );
+  }
+
+  beginPolicyRoleRename(role: string, cx: Context) {
+    const draft = this.editablePolicyDraft(this.target());
+    if (
+      draft === undefined ||
+      draft.inherit ||
+      !draft.selection.roles.some((entry) => entry.name === role)
+    )
+      return;
+    this.policyRenamingRole = role;
+    this.policyRoleError = undefined;
+    this.policyRoleNameInput?.set_value(role);
+    this.policyRoleNameInput?.focus();
+    cx.notify();
+  }
+
+  removePolicyRole(role: string, cx: Context) {
+    const draft = this.editablePolicyDraft(this.target());
+    if (
+      draft === undefined ||
+      draft.inherit ||
+      !draft.selection.roles.some((entry) => entry.name === role)
+    )
+      return;
+    this.storePolicyDraft({ ...draft, selection: roleWithRemoved(draft.selection, role) }, cx);
+    if (this.policyModelMenu?.role === role) this.policyModelMenu = undefined;
+    if (this.policyRenamingRole === role) this.cancelPolicyRoleRename(cx);
+  }
+
+  commitPolicyRoleName(cx: Context) {
+    const draft = this.editablePolicyDraft(this.target());
+    if (draft === undefined || draft.inherit) return;
+    const name = this.policyRoleNameInput?.value().trim() ?? "";
+    const selection =
+      this.policyRenamingRole === undefined
+        ? roleWithAdded(draft.selection, name)
+        : roleWithRenamed(draft.selection, this.policyRenamingRole, name);
+    if (selection === undefined) {
+      this.policyRoleError =
+        name.length === 0
+          ? "Enter a role name."
+          : `Cannot use ${name}: use a unique lowercase kebab-case name up to 32 characters.`;
+      cx.notify();
+      return;
+    }
+    this.policyRenamingRole = undefined;
+    this.policyModelMenu = undefined;
+    this.policyRoleError = undefined;
+    this.policyRoleNameInput?.set_value("");
+    this.storePolicyDraft({ ...draft, selection }, cx);
+  }
+
+  cancelPolicyRoleRename(cx: Context) {
+    this.policyRenamingRole = undefined;
+    this.policyRoleError = undefined;
+    this.policyRoleNameInput?.set_value("");
+    cx.notify();
+  }
+
+  applyCustomPolicyModel(cx: Context) {
+    const target = this.policyModelMenu;
+    const model = this.policyCustomModelInput?.value().trim() ?? "";
+    if (target === undefined || model.length === 0 || model.length > 256 || /\s/.test(model)) {
+      this.policyRoleError =
+        "Enter a non-empty model ID without whitespace (up to 256 characters).";
+      cx.notify();
+      return;
+    }
+    this.setPolicyRoleModel(target.role, target.harness, model, cx);
+    this.policyModelMenu = undefined;
+    this.policyCustomModelInput?.set_value("");
+    this.policyRoleError = undefined;
+    cx.notify();
+  }
+
   // The Inherit global switch is part of the draft: off keeps the effective policy as the
   // starting point for an override, on discards the override at save.
   setHarnessPolicyInherit(domain: string | undefined, inherit: boolean, cx: Context) {
@@ -2295,6 +2461,10 @@ export default class Panel extends View {
     if (domain !== this.target() || this.harnessPolicyBusy || this.stateDir === undefined) return;
     this.harnessPolicyDrafts.delete(domain ?? "");
     this.policyFailure = undefined;
+    this.policyRoleError = undefined;
+    this.policyModelMenu = undefined;
+    this.policyRenamingRole = undefined;
+    this.policyRoleNameInput?.set_value("");
     this.loadHarnessPolicy(this.stateDir, domain, cx, true, true);
     cx.notify();
   }
@@ -2320,6 +2490,9 @@ export default class Panel extends View {
   performPolicyClose() {
     this.policyConfirm = false;
     this.harnessPolicyDrafts.clear();
+    this.policyModelMenu = undefined;
+    this.policyRenamingRole = undefined;
+    this.policyRoleError = undefined;
     this.closePolicyDialog();
   }
 
@@ -2349,6 +2522,10 @@ export default class Panel extends View {
   switchPolicyScope(domain: string | undefined, cx: Context) {
     if (this.policyDialog === undefined) return;
     this.policyFailure = undefined;
+    this.policyModelMenu = undefined;
+    this.policyRenamingRole = undefined;
+    this.policyRoleError = undefined;
+    this.policyRoleNameInput?.set_value("");
     this.policyDialog = { ...this.policyDialog, domain };
     if (this.stateDir !== undefined) this.loadHarnessPolicy(this.stateDir, domain, cx);
     this.policyDialogFocus?.focus();
@@ -2427,6 +2604,12 @@ export default class Panel extends View {
       conflict: inScope && this.policyConflict(domain),
       confirming: this.policyConfirm,
       focus: this.policyDialogFocus!,
+      modelCatalog: this.harnessModelCatalogState,
+      modelMenu: this.policyModelMenu,
+      roleNameInput: this.policyRoleNameInput,
+      renamingRole: this.policyRenamingRole,
+      roleError: this.policyRoleError,
+      customModelInput: this.policyCustomModelInput,
       selectGlobal: (cx) => this.selectPolicyDomain(undefined, cx),
       selectDomain: (name, cx) => this.selectPolicyDomain(name, cx),
       setDomainMenuOpen: (open, cx) => this.setPolicyDomainMenuOpen(open, cx),
@@ -2443,6 +2626,14 @@ export default class Panel extends View {
         this.editPolicyMachines(domain, (machines) => machinesWithToggle(machines, name), cx),
       setDefaultMachine: (name, cx) =>
         this.editPolicyMachines(domain, (machines) => machinesWithDefault(machines, name), cx),
+      setModelMenu: (role, harness, cx) => this.setPolicyModelMenu(role, harness, cx),
+      closeModelMenu: (cx) => this.closePolicyModelMenu(cx),
+      setRoleModel: (role, harness, model, cx) => this.setPolicyRoleModel(role, harness, model, cx),
+      beginRenameRole: (role, cx) => this.beginPolicyRoleRename(role, cx),
+      removeRole: (role, cx) => this.removePolicyRole(role, cx),
+      commitRoleName: (cx) => this.commitPolicyRoleName(cx),
+      cancelRoleName: (cx) => this.cancelPolicyRoleRename(cx),
+      applyCustomModel: (cx) => this.applyCustomPolicyModel(cx),
       reload: (cx) => this.reloadHarnessPolicy(domain, cx),
       save: (cx) => this.saveHarnessPolicy(domain, cx),
       cancel: (cx) => this.requestPolicyClose(cx),

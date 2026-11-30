@@ -36,10 +36,17 @@ import {
   overridingDomains,
   domainOverrides,
   harnessPolicyNotices,
+  harnessModelCatalogCommand,
+  harnessModelCatalogOutput,
   machineChoices,
   machinesWithAny,
   machinesWithDefault,
   machinesWithToggle,
+  roleWithAdded,
+  roleWithModel,
+  roleWithRemoved,
+  roleWithRenamed,
+  sameHarnessSelection,
   backlogIds,
   idLinkTarget,
   inlineMarkdown,
@@ -605,6 +612,10 @@ const LEGACY: HarnessSelection = {
   enabled: ["pi", "claude"],
   default: null,
   machines: ANY_MACHINE,
+  roles: ["implementer", "reviewer", "researcher", "retro"].map((name) => ({
+    name,
+    models: { pi: undefined, claude: undefined },
+  })),
 };
 
 test("overridingDomains keeps the domains read as replace, in order, and drops failed reads", () => {
@@ -614,7 +625,7 @@ test("overridingDomains keeps the domains read as replace, in order, and drops f
       {
         kind: "loaded",
         view: {
-          schemaVersion: 2,
+          schemaVersion: 3,
           machines: KNOWN_MACHINES,
           revision: 1,
           path: "/s/delegate-harness-policy.json",
@@ -633,7 +644,7 @@ test("overridingDomains keeps the domains read as replace, in order, and drops f
       {
         kind: "loaded",
         view: {
-          schemaVersion: 2,
+          schemaVersion: 3,
           machines: KNOWN_MACHINES,
           revision: 1,
           path: "/s/delegate-harness-policy.json",
@@ -653,7 +664,7 @@ test("overridingDomains keeps the domains read as replace, in order, and drops f
       {
         kind: "loaded",
         view: {
-          schemaVersion: 2,
+          schemaVersion: 3,
           machines: KNOWN_MACHINES,
           revision: 1,
           path: "/s/delegate-harness-policy.json",
@@ -687,9 +698,10 @@ test("harnessPolicyNotices warns on a re-enable, notes a frozen copy of global, 
     enabled: ["claude"],
     default: "claude",
     machines: ANY_MACHINE,
+    roles: LEGACY.roles,
   };
   const view: HarnessPolicyView = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     machines: KNOWN_MACHINES,
     revision: 4,
     path: "/s/delegate-harness-policy.json",
@@ -703,7 +715,12 @@ test("harnessPolicyNotices warns on a re-enable, notes a frozen copy of global, 
   expect(
     harnessPolicyNotices(
       view,
-      domainDraft({ enabled: ["claude"], default: null, machines: ANY_MACHINE }),
+      domainDraft({
+        enabled: ["claude"],
+        default: null,
+        machines: ANY_MACHINE,
+        roles: LEGACY.roles,
+      }),
       [],
     ),
   ).toEqual([]);
@@ -731,7 +748,7 @@ test("harnessPolicyNotices warns on a re-enable, notes a frozen copy of global, 
 test("machine notices name the machines an override keeps that global disables", () => {
   const nucOnly: HarnessSelection = { ...LEGACY, machines: { enabled: ["nuc"], default: null } };
   const view: HarnessPolicyView = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     machines: KNOWN_MACHINES,
     revision: 4,
     path: "/s/delegate-harness-policy.json",
@@ -770,8 +787,74 @@ test("machine draft edits keep the default enabled and list every offered machin
   ).toEqual(["here", "gone", "nuc"]);
 });
 
+test("role edits preserve model assignments and reject duplicate or invalid names", () => {
+  const added = roleWithAdded(LEGACY, "security-reviewer");
+  expect(added?.roles.at(-1)).toEqual({
+    name: "security-reviewer",
+    models: { pi: undefined, claude: undefined },
+  });
+  expect(roleWithAdded(LEGACY, "reviewer")).toBeUndefined();
+  expect(roleWithAdded(LEGACY, "Bad Role")).toBeUndefined();
+  const mapped = roleWithModel(added!, "security-reviewer", "pi", "openai/gpt-5");
+  expect(mapped.roles.at(-1)?.models).toEqual({ pi: "openai/gpt-5", claude: undefined });
+  const renamed = roleWithRenamed(mapped, "security-reviewer", "security");
+  expect(renamed?.roles.at(-1)).toEqual({
+    name: "security",
+    models: { pi: "openai/gpt-5", claude: undefined },
+  });
+  expect(roleWithRenamed(renamed!, "security", "reviewer")).toBeUndefined();
+  expect(roleWithRemoved(renamed!, "security").roles.map((role) => role.name)).toEqual(
+    LEGACY.roles.map((role) => role.name),
+  );
+  expect(
+    sameHarnessSelection(LEGACY, { ...LEGACY, roles: roleWithRemoved(LEGACY, "retro").roles }),
+  ).toBe(false);
+});
+
+test("reads a cached model catalog only from the Coordinate CLI", () => {
+  const catalog = {
+    schemaVersion: 1,
+    harnesses: {
+      pi: {
+        models: ["openai/gpt-5", "anthropic/claude-sonnet-4"],
+        allowCustom: false,
+        error: null,
+      },
+      claude: { models: ["opus", "sonnet", "haiku", "fable"], allowCustom: true, error: null },
+    },
+  };
+  expect(harnessModelCatalogCommand("/Users/test").args.slice(4)).toEqual([
+    "harness-policy",
+    "models",
+    "--json",
+  ]);
+  expect(harnessModelCatalogOutput(JSON.stringify(catalog))).toEqual(catalog);
+  expect(
+    harnessModelCatalogOutput(
+      JSON.stringify({
+        ...catalog,
+        harnesses: {
+          ...catalog.harnesses,
+          pi: { models: ["bad id"], allowCustom: false, error: null },
+        },
+      }),
+    ),
+  ).toBeUndefined();
+  expect(
+    harnessModelCatalogOutput(
+      JSON.stringify({
+        ...catalog,
+        harnesses: {
+          ...catalog.harnesses,
+          pi: { models: ["bad\u0000id"], allowCustom: false, error: null },
+        },
+      }),
+    ),
+  ).toBeUndefined();
+});
+
 const globalView = (revision: number, policy: HarnessSelection): HarnessPolicyView => ({
-  schemaVersion: 2,
+  schemaVersion: 3,
   machines: KNOWN_MACHINES,
   revision,
   path: "/s/delegate-harness-policy.json",
@@ -785,14 +868,24 @@ test("rebaseHarnessPolicyDraft carries a draft onto a newer revision only when i
     domain: undefined,
     revision: 2,
     inherit: false,
-    selection: { enabled: ["claude"], default: null, machines: ANY_MACHINE },
+    selection: {
+      enabled: ["claude"],
+      default: null,
+      machines: ANY_MACHINE,
+      roles: LEGACY.roles,
+    },
   } satisfies HarnessPolicyDraft;
   const moved = globalView(3, LEGACY);
   expect(rebaseHarnessPolicyDraft({ base, draft }, moved)).toEqual({
     base: moved,
     draft: { ...draft, revision: 3 },
   });
-  const changed = globalView(3, { enabled: ["pi"], default: null, machines: ANY_MACHINE });
+  const changed = globalView(3, {
+    enabled: ["pi"],
+    default: null,
+    machines: ANY_MACHINE,
+    roles: LEGACY.roles,
+  });
   expect(rebaseHarnessPolicyDraft({ base, draft }, changed)).toEqual({ base, draft });
 });
 

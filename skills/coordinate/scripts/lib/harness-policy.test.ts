@@ -6,10 +6,13 @@ import { createDocument } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
 import {
   HarnessPolicyError,
+  DEFAULT_DELEGATE_ROLES,
   LEGACY_HARNESS_SELECTION,
   LEGACY_MACHINE_SELECTION,
   harnessPolicyPath,
   requireRecordedHarnessEnabled,
+  modelForRole,
+  validDelegateRoleName,
   resetHarnessPolicy,
   resolveEffectiveHarnessPolicy,
   resolveHarnessForLaunch,
@@ -44,6 +47,7 @@ const selection = (
   enabled,
   default: defaultHarness,
   machines: LEGACY_MACHINE_SELECTION,
+  roles: DEFAULT_DELEGATE_ROLES.map((role) => ({ ...role, models: { ...role.models } })),
 });
 
 const readView = async (config: Awaited<ReturnType<typeof setup>>["config"], domain?: string) =>
@@ -57,7 +61,7 @@ describe("delegate harness policy store", () => {
     const { config, path } = await setup();
     const global = await readView(config);
     expect(global).toEqual({
-      schemaVersion: 2,
+      schemaVersion: 3,
       revision: 0,
       path,
       machines: { local: null, others: [] },
@@ -75,6 +79,40 @@ describe("delegate harness policy store", () => {
         reenabledMachines: [],
       },
     });
+  });
+
+  it("seeds example roles and permits a role-only revision-checked update", async () => {
+    const { config } = await setup();
+    const initial = await Effect.runPromise(resolveEffectiveHarnessPolicy(config, "app"));
+    expect(initial.selection.roles.map((role) => role.name)).toEqual([
+      "implementer",
+      "reviewer",
+      "researcher",
+      "retro",
+    ]);
+    const roles = initial.selection.roles.map((role) =>
+      role.name === "implementer"
+        ? { ...role, models: { pi: "openai/gpt-5", claude: "opus" } }
+        : role,
+    );
+    await Effect.runPromise(
+      setHarnessPolicy(config, {
+        scope: "global",
+        domain: undefined,
+        selection: { roles },
+        expectedRevision: 0,
+        json: true,
+      }),
+    );
+    const saved = (await Effect.runPromise(resolveEffectiveHarnessPolicy(config, "app"))).selection;
+    expect(modelForRole(saved, "implementer", "pi")).toBe("openai/gpt-5");
+    expect(modelForRole(saved, "implementer", "claude")).toBe("opus");
+    expect(modelForRole(saved, "reviewer", "pi")).toBeUndefined();
+    expect(modelForRole(saved, "unknown", "pi")).toBeUndefined();
+    expect([validDelegateRoleName("code-review"), validDelegateRoleName("Bad Role")]).toEqual([
+      true,
+      false,
+    ]);
   });
 
   it("resolves explicit legacy choices and only defaults an omitted launch when configured", async () => {
@@ -122,7 +160,7 @@ describe("delegate harness policy store", () => {
       }),
     );
     expect(await readView(config, "app")).toEqual({
-      schemaVersion: 2,
+      schemaVersion: 3,
       revision: 1,
       path,
       machines: { local: null, others: [] },
@@ -301,7 +339,7 @@ describe("delegate harness policy store", () => {
 
   it("refuses malformed, unsupported, or semantically invalid policy documents", async () => {
     const invalid = [
-      { schemaVersion: 3, revision: 1, domains: {} },
+      { schemaVersion: 4, revision: 1, domains: {} },
       { schemaVersion: 1, revision: 1, domains: {}, surprise: true },
       {
         schemaVersion: 1,
@@ -310,6 +348,28 @@ describe("delegate harness policy store", () => {
         domains: {},
       },
       { schemaVersion: 2, revision: 1, global: { enabled: ["pi"], default: null }, domains: {} },
+      {
+        schemaVersion: 3,
+        revision: 1,
+        global: {
+          enabled: ["pi"],
+          default: null,
+          machines: { enabled: "any", default: null },
+          roles: [{ name: "Bad Role", models: {} }],
+        },
+        domains: {},
+      },
+      {
+        schemaVersion: 3,
+        revision: 1,
+        global: {
+          enabled: ["pi"],
+          default: null,
+          machines: { enabled: "any", default: null },
+          roles: [{ name: "builder", models: { pi: "bad\u0000id" } }],
+        },
+        domains: {},
+      },
       {
         schemaVersion: 2,
         revision: 1,
@@ -371,7 +431,7 @@ describe("delegate harness policy store", () => {
     expect(readFileSync(path, "utf8")).toBe(text);
   });
 
-  it("reads a version 1 file as legacy machines and saves version 2 on the next write", async () => {
+  it("reads a version 1 file with seeded roles and saves version 3 on the next write", async () => {
     const { config, path } = await setup();
     writeFileSync(
       path,
@@ -393,12 +453,53 @@ describe("delegate harness policy store", () => {
       }),
     );
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
-      schemaVersion: 2,
+      schemaVersion: 3,
       revision: 5,
       global: {
         enabled: ["pi"],
         default: "pi",
         machines: { enabled: ["core", "nuc"], default: "nuc" },
+        roles: DEFAULT_DELEGATE_ROLES.map(({ name }) => ({ name, models: {} })),
+      },
+      domains: {},
+    });
+  });
+
+  it("upgrades version 2 machine policies to version 3 on a role edit", async () => {
+    const { config, path } = await setup();
+    writeFileSync(
+      path,
+      JSON.stringify({
+        schemaVersion: 2,
+        revision: 6,
+        global: {
+          enabled: ["pi"],
+          default: "pi",
+          machines: { enabled: "any", default: null },
+        },
+        domains: {},
+      }),
+    );
+    expect(
+      (await readView(config)).global.policy.roles.map((role: { name: string }) => role.name),
+    ).toEqual(["implementer", "reviewer", "researcher", "retro"]);
+    await Effect.runPromise(
+      setHarnessPolicy(config, {
+        scope: "global",
+        domain: undefined,
+        selection: { roles: [] },
+        expectedRevision: 6,
+        json: true,
+      }),
+    );
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+      schemaVersion: 3,
+      revision: 7,
+      global: {
+        enabled: ["pi"],
+        default: "pi",
+        machines: { enabled: "any", default: null },
+        roles: [],
       },
       domains: {},
     });
@@ -430,6 +531,7 @@ describe("delegate harness policy store", () => {
       enabled: ["pi"],
       default: "pi",
       machines,
+      roles: DEFAULT_DELEGATE_ROLES.map(({ name }) => ({ name, models: {} })),
     });
     const partial = await failureOf(
       setHarnessPolicy(config, {

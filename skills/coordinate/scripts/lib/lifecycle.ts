@@ -92,6 +92,8 @@ import {
   requireRecordedHarnessEnabled,
   requireRecordedMachineEnabled,
   resolveHarnessForLaunch,
+  resolveEffectiveHarnessPolicy,
+  validDelegateRoleName,
   resolveMachineForLaunch,
 } from "./harness-policy.ts";
 
@@ -165,6 +167,7 @@ export type DelegateOptions = {
   base: string | undefined;
   harness: Harness | undefined;
   model: string | undefined;
+  role?: string | undefined;
   effort: string | undefined;
   message: DelegateFirstMessage;
   space: boolean;
@@ -811,6 +814,38 @@ export const delegate = Effect.fn("delegate")(function* (
       options.harness,
       options.retryQueued,
     );
+    const effectivePolicy = yield* resolveEffectiveHarnessPolicy(config, domain);
+    const impliedRole =
+      coordinator === undefined && options.message.kind === "skill"
+        ? options.message.skill === "retro"
+          ? "retro"
+          : options.message.skill === "pr-review" || options.message.skill === "code-review"
+            ? "reviewer"
+            : undefined
+        : undefined;
+    const role = options.role ?? impliedRole;
+    if (
+      coordinator !== undefined &&
+      role === undefined &&
+      effectivePolicy.selection.roles.length > 0
+    )
+      return yield* new Refused({
+        message: `coordinator delegates require --role: available roles: ${effectivePolicy.selection.roles.map((entry) => entry.name).join(", ")}`,
+      });
+    if (role !== undefined && !validDelegateRoleName(role))
+      return yield* new Refused({
+        message: `invalid --role ${role}: use a lowercase kebab-case role name up to 32 characters`,
+      });
+    const roleEntry =
+      role === undefined
+        ? undefined
+        : effectivePolicy.selection.roles.find((entry) => entry.name === role);
+    if (role !== undefined && roleEntry === undefined)
+      return yield* new Refused({
+        message: `unknown delegate role ${role} for ${domain}; available roles: ${effectivePolicy.selection.roles.map((entry) => entry.name).join(", ") || "none"}`,
+      });
+    const roleModel = roleEntry?.models[harness];
+    const model = options.model ?? roleModel;
     yield* checkEffort(harness, options.effort);
 
     const taken = terminals.find((terminal) => terminal.live && terminal.name === options.name);
@@ -909,6 +944,15 @@ export const delegate = Effect.fn("delegate")(function* (
       return yield* new Refused({
         message: `machine ${targetMachine} has ${liveDelegates} live delegates (budget ${budget}); refusing ${options.name} for item ${options.item ?? "?"}; pass --over-budget to start anyway${budgetWarning ? `; ${budgetWarning}` : ""}`,
       });
+    }
+    if (role !== undefined) {
+      if (options.model !== undefined)
+        lines.push(`role ${role} on ${harness}: --model ${options.model} overrides its role model`);
+      else if (roleModel === undefined)
+        lines.push(
+          `role ${role} on ${harness} has no model configured; using the ${harness} default model`,
+        );
+      else lines.push(`role ${role} on ${harness}: using model ${roleModel}`);
     }
     let cwd: string;
     let branch: string | undefined;
@@ -1072,7 +1116,7 @@ export const delegate = Effect.fn("delegate")(function* (
       [L.worktree]: cwd,
       [L.machine]: away?.machine ?? core,
       ...(queued ? { [L.queue]: `${domain}:${queued.item}:${queued.order}` } : {}),
-      ...(options.model ? { [L.model]: options.model } : {}),
+      ...(model ? { [L.model]: model } : {}),
       ...(options.effort ? { [L.effort]: options.effort } : {}),
       ...(branch ? { [L.branch]: branch } : {}),
       ...(baseSha ? { [L.base]: baseSha } : {}),
@@ -1081,7 +1125,7 @@ export const delegate = Effect.fn("delegate")(function* (
       harness,
       name: options.name,
       session,
-      model: options.model,
+      model,
       effort: options.effort,
       extraArgs: harness === "pi" ? config.delegatePiArgs : config.delegateClaudeArgs,
       message: firstMessage(harness, message),

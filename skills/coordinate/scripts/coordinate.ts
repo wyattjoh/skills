@@ -43,9 +43,11 @@ import {
   knownMachines,
   validMachineName,
   type DelegateHarness,
+  type DelegateRole,
   type HarnessSelectionInput,
   type MachineSelection,
 } from "./lib/harness-policy.ts";
+import { readHarnessModelCatalog, renderHarnessModelCatalog } from "./lib/harness-models.ts";
 import {
   answerDomain,
   coordinatorDomain,
@@ -316,6 +318,7 @@ type PolicySetFlags = {
   machines: Option.Option<string>;
   defaultMachine: Option.Option<string>;
   noDefaultMachine: boolean;
+  rolesJson: Option.Option<string>;
 };
 
 // A set replaces the harness pair, the machines, or both; a group left out keeps the scope's
@@ -326,13 +329,13 @@ const parsePolicySet = (flags: PolicySetFlags) =>
     const defaultHarness = Option.getOrUndefined(flags.defaultHarness);
     const machines = Option.getOrUndefined(flags.machines);
     const defaultMachine = Option.getOrUndefined(flags.defaultMachine);
+    const rolesJson = Option.getOrUndefined(flags.rolesJson);
     const harnessGiven = enabled !== undefined || defaultHarness !== undefined || flags.noDefault;
     const machinesGiven =
       machines !== undefined || defaultMachine !== undefined || flags.noDefaultMachine;
-    if (!harnessGiven && !machinesGiven)
+    if (!harnessGiven && !machinesGiven && rolesJson === undefined)
       return yield* new Refused({
-        message:
-          "pass --enabled with --default or --no-default, --machines with --default-machine or --no-default-machine, or both",
+        message: "pass a harness group, a machine group, --roles-json, or any combination",
       });
     if (harnessGiven && enabled === undefined)
       return yield* new Refused({ message: "--default and --no-default need --enabled" });
@@ -350,9 +353,17 @@ const parsePolicySet = (flags: PolicySetFlags) =>
         : yield* canonicalMachineSelection(
             yield* parseMachineSelection(machines, defaultMachine, flags.noDefaultMachine),
           );
+    const roles =
+      rolesJson === undefined
+        ? undefined
+        : yield* Effect.try({
+            try: () => JSON.parse(rolesJson) as DelegateRole[],
+            catch: () => new Refused({ message: "--roles-json must be valid JSON" }),
+          });
     return {
       ...pair,
       ...(machineSelection === undefined ? {} : { machines: machineSelection }),
+      ...(roles === undefined ? {} : { roles }),
     } satisfies HarnessSelectionInput;
   });
 
@@ -378,6 +389,10 @@ const policySetFlags = {
   noDefaultMachine: booleanFlag(
     "no-default-machine",
     "launch on the coordinator's own machine when --machine is omitted",
+  ),
+  rolesJson: optionalStringFlag(
+    "roles-json",
+    "complete role list as JSON; each role maps supported harnesses to model IDs",
   ),
 };
 
@@ -412,6 +427,7 @@ const valueOptions = new Set([
   "--option",
   "--enabled",
   "--default",
+  "--roles-json",
   "--expected-revision",
   "--rec",
   "--why",
@@ -647,6 +663,10 @@ const delegateCommand = Command.make(
       "agent harness (omitted only when policy has an enabled default)",
     ),
     model: optionalStringFlag("model", "model (pi: provider/id; claude: opus, sonnet, ... )"),
+    role: optionalStringFlag(
+      "role",
+      "delegate model role, such as implementer, reviewer, researcher or retro",
+    ),
     effort: optionalStringFlag("effort", "claude --effort, or pi --thinking"),
     brief: optionalStringFlag(
       "brief",
@@ -718,6 +738,7 @@ const delegateCommand = Command.make(
         base: Option.getOrUndefined(options.base),
         harness: Option.getOrUndefined(options.harness) as Harness | undefined,
         model: Option.getOrUndefined(options.model),
+        role: Option.getOrUndefined(options.role),
         effort: Option.getOrUndefined(options.effort),
         message,
         space: !options.noSpace,
@@ -1363,6 +1384,21 @@ const harnessPolicyShowCommand = Command.make(
   ),
 );
 
+const harnessPolicyModelsCommand = Command.make(
+  "models",
+  { json: booleanFlag("json", "print the harness model catalog as JSON") },
+  (options) =>
+    execute(() =>
+      Effect.map(readHarnessModelCatalog(), (catalog) =>
+        renderHarnessModelCatalog(catalog, options.json),
+      ),
+    ),
+).pipe(
+  Command.withDescription(
+    "read the available Pi models from pi --list-models and Claude Code's documented model aliases",
+  ),
+);
+
 const harnessPolicyGlobalSetCommand = Command.make(
   "global-set",
   {
@@ -1389,7 +1425,7 @@ const harnessPolicyGlobalSetCommand = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "replace the global harness selection, machine selection, or both; a part left out is kept",
+    "replace global harness, machine or role-model settings; a part left out is kept",
   ),
 );
 
@@ -1420,7 +1456,7 @@ const harnessPolicyDomainSetCommand = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "give one domain a complete replacement policy; a part left out starts from its current effective value",
+    "give one domain a replacement policy; a part left out starts from its current effective value",
   ),
 );
 
@@ -1445,10 +1481,11 @@ const harnessPolicyDomainResetCommand = Command.make(
 
 const harnessPolicyCommand = Command.make("harness-policy").pipe(
   Command.withDescription(
-    "read and edit the local versioned delegate harness and machine policy enforced for new launches, resumes and queued retries",
+    "read and edit the local versioned delegate harness, machine and role-model policy enforced for new launches, resumes and queued retries",
   ),
   Command.withSubcommands([
     harnessPolicyShowCommand,
+    harnessPolicyModelsCommand,
     harnessPolicyGlobalSetCommand,
     harnessPolicyDomainSetCommand,
     harnessPolicyDomainResetCommand,

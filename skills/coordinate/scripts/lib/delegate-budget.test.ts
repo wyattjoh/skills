@@ -9,7 +9,12 @@ import { failureOf, g, initRepo, runWith, tempDir } from "./fixture.ts";
 import { delegate, start, type DelegateOptions } from "./lifecycle.ts";
 import { FAKE_CORE, fakeProc, ok, type RunOutput } from "./proc.ts";
 import { capacityQueuePath, enqueueCapacityWait, readCapacityQueue } from "./capacity-queue.ts";
-import { HarnessPolicyError, harnessPolicyPath, setHarnessPolicy } from "./harness-policy.ts";
+import {
+  DEFAULT_DELEGATE_ROLES,
+  HarnessPolicyError,
+  harnessPolicyPath,
+  setHarnessPolicy,
+} from "./harness-policy.ts";
 import { liveDelegateCount } from "./delegate-capacity.ts";
 import type { ListedTerminal } from "./herdr.ts";
 
@@ -63,6 +68,7 @@ const options = (fields: Partial<DelegateOptions> = {}): DelegateOptions => ({
   base: undefined,
   harness: "pi",
   model: undefined,
+  role: "implementer",
   effort: undefined,
   message: { kind: "skill", skill: "implement", args: "" },
   space: false,
@@ -183,7 +189,10 @@ describe("fleet delegate budget", () => {
       delegate(cfg, options({ cwd: state, item: "i1" }), () => 3),
       fake.layer,
     );
-    expect(lines.slice(0, 1)).toEqual(["started new-delegate (t-new)"]);
+    expect(lines.slice(0, 2)).toEqual([
+      "role implementer on pi has no model configured; using the pi default model",
+      "started new-delegate (t-new)",
+    ]);
     expect(fake.calls.filter(({ argv }) => argv[1] === "run").length).toBe(1);
   });
 
@@ -234,7 +243,7 @@ describe("fleet delegate budget", () => {
       delegate(cfg, options({ cwd: state, item: "i1" }), () => 3),
       fake.layer,
     );
-    expect(lines[0]).toBe("started new-delegate (t-new)");
+    expect(lines[1]).toBe("started new-delegate (t-new)");
     expect(fake.calls.filter(({ argv }) => argv[1] === "exec").length).toBe(1);
     expect(fake.calls.filter(({ argv }) => argv[1] === "run").length).toBe(1);
   });
@@ -267,7 +276,7 @@ describe("fleet delegate budget", () => {
         delegate(cfg, options({ cwd: state, item: "i1" }), () => 3),
         fake.layer,
       );
-      expect(lines[0]).toBe("started new-delegate (t-new)");
+      expect(lines[1]).toBe("started new-delegate (t-new)");
       const runs = fake.calls.filter(({ argv }) => argv[1] === "run");
       expect(runs.map(({ argv }) => argv.includes("--on"))).toEqual([false]);
     });
@@ -363,6 +372,7 @@ describe("fleet delegate budget", () => {
       available.layer,
     );
     expect(lines).toEqual([
+      "role implementer on pi has no model configured; using the pi default model",
       "started new-delegate (t-new)",
       "filed new-delegate under i1 [delegated]",
     ]);
@@ -419,7 +429,11 @@ describe("fleet delegate budget", () => {
     );
     const warning =
       "warning: could not read core count for machine strix; using configured max_fleet_delegates default 2";
-    expect(lines.slice(0, 2)).toEqual([warning, "started new-delegate (t-new)"]);
+    expect(lines.slice(0, 3)).toEqual([
+      warning,
+      "role implementer on pi has no model configured; using the pi default model",
+      "started new-delegate (t-new)",
+    ]);
     expect(lines.filter((line) => line === warning).length).toBe(1);
   });
 
@@ -466,6 +480,177 @@ describe("fleet delegate budget", () => {
     const run = fake.calls.find(({ argv }) => argv[1] === "run");
     expect(run?.argv).toContain("fleet.harness=claude");
     expect(run?.argv).toContain("claude");
+  });
+
+  it("requires coordinators to name a configured role", async () => {
+    const state = dir();
+    const { cfg } = await withItem(state);
+    const fake = fleet(COORDINATOR, []);
+    const error = await failureOf(
+      delegate(cfg, options({ cwd: state, item: "i1", role: undefined }), () => 3),
+      fake.layer,
+    );
+    expect(error instanceof Error ? error.message : String(error)).toBe(
+      "coordinator delegates require --role: available roles: implementer, reviewer, researcher, retro",
+    );
+    expect(fake.calls.filter(({ argv }) => argv[1] === "run")).toEqual([]);
+  });
+
+  it("refuses a role that is not configured before launching", async () => {
+    const state = dir();
+    const { cfg } = await withItem(state);
+    const fake = fleet(COORDINATOR, []);
+    const error = await failureOf(
+      delegate(cfg, options({ cwd: state, item: "i1", role: "unknown" }), () => 3),
+      fake.layer,
+    );
+    expect(error instanceof Error ? error.message : String(error)).toBe(
+      "unknown delegate role unknown for app; available roles: implementer, reviewer, researcher, retro",
+    );
+    expect(fake.calls.filter(({ argv }) => argv[1] === "run")).toEqual([]);
+  });
+
+  it("uses the harness default and reports it when a role has no mapping", async () => {
+    const state = dir();
+    const { cfg } = await withItem(state);
+    const fake = fleet(COORDINATOR, []);
+    const lines = await runWith(
+      delegate(cfg, options({ cwd: state, item: "i1", role: "reviewer" }), () => 3),
+      fake.layer,
+    );
+    const run = fake.calls.find(({ argv }) => argv[1] === "run");
+    expect(run?.argv.includes("--model")).toBe(false);
+    expect(lines).toContain(
+      "role reviewer on pi has no model configured; using the pi default model",
+    );
+  });
+
+  it("uses a role's harness model unless --model overrides it", async () => {
+    const state = dir();
+    const { cfg } = await withItem(state);
+    const roles = DEFAULT_DELEGATE_ROLES.map((role) =>
+      role.name === "implementer"
+        ? { ...role, models: { pi: "openai/gpt-5", claude: undefined } }
+        : role,
+    );
+    await Effect.runPromise(
+      setHarnessPolicy(cfg, {
+        scope: "global",
+        domain: undefined,
+        selection: { roles },
+        expectedRevision: 0,
+        json: true,
+      }),
+    );
+    const fake = fleet(COORDINATOR, []);
+    const lines = await runWith(
+      delegate(cfg, options({ cwd: state, item: "i1", role: "implementer" }), () => 3),
+      fake.layer,
+    );
+    const run = fake.calls.find(({ argv }) => argv[1] === "run");
+    expect(run?.argv).toContain("openai/gpt-5");
+    expect(lines).toContain("role implementer on pi: using model openai/gpt-5");
+
+    const overrideState = dir();
+    const { cfg: overrideConfig } = await withItem(overrideState);
+    await Effect.runPromise(
+      setHarnessPolicy(overrideConfig, {
+        scope: "global",
+        domain: undefined,
+        selection: { roles },
+        expectedRevision: 0,
+        json: true,
+      }),
+    );
+    const overrideFake = fleet(COORDINATOR, []);
+    const overrideLines = await runWith(
+      delegate(
+        overrideConfig,
+        options({
+          cwd: overrideState,
+          item: "i1",
+          role: "implementer",
+          model: "openai/gpt-4.1",
+        }),
+        () => 3,
+      ),
+      overrideFake.layer,
+    );
+    expect(overrideFake.calls.find(({ argv }) => argv[1] === "run")?.argv).toContain(
+      "openai/gpt-4.1",
+    );
+    expect(overrideLines).toContain(
+      "role implementer on pi: --model openai/gpt-4.1 overrides its role model",
+    );
+  });
+
+  it("defaults child review and retro skills to their named roles", async () => {
+    const state = dir();
+    const { cfg } = await withItem(state);
+    const roles = DEFAULT_DELEGATE_ROLES.map((role) =>
+      role.name === "reviewer"
+        ? { ...role, models: { pi: "openai/gpt-4.1", claude: undefined } }
+        : role.name === "retro"
+          ? { ...role, models: { pi: "anthropic/claude-sonnet-4", claude: undefined } }
+          : role,
+    );
+    await Effect.runPromise(
+      setHarnessPolicy(cfg, {
+        scope: "global",
+        domain: undefined,
+        selection: { roles },
+        expectedRevision: 0,
+        json: true,
+      }),
+    );
+    const reviewFleet = fleet(DELEGATE, []);
+    const review = await runWith(
+      delegate(
+        cfg,
+        options({
+          cwd: state,
+          domain: "app",
+          role: undefined,
+          message: { kind: "skill", skill: "pr-review", args: "" },
+        }),
+        () => 3,
+      ),
+      reviewFleet.layer,
+    );
+    expect(reviewFleet.calls.find(({ argv }) => argv[1] === "run")?.argv).toContain(
+      "openai/gpt-4.1",
+    );
+    expect(review).toContain("role reviewer on pi: using model openai/gpt-4.1");
+
+    const retroState = dir();
+    const { cfg: retroConfig } = await withItem(retroState);
+    await Effect.runPromise(
+      setHarnessPolicy(retroConfig, {
+        scope: "global",
+        domain: undefined,
+        selection: { roles },
+        expectedRevision: 0,
+        json: true,
+      }),
+    );
+    const retroFleet = fleet(DELEGATE, []);
+    const retro = await runWith(
+      delegate(
+        retroConfig,
+        options({
+          cwd: retroState,
+          domain: "app",
+          role: undefined,
+          message: { kind: "skill", skill: "retro", args: "" },
+        }),
+        () => 3,
+      ),
+      retroFleet.layer,
+    );
+    expect(retroFleet.calls.find(({ argv }) => argv[1] === "run")?.argv).toContain(
+      "anthropic/claude-sonnet-4",
+    );
+    expect(retro).toContain("role retro on pi: using model anthropic/claude-sonnet-4");
   });
 
   it("refuses an omitted harness in legacy state before launch side effects", async () => {
@@ -660,6 +845,7 @@ describe("fleet delegate budget", () => {
       available.layer,
     );
     expect(lines).toEqual([
+      "role implementer on pi has no model configured; using the pi default model",
       "started new-delegate (t-new)",
       "filed new-delegate under i1 [delegated]",
     ]);
@@ -821,6 +1007,7 @@ describe("fleet delegate budget", () => {
       fake.layer,
     );
     expect(lines).toEqual([
+      "role implementer on pi has no model configured; using the pi default model",
       "started new-delegate (t-new)",
       "filed new-delegate under i1 [delegated]",
     ]);
@@ -838,7 +1025,10 @@ describe("fleet delegate budget", () => {
     expect(lines[0]).toBe(
       "warning: 1-minute load average 9 exceeds 8 cores; native gates may be slow",
     );
-    expect(lines[1]).toBe("started new-delegate (t-new)");
+    expect(lines[1]).toBe(
+      "role implementer on pi has no model configured; using the pi default model",
+    );
+    expect(lines[2]).toBe("started new-delegate (t-new)");
   });
 
   it("counts delegates across domains but does not refuse a child review", async () => {
@@ -849,7 +1039,7 @@ describe("fleet delegate budget", () => {
       { address: "t3", domain: "app" },
     ]);
     const lines = await runWith(
-      delegate(cfg, options({ cwd: state, domain: "app" }), () => 3),
+      delegate(cfg, options({ cwd: state, domain: "app", role: undefined }), () => 3),
       fake.layer,
     );
     expect(lines[0]).toBe("started new-delegate (t-new)");

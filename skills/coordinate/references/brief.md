@@ -57,7 +57,7 @@ After committing and passing checks, write `<absolute child brief path>`: review
 its own `.scratch/`, no source edits, commits or remote writes. File every defect outside the PR as a finding using the Boundary's finding command, not an open question; reserve questions for decisions needed from the coordinator. Require a report with findings, checks
 (command, log, exit status), and a ready / needs changes verdict.
 
-From your own terminal, run `coordinate delegate <child name> --domain <domain> --task "<review task>" --repo <absolute repo path> --base <delegate branch> --harness <pi|claude> [--model <verified-model>] --brief <absolute child brief path>`. Omit `--model` by default. Never pass a specific model until its availability is verified for the chosen harness; for pi, verify an explicit model ID with `pi --list-models`. An ordinary pi launch omits both `--model` and `--provider` so pi keeps its default `auto` model. Pass an explicit model only for a concrete reason after that check.
+From your own terminal, run `coordinate delegate <child name> --domain <domain> --task "<review task>" --repo <absolute repo path> --base <delegate branch> --harness <pi|claude> --role reviewer --brief <absolute child brief path>`. The reviewer role supplies the model configured for that harness, or uses its default when unset. Pass `--model` only to override the role mapping for a concrete reason; for pi, verify an explicit model ID with `pi --list-models`.
 Wait with `hc wait <child terminal address from the "started" line> --timeout <seconds, e.g. 900>`, at most
 <wait count, e.g. 4> times per round. Read the child's report; fix findings and use
 `coordinate send <child name> "<what changed; re-review the delegate branch>"` if needed.

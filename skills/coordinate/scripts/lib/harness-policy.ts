@@ -37,13 +37,22 @@ export type MachineSelection = {
 };
 
 /**
- * The complete set of harnesses enabled for a policy scope, its optional default, and the
- * machines delegates may start on.
+ * A delegate role and the optional model selected for each supported harness.
+ */
+export type DelegateRole = {
+  name: string;
+  models: Record<DelegateHarness, string | undefined>;
+};
+
+/**
+ * The complete set of harnesses enabled for a policy scope, its optional default, the machines
+ * delegates may start on, and the models assigned to named roles.
  */
 export type HarnessSelection = {
   enabled: DelegateHarness[];
   default: DelegateHarness | null;
   machines: MachineSelection;
+  roles: DelegateRole[];
 };
 
 /**
@@ -54,6 +63,7 @@ export type HarnessSelectionInput = {
   enabled?: DelegateHarness[];
   default?: DelegateHarness | null;
   machines?: MachineSelection;
+  roles?: DelegateRole[];
 };
 
 /**
@@ -66,10 +76,10 @@ export class HarnessPolicyError extends Schema.TaggedError<HarnessPolicyError>()
 
 /**
  * A versioned policy file. An omitted global value preserves the legacy behavior. Version 1 files
- * carry no machines (legacy machines); every write saves version 2.
+ * carry no machines or roles, version 2 files carry no roles, and every write saves version 3.
  */
 export type HarnessPolicyDocument = {
-  schemaVersion: 2;
+  schemaVersion: 3;
   revision: number;
   global: HarnessSelection | undefined;
   domains: Record<string, HarnessSelection>;
@@ -121,7 +131,7 @@ export type KnownMachines = {
  * The value displayed for a domain, including whether it inherits or replaces the global policy.
  */
 export type HarnessPolicyView = {
-  schemaVersion: 2;
+  schemaVersion: 3;
   revision: number;
   path: string;
   machines: KnownMachines;
@@ -150,9 +160,37 @@ export type HarnessPolicyView = {
 };
 
 const DOMAIN_NAME = /^[a-z0-9][a-z0-9._-]*$/;
+const ROLE_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const MODEL_ID = /^[^\s]+$/;
+const hasControlCharacter = (value: string): boolean =>
+  Array.from(value).some((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    return code < 0x20 || code === 0x7f;
+  });
 // A Herdr machine name as the policy stores it: no whitespace, comma or slash.
 const MACHINE_NAME = /^[^\s,/]+$/;
 const HARNESS_ORDER = DELEGATE_HARNESSES;
+
+/**
+ * The example roles seeded into legacy policy state.
+ */
+export const DEFAULT_DELEGATE_ROLES: DelegateRole[] = [
+  { name: "implementer", models: { pi: undefined, claude: undefined } },
+  { name: "reviewer", models: { pi: undefined, claude: undefined } },
+  { name: "researcher", models: { pi: undefined, claude: undefined } },
+  { name: "retro", models: { pi: undefined, claude: undefined } },
+];
+
+const defaultRoles = (): DelegateRole[] =>
+  DEFAULT_DELEGATE_ROLES.map((role) => ({ ...role, models: { ...role.models } }));
+
+/**
+ * Whether a role name is a lowercase kebab-case identifier.
+ * @param name Candidate name.
+ * @returns True for a 1 to 32 character role name.
+ */
+export const validDelegateRoleName = (name: string): boolean =>
+  name.length <= 32 && ROLE_NAME.test(name);
 
 /**
  * Without a machine policy every machine is allowed and a launch starts on the coordinator's own.
@@ -166,6 +204,7 @@ export const LEGACY_HARNESS_SELECTION: HarnessSelection = {
   enabled: ["pi", "claude"],
   default: null,
   machines: LEGACY_MACHINE_SELECTION,
+  roles: defaultRoles(),
 };
 
 /**
@@ -234,12 +273,54 @@ const validateMachines = (value: unknown, context: string): MachineSelection => 
   return { enabled, default: defaultMachine };
 };
 
-const validateSelection = (value: unknown, context: string, version: 1 | 2): HarnessSelection => {
+const validateRoles = (value: unknown, context: string): DelegateRole[] => {
+  if (!Array.isArray(value)) throw new Error(`${context} must be an array`);
+  const names = new Set<string>();
+  return value.map((candidate, index) => {
+    const entry = `${context}[${index}]`;
+    if (!isRecord(candidate) || !hasOnlyKeys(candidate, ["name", "models"]))
+      throw new Error(`${entry} must have only name and models`);
+    const name = candidate.name;
+    if (typeof name !== "string" || !validDelegateRoleName(name))
+      throw new Error(`${entry}.name must be a lowercase kebab-case role name`);
+    if (names.has(name)) throw new Error(`${context} contains duplicate role ${name}`);
+    names.add(name);
+    if (!isRecord(candidate.models) || !hasOnlyKeys(candidate.models, HARNESS_ORDER))
+      throw new Error(`${entry}.models must contain only supported harnesses`);
+    const models: DelegateRole["models"] = { pi: undefined, claude: undefined };
+    for (const harness of HARNESS_ORDER) {
+      const model = candidate.models[harness];
+      if (model === undefined) continue;
+      if (
+        typeof model !== "string" ||
+        model.length === 0 ||
+        model.length > 256 ||
+        model.trim() !== model ||
+        !MODEL_ID.test(model) ||
+        hasControlCharacter(model)
+      )
+        throw new Error(
+          `${entry}.models.${harness} must be a non-empty model ID without whitespace`,
+        );
+      models[harness] = model;
+    }
+    return { name, models };
+  });
+};
+
+const validateSelection = (
+  value: unknown,
+  context: string,
+  version: 1 | 2 | 3,
+): HarnessSelection => {
   if (!isRecord(value)) throw new Error(`${context} must be an object`);
-  if (
-    !hasOnlyKeys(value, version === 1 ? ["enabled", "default"] : ["enabled", "default", "machines"])
-  )
-    throw new Error(`${context} has unknown fields`);
+  const allowed =
+    version === 1
+      ? ["enabled", "default"]
+      : version === 2
+        ? ["enabled", "default", "machines"]
+        : ["enabled", "default", "machines", "roles"];
+  if (!hasOnlyKeys(value, allowed)) throw new Error(`${context} has unknown fields`);
   if (!Array.isArray(value.enabled)) throw new Error(`${context}.enabled must be an array`);
   const enabled: DelegateHarness[] = [];
   for (const candidate of value.enabled) {
@@ -258,8 +339,10 @@ const validateSelection = (value: unknown, context: string, version: 1 | 2): Har
     throw new Error(`${context}.default must be pi, claude or null`);
   if (defaultHarness !== null && !enabled.includes(defaultHarness as DelegateHarness))
     throw new Error(`${context}.default must also be enabled`);
-  if (version === 2 && !Object.hasOwn(value, "machines"))
+  if (version !== 1 && !Object.hasOwn(value, "machines"))
     throw new Error(`${context}.machines is required`);
+  if (version === 3 && !Object.hasOwn(value, "roles"))
+    throw new Error(`${context}.roles is required`);
   return {
     enabled: canonicalEnabled(enabled),
     default: defaultHarness as DelegateHarness | null,
@@ -267,6 +350,7 @@ const validateSelection = (value: unknown, context: string, version: 1 | 2): Har
       version === 1
         ? LEGACY_MACHINE_SELECTION
         : validateMachines(value.machines, `${context}.machines`),
+    roles: version === 3 ? validateRoles(value.roles, `${context}.roles`) : defaultRoles(),
   };
 };
 
@@ -274,7 +358,7 @@ const validateDocument = (value: unknown): HarnessPolicyDocument => {
   if (!isRecord(value)) throw new Error("must be a JSON object");
   if (!hasOnlyKeys(value, ["schemaVersion", "revision", "global", "domains"]))
     throw new Error("contains unknown fields");
-  if (value.schemaVersion !== 1 && value.schemaVersion !== 2)
+  if (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== 3)
     throw new Error(`unsupported schemaVersion ${String(value.schemaVersion)}`);
   const version = value.schemaVersion;
   if (!Number.isSafeInteger(value.revision) || (value.revision as number) < 1)
@@ -290,11 +374,11 @@ const validateDocument = (value: unknown): HarnessPolicyDocument => {
   const global = Object.hasOwn(value, "global")
     ? validateSelection(value.global, "global", version)
     : undefined;
-  return { schemaVersion: 2, revision: value.revision as number, global, domains };
+  return { schemaVersion: 3, revision: value.revision as number, global, domains };
 };
 
 const missingDocument = (): HarnessPolicyDocument => ({
-  schemaVersion: 2,
+  schemaVersion: 3,
   revision: 0,
   global: undefined,
   domains: {},
@@ -437,7 +521,7 @@ const viewOf = (
   const effective = domain === undefined ? undefined : policyOf(state, domain);
   const domainPolicy = effective?.source === "domain" ? effective.selection : undefined;
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision: state.revision,
     path: policyLocation(config),
     machines,
@@ -527,7 +611,7 @@ const checkExpectedRevision = (
 };
 
 const documentValue = (state: HarnessPolicyDocument) => ({
-  schemaVersion: 2,
+  schemaVersion: 3,
   revision: state.revision,
   ...(state.global === undefined ? {} : { global: state.global }),
   domains: state.domains,
@@ -626,6 +710,19 @@ export const requireRecordedHarnessEnabled = Effect.fn("requireRecordedHarnessEn
       message: `cannot resume ${name}: its recorded harness ${harness} is disabled by ${effective.source} policy for ${domain}; enable it explicitly before resuming`,
     });
 });
+
+/**
+ * Read the model assigned to one role for the selected harness.
+ * @param selection Effective harness selection.
+ * @param role Role name, or undefined when this launch has no role.
+ * @param harness The selected delegate harness.
+ * @returns The configured model, or undefined for the harness default.
+ */
+export const modelForRole = (
+  selection: HarnessSelection,
+  role: string | undefined,
+  harness: DelegateHarness,
+): string | undefined => selection.roles.find((entry) => entry.name === role)?.models[harness];
 
 /**
  * The machines an editor can choose: this core and the others Herdr knows. Best effort: when Herdr
@@ -772,14 +869,14 @@ export const setHarnessPolicy = Effect.fn("setHarnessPolicy")(function* (
   } else if (input.domain !== undefined) {
     return yield* new Refused({ message: "global scope does not accept a domain name" });
   }
-  const { enabled, default: defaultHarness, machines } = input.selection;
+  const { enabled, default: defaultHarness, machines, roles } = input.selection;
   if ((enabled === undefined) !== (defaultHarness === undefined))
     return yield* new Refused({
       message: "invalid harness policy: give the enabled harnesses and the default together",
     });
-  if (enabled === undefined && machines === undefined)
+  if (enabled === undefined && machines === undefined && roles === undefined)
     return yield* new Refused({
-      message: "invalid harness policy: give the harnesses, the machines, or both",
+      message: "invalid harness policy: give the harnesses, the machines, roles, or a combination",
     });
   const complete = (base: HarnessSelection) =>
     Effect.try({
@@ -789,9 +886,10 @@ export const setHarnessPolicy = Effect.fn("setHarnessPolicy")(function* (
             enabled: enabled ?? base.enabled,
             default: defaultHarness === undefined ? base.default : defaultHarness,
             machines: machines ?? base.machines,
+            roles: roles ?? base.roles,
           },
           "policy",
-          2,
+          3,
         ),
       catch: (cause) =>
         new Refused({

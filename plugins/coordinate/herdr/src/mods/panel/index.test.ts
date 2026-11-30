@@ -76,23 +76,37 @@ const STATE = "/Users/test/.local/state/coordinate";
 const DOC = `${STATE}/backlogs/alpha.json`;
 const NOW = "2026-11-17T12:00:00.000Z";
 type PolicyMachines = { enabled: "any" | string[]; default: string | null };
+type PolicyRole = { name: string; models: { pi?: string; claude?: string } };
 type PolicySelection = {
   enabled: ("pi" | "claude")[];
   default: "pi" | "claude" | null;
   machines?: PolicyMachines;
+  roles?: PolicyRole[];
 };
 const ANY_MACHINE: PolicyMachines = { enabled: "any", default: null };
+const DEFAULT_ROLES: PolicyRole[] = ["implementer", "reviewer", "researcher", "retro"].map(
+  (name) => ({ name, models: {} }),
+);
 const LEGACY_POLICY: PolicySelection = {
   enabled: ["pi", "claude"],
   default: null,
   machines: ANY_MACHINE,
+  roles: DEFAULT_ROLES,
 };
 // The fixtures leave machines out unless a test is about them: they are then Any machine.
 const withMachines = (selection: PolicySelection) => ({
   ...selection,
   machines: selection.machines ?? ANY_MACHINE,
+  roles: selection.roles ?? DEFAULT_ROLES,
 });
 const KNOWN_MACHINES = { local: "here", others: ["nuc"] };
+const MODEL_CATALOG = JSON.stringify({
+  schemaVersion: 1,
+  harnesses: {
+    pi: { models: ["openai/gpt-5", "anthropic/claude-sonnet-4"], allowCustom: false, error: null },
+    claude: { models: ["opus", "sonnet", "haiku", "fable"], allowCustom: true, error: null },
+  },
+});
 
 const policyOutput = (
   options: {
@@ -117,7 +131,7 @@ const policyOutput = (
           effective: mode === "replace" && override !== null ? override : global,
         };
   return JSON.stringify({
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision: options.revision ?? 1,
     path: `${STATE}/delegate-harness-policy.json`,
     machines: KNOWN_MACHINES,
@@ -155,6 +169,8 @@ const watchReadKey = (args: string[]): string | undefined => {
 const hostExec = (command: string, args: string[]) => {
   host.execs.push({ command, args });
   if (host.execRejects !== undefined) throw host.execRejects;
+  if (args.includes("harness-policy") && args.includes("models"))
+    return { code: 0, stdout: MODEL_CATALOG, stderr: "" };
   if (host.execExit !== undefined) return { stdout: "", ...host.execExit };
   const folder = args.at(-1) ?? "";
   const names = [...host.files.keys()]
@@ -4327,7 +4343,12 @@ const dialogPropsFor = (spec: unknown, overlay: string) => ({
   overlay,
 });
 const mountDialog = (domain: string | undefined) => {
-  useRenderer({ herdr: { props: () => dialogPropsFor(policyDialogSpec(domain), "overlay-1") } });
+  useRenderer({
+    herdr: {
+      exec: watchAwareExec,
+      props: () => dialogPropsFor(policyDialogSpec(domain), "overlay-1"),
+    },
+  });
   return mount(true);
 };
 const harnessPolicyCalls = () => host.execs.filter(({ args }) => args.includes("harness-policy"));
@@ -4351,7 +4372,7 @@ test("builds scoped policy CLI commands with revision checks", () => {
     harnessPolicySetCommand(
       home,
       undefined,
-      { enabled: [], default: null, machines: ANY_MACHINE },
+      { enabled: [], default: null, machines: ANY_MACHINE, roles: DEFAULT_ROLES },
       4,
     ).args.slice(4),
   ).toEqual([
@@ -4363,6 +4384,8 @@ test("builds scoped policy CLI commands with revision checks", () => {
     "--machines",
     "any",
     "--no-default-machine",
+    "--roles-json",
+    JSON.stringify(DEFAULT_ROLES),
     "--expected-revision",
     "4",
     "--json",
@@ -4371,7 +4394,12 @@ test("builds scoped policy CLI commands with revision checks", () => {
     harnessPolicySetCommand(
       home,
       "alpha",
-      { enabled: ["pi"], default: "pi", machines: { enabled: ["nuc", "here"], default: "nuc" } },
+      {
+        enabled: ["pi"],
+        default: "pi",
+        machines: { enabled: ["nuc", "here"], default: "nuc" },
+        roles: DEFAULT_ROLES,
+      },
       5,
     ).args.slice(4),
   ).toEqual([
@@ -4386,6 +4414,8 @@ test("builds scoped policy CLI commands with revision checks", () => {
     "nuc,here",
     "--default-machine",
     "nuc",
+    "--roles-json",
+    JSON.stringify(DEFAULT_ROLES),
     "--expected-revision",
     "5",
     "--json",
@@ -4502,6 +4532,54 @@ test("Save writes the exact selection with the revision it was read at, then sho
   expect(get(root, "harness-policy-save").click).toBe(undefined);
   expect(view.harnessPolicyDraft).toBe(undefined);
   expect(closedOverlays).toEqual([]);
+});
+
+test("manages roles and per-harness model mappings through the revision-checked CLI", async () => {
+  setPolicyOutput(policyOutput({ revision: 4 }));
+  const { ctx, view, render } = await mountDialog(undefined);
+  let root = render();
+  expect(ids(root, "harness-policy-role-").filter((id) => !id.includes("-models"))).toContain(
+    "harness-policy-role-implementer",
+  );
+
+  get(root, "harness-policy-role-reviewer-pi-trigger").click!({}, ctx.cx);
+  await settle();
+  root = render();
+  expect(policyWrites().filter((args) => args.includes("models"))).toEqual([
+    ["harness-policy", "models", "--json"],
+  ]);
+  get(root, "harness-policy-role-reviewer-pi-openai/gpt-5").click!({}, ctx.cx);
+
+  root = render();
+  get(root, "harness-policy-role-implementer-rename").click!({}, ctx.cx);
+  view.policyRoleNameInput!.set_value("builder");
+  get(render(), "harness-policy-role-name-submit").click!({}, ctx.cx);
+  view.policyRoleNameInput!.set_value("analyst");
+  get(render(), "harness-policy-role-name-submit").click!({}, ctx.cx);
+  get(render(), "harness-policy-role-retro-remove").click!({}, ctx.cx);
+
+  const roles: PolicyRole[] = [
+    { name: "builder", models: {} },
+    { name: "reviewer", models: { pi: "openai/gpt-5" } },
+    { name: "researcher", models: {} },
+    { name: "analyst", models: {} },
+  ];
+  setPolicyOutput(
+    policyOutput({
+      revision: 5,
+      source: "configured",
+      global: { ...LEGACY_POLICY, roles },
+    }),
+  );
+  get(render(), "harness-policy-save").click!({}, ctx.cx);
+  await settle();
+  expect(policyWrites()).toEqual([
+    showArgs(),
+    ["harness-policy", "models", "--json"],
+    setArgs(undefined, { ...LEGACY_POLICY, roles }, 4),
+    showArgs(),
+  ]);
+  expect(view.harnessPolicyDraft).toBeUndefined();
 });
 
 test("turning off the default's harness clears the default in the draft, and only enabled harnesses can be chosen", async () => {

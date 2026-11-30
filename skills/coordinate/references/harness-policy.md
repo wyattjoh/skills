@@ -1,10 +1,10 @@
 # Delegate harness and machine policy
 
-Coordinate stores the user's local delegate-harness and machine choices in `<state_dir>/delegate-harness-policy.json`, where `state_dir` comes from `COORDINATE_CONFIG` or defaults to `~/.local/state/coordinate`. The file is shared by domains using that same state directory. It is not repository policy and does not sync by itself.
+Coordinate stores the user's local delegate-harness, machine and role-model choices in `<state_dir>/delegate-harness-policy.json`, where `state_dir` comes from `COORDINATE_CONFIG` or defaults to `~/.local/state/coordinate`. The file is shared by domains using that same state directory. It is not repository policy and does not sync by itself.
 
 ## Effective behavior
 
-Only Pi and Claude are represented. A missing policy file preserves the legacy selection: both are enabled and there is no implicit default. New launches accept an omitted `--harness` only when the effective policy has an enabled default. Otherwise pass `--harness pi|claude`; an explicit harness that is disabled is refused.
+Only Pi and Claude are represented. A missing policy file preserves the legacy harness selection: both are enabled and there is no implicit default, and seeds the roles `implementer`, `reviewer`, `researcher` and `retro` with no model assigned. New launches accept an omitted `--harness` only when the effective policy has an enabled default. Otherwise pass `--harness pi|claude`; an explicit harness that is disabled is refused. Coordinators must pass `--role <name>` while the effective scope has roles. Child `pr-review` or `code-review` launches default to `reviewer`, and child `retro` launches default to `retro`; other child launches may omit `--role`.
 
 Policy state is checked before launch side effects. Invalid policy files fail closed. A queued retry must pass the same authorized `--harness` explicitly, then rechecks current policy and capacity; a refused retry leaves its queue entry intact. `--over-budget` affects only the capacity limit and never bypasses harness policy.
 
@@ -21,16 +21,17 @@ A selection's machines say where delegates may start: `any` machine (the legacy 
 
 ## Models and harness quirks
 
-These follow the delegate's harness, whichever harness the coordinator runs in.
+A role maps to one model per harness in the effective global or domain selection. The `Harness` settings dialog lets the user add, rename and remove roles, then choose a model for Pi and Claude Code. A role with no model for the selected harness omits `--model`, uses that harness's default and says so in the launch output. An explicit `--model` overrides the role mapping.
 
-- Omit `--model` by default. Never pass a specific model until its availability is verified for the chosen harness.
-- For pi, omit `--model` and `--provider` on ordinary launches so pi keeps its default `auto` model; pass an explicit model only for a concrete reason after verifying its ID with `pi --list-models`.
+- The panel reads model options from `coordinate harness-policy models --json`; it never runs a harness CLI itself. Pi's list comes from `pi --list-models` and uses `provider/model` IDs. Claude Code offers its documented aliases `opus`, `sonnet`, `haiku` and `fable`, plus a custom full model ID.
+- Coordinators pass `--role <name>`; a child review or retro may omit it for the defaults above. For child launches with another purpose, `--role` is optional.
+- Pi with no model mapping keeps its default `auto` model; an explicit `--model` should be used only for a concrete reason after verifying the ID with `pi --list-models`.
 - Claude Code may open its folder trust dialog in a worktree its machine has not trusted yet (a remote delegate's especially); like any dialog, it is the user's to answer in that tab.
-- Say the harness and model choice in one line.
+- Say the role, harness and model choice or default fallback in one line.
 
 ## Policy document
 
-A saved file has `schemaVersion: 2`, a positive integer `revision`, a required `domains` object, and an optional `global` selection. A selection is the complete value `{ "enabled": ["pi", "claude"], "default": "pi", "machines": { "enabled": "any", "default": null } }`; the harness default is `null` or an enabled harness, and the machine default is `null` (the coordinator's own machine) or an enabled machine. Either enabled list may be empty. A version 1 file (selections without `machines`) still reads, with legacy machines, and the next write saves it as version 2; an older CLI then refuses the file rather than misreading it. Unknown fields, versions, harnesses, malformed selections or machine names, duplicates, and defaults outside the enabled set make the file invalid. Invalid state is reported as an error and is never replaced with legacy defaults.
+A saved file has `schemaVersion: 3`, a positive integer `revision`, a required `domains` object, and an optional `global` selection. A selection is the complete value `{ "enabled": ["pi", "claude"], "default": "pi", "machines": { "enabled": "any", "default": null }, "roles": [{ "name": "implementer", "models": { "pi": "openai/gpt-5", "claude": "opus" } }] }`; the harness default is `null` or an enabled harness, the machine default is `null` (the coordinator's own machine) or an enabled machine, and each role model is omitted for that harness's default or a non-empty model ID. Either enabled list and the role list may be empty. Version 1 files (selections without machines or roles) and version 2 files (without roles) still read with legacy machines and seeded example roles; the next write saves version 3. An older CLI refuses the file rather than misreading it. Unknown fields, versions, harnesses, malformed selections or machine names, duplicates, and defaults outside the enabled set make the file invalid. Invalid state is reported as an error and is never replaced with legacy defaults.
 
 When `global` is absent, the effective global selection is the legacy Pi-and-Claude-enabled, no-default value. A domain omitted from `domains` inherits that global selection. An entry in `domains` replaces the whole selection, harnesses and machines together; it does not merge with global values, so a domain override can enable a harness or machine the global policy disables. Text views then print a warning naming the `coordinate harness-policy domain-reset <domain> --expected-revision <n>` command that restores inheritance, with one note per such domain on the global view and `global-set`. `coordinate harness-policy show --domain <domain>` reports the source, mode, effective value, file path, and revision; its JSON carries `domain.reenabled` and `domain.reenabledMachines` (the harnesses and machines the override enables that global disables, empty when none; `any` when the override allows every machine and global lists some), `global.reenabledBy` (each domain with either list non-empty), and `machines` (`{ local, others }`, the machines Herdr knows, for an editor; empty when Herdr could not be asked).
 
@@ -44,10 +45,12 @@ coordinate harness-policy show --domain <domain> --json
 coordinate harness-policy global-set --enabled pi,claude --default pi --expected-revision <revision>
 coordinate harness-policy domain-set <domain> --enabled claude --default claude --expected-revision <revision>
 coordinate harness-policy global-set --machines nuc,studio --default-machine nuc --expected-revision <revision>
+coordinate harness-policy global-set --roles-json '[{"name":"implementer","models":{"pi":"openai/gpt-5","claude":"opus"}}]' --expected-revision <revision>
+coordinate harness-policy models --json
 coordinate harness-policy domain-reset <domain> --expected-revision <revision>
 ```
 
-Use `--enabled none --no-default` for an empty enabled set. With `--enabled`, specify exactly one of `--default <pi|claude>` or `--no-default`; with `--machines any|none|<a,b>`, exactly one of `--default-machine <name>` or `--no-default-machine`. Give the harness group, the machine group, or both: a group left out keeps the scope's current effective value (for a new domain replacement, global's). A domain replacement can be set only for an existing domain. `domain-reset` removes a replacement and restores inheritance; it can also clear an orphaned entry left by manual state editing.
+Use `--enabled none --no-default` for an empty enabled set. With `--enabled`, specify exactly one of `--default <pi|claude>` or `--no-default`; with `--machines any|none|<a,b>`, exactly one of `--default-machine <name>` or `--no-default-machine`. Give the harness group, the machine group, `--roles-json` or any combination: a group left out keeps the scope's current effective value (for a new domain replacement, global's). `--roles-json` is the complete role list as JSON; pass `[]` to remove all roles. Names are unique lowercase kebab-case identifiers up to 32 characters. The panel uses this role-list path for its add, rename and remove controls, and saves with the same expected-revision check. A domain replacement can be set only for an existing domain. `domain-reset` removes a replacement and restores inheritance; it can also clear an orphaned entry left by manual state editing.
 
 The file revision increases on committed edits. Writers serialize through the state lock and compare `--expected-revision` while holding it. A stale revision is refused with the current revision and instructions to show again, preventing two CLI editors from silently overwriting one another. Read-only show reads the atomically replaced file. Use the CLI as the writer; direct file edits do not participate in locking or stale-write checks.
 

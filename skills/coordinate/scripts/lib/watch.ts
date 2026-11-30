@@ -35,7 +35,7 @@ import {
   machineDelegateBudget,
   remoteMachineOf,
 } from "./delegate-capacity.ts";
-import { resolveEffectiveHarnessPolicy } from "./harness-policy.ts";
+import { DEFAULT_DELEGATE_ROLES, resolveEffectiveHarnessPolicy } from "./harness-policy.ts";
 import { stateStore } from "./state.ts";
 import { updateWaitingIndicatorBestEffort } from "./waiting-indicator.ts";
 import { isOffline, keys, optionUnlessOffline, type StoreOffline } from "./state-store.ts";
@@ -1623,6 +1623,12 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
             ...(policy.success.reenabledMachines.length > 0
               ? { reenabledMachines: policy.success.reenabledMachines }
               : {}),
+            // The seeded empty role list is omitted so snapshots written before roles existed
+            // remain stable. Any explicit role or model change participates in the signature.
+            ...(JSON.stringify(policy.success.selection.roles) ===
+            JSON.stringify(DEFAULT_DELEGATE_ROLES)
+              ? {}
+              : { roles: policy.success.selection.roles }),
           })
         : `error:${policy.failure.message}`;
       if (
@@ -1659,6 +1665,17 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
                       reenabledMachines === "any" ? "any" : reenabledMachines.join(", "),
                   }
                 : {}),
+              ...(JSON.stringify(policy.success.selection.roles) ===
+              JSON.stringify(DEFAULT_DELEGATE_ROLES)
+                ? {}
+                : {
+                    roles: policy.success.selection.roles
+                      .map(
+                        ({ name, models }) =>
+                          `${name}[pi=${models.pi ?? "default"}, claude=${models.claude ?? "default"}]`,
+                      )
+                      .join("; "),
+                  }),
             }),
           );
         } else {
