@@ -65,6 +65,8 @@ export type LaunchSpec = {
    */
   effort: string | undefined;
   extraArgs: readonly string[];
+  /** Whether this launch is a delegate whose question tool must be unavailable. */
+  disableQuestionTool: boolean;
   /**
    * Initial prompt; undefined when resuming.
    */
@@ -105,9 +107,16 @@ export const PI_THINKING: ReadonlySet<string> = new Set([
 export const agentArgv = (spec: LaunchSpec): string[] => {
   const model = spec.model ? ["--model", spec.model] : [];
   const message = spec.message === undefined ? [] : [spec.message];
+  const questionTool =
+    spec.disableQuestionTool && spec.harness === "pi"
+      ? ["--exclude-tools", "ask_user_question"]
+      : spec.disableQuestionTool
+        ? ["--disallowedTools", "AskUserQuestion"]
+        : [];
   if (spec.harness === "pi")
     return [
       "pi",
+      ...questionTool,
       "--session-id",
       spec.session,
       "--name",
@@ -119,6 +128,7 @@ export const agentArgv = (spec: LaunchSpec): string[] => {
     ];
   return [
     "claude",
+    ...questionTool,
     ...(spec.resume ? ["--resume", spec.session] : ["--session-id", spec.session]),
     "--name",
     spec.name,

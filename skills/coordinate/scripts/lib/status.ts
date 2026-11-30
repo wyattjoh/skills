@@ -84,7 +84,7 @@ export const waitsOn = (
     landed: string | undefined;
   },
 ): string => {
-  if (status === "blocked") return "user: a dialog in its tab";
+  if (status === "blocked") return "coordinator: inspect the dialog in its tab";
   if (status === "error") return "coordinator: it errored, read its terminal";
   if (pr.landed) return "coordinator: landed, sweep it";
   if (pr.state === "open" && pr.checks === "fail") return "delegate: failing checks";

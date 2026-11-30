@@ -12,8 +12,21 @@ import {
 } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
 import { commitFile, g, gitAndFake, initRepo, runWith, tempDir } from "./fixture.ts";
-import { domainStatus } from "./status.ts";
+import { domainStatus, waitsOn } from "./status.ts";
 import { ok } from "./proc.ts";
+
+describe("waitsOn", () => {
+  it("routes blocked dialogs to the coordinator for inspection", () => {
+    expect(
+      waitsOn("blocked", {
+        state: undefined,
+        checks: undefined,
+        review: undefined,
+        landed: undefined,
+      }),
+    ).toBe("coordinator: inspect the dialog in its tab");
+  });
+});
 
 const made: string[] = [];
 const track = (path: string): string => {

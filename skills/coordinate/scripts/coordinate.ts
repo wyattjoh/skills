@@ -31,6 +31,8 @@ import {
   ITEM_STATUSES,
   type ItemStatus,
 } from "./lib/backlog-store/schema.ts";
+import { filedUnder } from "./lib/backlog-store/ops.ts";
+import { answerDialog, answerDialogHerdr } from "./lib/answer-dialog.ts";
 import { absolutePath, loadConfig, MissingFolder, type Config } from "./lib/config.ts";
 import { useStateBackend } from "./lib/state.ts";
 import { StoreConflict } from "./lib/state-store.ts";
@@ -812,6 +814,80 @@ const sendCommand = Command.make(
 ).pipe(
   Command.withDescription(
     "send a delegate or coordinator a message; refuses a terminal blocked on a dialog, waits for the user's draft; on herdr-doc, off the home, a <machine>/<address> this machine's Herdr does not reach is relayed through the home",
+  ),
+);
+
+const answerDialogCommand = Command.make(
+  "answer-dialog",
+  {
+    target: argument("target", "blocked delegate name or terminal address"),
+    choice: argument("choice", "exact displayed option label or its 1-based number"),
+    source: optionalChoiceFlag(
+      "source",
+      ["brief", "policy", "user"] as const,
+      "basis for this decision",
+    ),
+    domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
+  },
+  (options) =>
+    execute((config) => {
+      const source = Option.getOrUndefined(options.source);
+      if (source === undefined)
+        return Effect.fail(
+          new Refused({ message: "answer-dialog requires --source brief|policy|user" }),
+        );
+      return Effect.gen(function* () {
+        const domain = yield* coordinatorDomain(Option.getOrUndefined(options.domain));
+        const [statusLines] = yield* domainStatusJson(config, domain);
+        const status = JSON.parse(statusLines ?? "{}");
+        const foundDelegate = status.delegates?.find(
+          (entry: { name?: string; address?: string }) =>
+            entry.name === options.target || entry.address === options.target,
+        );
+        if (foundDelegate === undefined)
+          return yield* new Refused({
+            message: `${options.target} is not a live delegate in ${domain}`,
+          });
+        const { backlog } = yield* readDocument(config, domain);
+        const item = filedUnder(backlog, foundDelegate.session);
+        if (item === undefined)
+          return yield* new Refused({
+            message: `${options.target} is not filed under a backlog item`,
+          });
+        return yield* answerDialog({
+          target: foundDelegate.address,
+          choice: options.choice,
+          item: item.id,
+          source,
+          read: answerDialogHerdr.read,
+          keys: answerDialogHerdr.keys,
+          record: (id, decision) =>
+            Effect.asVoid(
+              itemUpdate(config, domain, {
+                id,
+                status: undefined,
+                outcome: undefined,
+                decided: [],
+                decidedMarkdown: [`Delegate dialog answer (${source}): ${decision}`],
+                touch: [],
+                untouch: [],
+                due: undefined,
+                ask: undefined,
+                context: undefined,
+                options: [],
+                rec: undefined,
+                why: undefined,
+                answer: undefined,
+                now: new Date().toISOString(),
+                json: false,
+              }),
+            ),
+        });
+      });
+    }),
+).pipe(
+  Command.withDescription(
+    "answer a confirmed question dialog for a filed live delegate, verify it closed, and record the sourced decision on its item; refuses permission, trust, login, limit and unknown dialogs",
   ),
 );
 
@@ -2638,6 +2714,7 @@ const program = Command.make("coordinate")
       delegateCommand,
       spawnCommand,
       sendCommand,
+      answerDialogCommand,
       notifyCommand,
       endCommand,
       resumeCommand,

@@ -62,7 +62,7 @@ describe("sendTo", () => {
     const error = await failureOf(sendTo("fix-a", "hi"), fake.layer);
     expect(
       messageOf(error).startsWith(
-        'fix-a is blocked on a dialog, which is the user\'s to answer in "app / fix a"',
+        'fix-a is blocked on a dialog in "app / fix a"; read it with hc read t2. For a question dialog resolved by the brief, policy or item decisions, use coordinate answer-dialog; permission and folder-trust dialogs are the user\'s to answer.',
       ),
     ).toBe(true);
     expect(fake.calls.length).toBe(1);
@@ -197,7 +197,7 @@ describe("sendTo through the home", () => {
       fake.layer,
     );
     expect(messageOf(error)).toBe(
-      "nigelsheldon/t4 is blocked on a dialog, which is the user's to answer in \"nigelsheldon/t4\"; read it with hc exec --on homebase -- sh -lc 'hc read nigelsheldon/t4'",
+      "nigelsheldon/t4 is blocked on a dialog in \"nigelsheldon/t4\"; read it with hc exec --on homebase -- sh -lc 'hc read nigelsheldon/t4'. For a question dialog resolved by the brief, policy or item decisions, use coordinate answer-dialog; permission and folder-trust dialogs are the user's to answer.",
     );
     expect(fake.calls.length).toBe(3);
   });

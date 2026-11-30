@@ -33,6 +33,7 @@ import { DEFAULT_DELEGATE_ROLES, setHarnessPolicy } from "./harness-policy.ts";
 import {
   capacityWakeEvents,
   delegateEvents,
+  dialogKind,
   EDIT_TEXT_LIMIT,
   emptyState,
   eventSummary,
@@ -115,6 +116,18 @@ describe("eventSummary", () => {
   });
 });
 
+describe("dialogKind", () => {
+  it("classifies recognizable terminal prompts", () => {
+    expect(dialogKind("Do you trust this folder? 1. Yes")).toBe("trust");
+    expect(dialogKind("Permission to run command? Allow once")).toBe("permission");
+    expect(dialogKind(`Choose an option:\n1. Keep\n2. Stop`)).toBe("question");
+    expect(dialogKind("Usage limit reached")).toBe("limit");
+    expect(dialogKind("Sign in to continue")).toBe("login");
+    expect(dialogKind("first run screen")).toBe("unknown");
+    expect(dialogKind("Recent commands:\\n1. grep\\n2. ls")).toBe("unknown");
+  });
+});
+
 describe("delegateEvents", () => {
   it("fires on settle, a new settled turn, blocked, error and gone", () => {
     expect(
@@ -136,11 +149,7 @@ describe("delegateEvents", () => {
     ).toEqual([
       ev("settled", { delegate: "a", address: "t1" }, "read its REPORT.md, verify, then report"),
       ev("settled", { delegate: "b", address: "t2" }, "read its REPORT.md, verify, then report"),
-      ev(
-        "blocked",
-        { delegate: "c", address: "t3" },
-        "a dialog or question; read it with hc read t3",
-      ),
+      ev("blocked", { delegate: "c", address: "t3" }, "read its terminal"),
       ev("error", { delegate: "d", address: "t4" }, "read its terminal"),
       ev(
         "gone",
@@ -238,13 +247,7 @@ describe("idleEvents", () => {
     idleEvents(delegates, details, [], reminders, start);
     const changed = { t1: { ...delegates.t1, status: "blocked" } };
     const changedDetails = { t1: { session: "s1", statusMs: start + 60_000 } };
-    expect(idleEvents(changed, changedDetails, [], reminders, start + 60_000)).toEqual([
-      ev(
-        "idle",
-        { delegate: "fix-a", address: "t1", age: "0m" },
-        "read its terminal with hc read t1",
-      ),
-    ]);
+    expect(idleEvents(changed, changedDetails, [], reminders, start + 60_000)).toEqual([]);
     const newTurnDetails = { t1: { session: "s1", statusMs: start + 120_000 } };
     expect(
       idleEvents(
@@ -254,13 +257,7 @@ describe("idleEvents", () => {
         reminders,
         start + 120_000,
       ),
-    ).toEqual([
-      ev(
-        "idle",
-        { delegate: "fix-a", address: "t1", age: "0m" },
-        "read its terminal with hc read t1",
-      ),
-    ]);
+    ).toEqual([]);
 
     const saved = {
       t1: {
@@ -1966,9 +1963,7 @@ describe("watch --follow", () => {
       '<event kind="settled" delegate="fix-a" address="t2">read its REPORT.md, verify, then report</event>',
       '<event kind="status" fleet="1 idle">give the user a short status in your next reply</event>',
       '<event kind="idle" delegate="fix-a" address="t2" age="0m">read its REPORT.md and give it a next step or end it</event>',
-      '<event kind="blocked" delegate="fix-a" address="t2">a dialog or question; read it with hc read t2</event>',
-      '<event kind="idle" delegate="fix-a" address="t2" age="0m">read its terminal with hc read t2</event>',
-      '<event kind="status" fleet="1 blocked">give the user a short status in your next reply</event>',
+      '<event kind="blocked" delegate="fix-a" address="t2" dialog="unknown">read its terminal</event>',
       "owner gone: t1 no longer runs; nothing will read these events",
     ]);
     expect(JSON.parse(readFileSync(join(state, "watch", "app.json"), "utf8")).delegates).toEqual({

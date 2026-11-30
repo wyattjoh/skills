@@ -110,6 +110,21 @@ const escapeText = (value: string): string =>
   oneLine(value).replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
 const escapeAttr = (value: string): string => escapeText(value).replace(/"/gu, "&quot;");
 
+export const dialogKind = (screen: string): string => {
+  const text = screen.toLowerCase();
+  if (/trust this folder|folder trust|trust folder/u.test(text)) return "trust";
+  if (/usage limit|rate limit|spend limit/u.test(text)) return "limit";
+  if (/sign in|log in|authentication|credentials/u.test(text)) return "login";
+  if (/permission|allow .*? to|approve .*? command/u.test(text)) return "permission";
+  const hasNumberedOptions = /(?:^|\n)\s*[1-9][.)]\s+\S/u.test(screen);
+  const hasQuestionUi =
+    /askuserquestion|question tool|awaiting your answer|select an option|choose an option|what would you like to do/iu.test(
+      screen,
+    );
+  if (hasQuestionUi && hasNumberedOptions) return "question";
+  return "unknown";
+};
+
 /**
  * Render one event as a single-line `<event>` element, escaping every value so free text such as a
  * backlog title cannot close the element or forge another one.
@@ -252,13 +267,7 @@ export const delegateEvents = (
       before === undefined || before.status !== now.status || before.turn !== now.turn;
     if (!changed) continue;
     if (now.status === "blocked")
-      lines.push(
-        watchEvent(
-          "blocked",
-          { delegate: now.name, address },
-          `a dialog or question; read it with hc read ${address}`,
-        ),
-      );
+      lines.push(watchEvent("blocked", { delegate: now.name, address }, "read its terminal"));
     else if (now.status === "error")
       lines.push(watchEvent("error", { delegate: now.name, address }, "read its terminal"));
     else if (
@@ -363,6 +372,10 @@ export const idleEvents = (
     }
     if (now < reminder.next) continue;
     const minutes = Math.max(0, now - reminder.since) / 60_000;
+    if (delegate.status === "blocked" && minutes === 0) {
+      reminder.next = now + reminder.interval * 60_000;
+      continue;
+    }
     const age =
       minutes < 60
         ? `${Math.round(minutes)}m`
@@ -1743,6 +1756,17 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
                   "read its terminal",
                 ),
               );
+        for (const [index, event] of events.entries()) {
+          if (event.kind !== "blocked") continue;
+          const address = event.attrs.address ?? "";
+          const screen = yield* hc.read(address).pipe(Effect.catch(() => Effect.succeed("")));
+          const prompt = screen.trim().slice(-4000);
+          events[index] = {
+            ...event,
+            attrs: { ...event.attrs, dialog: dialogKind(prompt) },
+            fields: prompt === "" ? {} : { prompt },
+          };
+        }
         for (const [index, event] of events.entries()) {
           if (event.kind !== "settled") continue;
           const terminal = yield* hc

@@ -77,7 +77,7 @@ eachBackend("coordinate notify", () => {
       exit: 1,
       stdout: "",
       stderr:
-        'refused: t5 is blocked on a dialog, which is the user\'s to answer in "t5"; read it with hc read t5\n',
+        'refused: t5 is blocked on a dialog in "t5"; read it with hc read t5. For a question dialog resolved by the brief, policy or item decisions, use coordinate answer-dialog; permission and folder-trust dialogs are the user\'s to answer.\n',
       sends: [],
     });
   }, 30_000);

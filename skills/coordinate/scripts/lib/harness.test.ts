@@ -49,12 +49,15 @@ describe("agentArgv", () => {
     model: "openai/gpt",
     effort: "high",
     extraArgs: ["--x"],
+    disableQuestionTool: true,
     message: "go",
   };
 
-  it("starts pi with a session id and thinking level", () => {
+  it("starts a delegate pi with its question tool disabled, session id and thinking level", () => {
     expect(agentArgv({ ...base, harness: "pi", resume: false })).toEqual([
       "pi",
+      "--exclude-tools",
+      "ask_user_question",
       "--session-id",
       "s-1",
       "--name",
@@ -71,12 +74,25 @@ describe("agentArgv", () => {
   it("resumes pi with the same session id flag", () => {
     expect(
       agentArgv({ ...base, harness: "pi", resume: true, message: undefined, effort: undefined }),
-    ).toEqual(["pi", "--session-id", "s-1", "--name", "fix-a", "--model", "openai/gpt", "--x"]);
+    ).toEqual([
+      "pi",
+      "--exclude-tools",
+      "ask_user_question",
+      "--session-id",
+      "s-1",
+      "--name",
+      "fix-a",
+      "--model",
+      "openai/gpt",
+      "--x",
+    ]);
   });
 
-  it("starts and resumes Claude", () => {
+  it("starts and resumes Claude delegates with AskUserQuestion disabled", () => {
     expect(agentArgv({ ...base, harness: "claude", model: "opus", resume: false })).toEqual([
       "claude",
+      "--disallowedTools",
+      "AskUserQuestion",
       "--session-id",
       "s-1",
       "--name",
@@ -97,7 +113,59 @@ describe("agentArgv", () => {
         resume: true,
         message: undefined,
       }),
-    ).toEqual(["claude", "--resume", "s-1", "--name", "fix-a", "--x"]);
+    ).toEqual([
+      "claude",
+      "--disallowedTools",
+      "AskUserQuestion",
+      "--resume",
+      "s-1",
+      "--name",
+      "fix-a",
+      "--x",
+    ]);
+  });
+
+  it("leaves question tools available for coordinator launches", () => {
+    expect(
+      agentArgv({
+        ...base,
+        harness: "claude",
+        disableQuestionTool: false,
+        extraArgs: [],
+        resume: false,
+      }),
+    ).toEqual([
+      "claude",
+      "--session-id",
+      "s-1",
+      "--name",
+      "fix-a",
+      "--model",
+      "openai/gpt",
+      "--effort",
+      "high",
+      "go",
+    ]);
+    expect(
+      agentArgv({
+        ...base,
+        harness: "pi",
+        disableQuestionTool: false,
+        extraArgs: [],
+        resume: false,
+      }),
+    ).toEqual([
+      "pi",
+      "--session-id",
+      "s-1",
+      "--name",
+      "fix-a",
+      "--model",
+      "openai/gpt",
+      "--thinking",
+      "high",
+      "go",
+    ]);
   });
 });
 

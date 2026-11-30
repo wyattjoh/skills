@@ -568,6 +568,7 @@ export const spawn = Effect.fn("spawn")(function* (
       model: options.model,
       effort: options.effort,
       extraArgs: [],
+      disableQuestionTool: false,
       message: firstMessage(harness, { kind: "skill", skill: "coordinate", args: domain }),
       resume: false,
     }),
@@ -1128,6 +1129,7 @@ export const delegate = Effect.fn("delegate")(function* (
       model,
       effort: options.effort,
       extraArgs: harness === "pi" ? config.delegatePiArgs : config.delegateClaudeArgs,
+      disableQuestionTool: true,
       message: firstMessage(harness, message),
       resume: false,
     });
@@ -1234,7 +1236,7 @@ const relayTo = Effect.fn("relayTo")(function* (home: string, target: string, te
     return yield* new Refused({ message: `no live terminal ${target} (asked through ${home})` });
   if (terminal.status === "blocked")
     return yield* new Refused({
-      message: `${target} is blocked on a dialog, which is the user's to answer in "${terminal.labels.where ?? target}"; read it with hc exec --on ${home} -- sh -lc 'hc read ${onHome}'`,
+      message: `${target} is blocked on a dialog in "${terminal.labels.where ?? target}"; read it with hc exec --on ${home} -- sh -lc 'hc read ${onHome}'. For a question dialog resolved by the brief, policy or item decisions, use coordinate answer-dialog; permission and folder-trust dialogs are the user's to answer.`,
     });
   yield* there(hc.send(onHome, text));
   return [
@@ -1263,7 +1265,7 @@ export const sendTo = Effect.fn("sendTo")(function* (
     return yield* new Refused({ message: `no live terminal ${target}` });
   if (terminal.status === "blocked")
     return yield* new Refused({
-      message: `${target} is blocked on a dialog, which is the user's to answer in "${terminal.labels.where ?? target}"; read it with hc read ${terminal.address}`,
+      message: `${target} is blocked on a dialog in "${terminal.labels.where ?? target}"; read it with hc read ${terminal.address}. For a question dialog resolved by the brief, policy or item decisions, use coordinate answer-dialog; permission and folder-trust dialogs are the user's to answer.`,
     });
   yield* hc.send(terminal.address, text);
   return [
@@ -1574,6 +1576,7 @@ export const resumeDelegate = Effect.fn("resumeDelegate")(function* (
       model: record.model ?? undefined,
       effort: record.effort ?? undefined,
       extraArgs: harness === "pi" ? config.delegatePiArgs : config.delegateClaudeArgs,
+      disableQuestionTool: true,
       message: undefined,
       resume: true,
     }),
