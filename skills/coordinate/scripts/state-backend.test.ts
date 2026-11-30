@@ -375,7 +375,7 @@ describe.each<StateBackend>(["files", "herdr-doc"])("coordinator leases on %s", 
 });
 
 describe("coordinate start preflight on herdr-doc", () => {
-  it("refuses on a machine missing bun, the coordinate skill and a route to the home, naming each and whose fix it is", () => {
+  it("refuses on a machine missing bun and a route to the home, naming each and whose fix it is", () => {
     const box = sandbox("herdr-doc", "coordinate-preflight-");
     rmSync(join(box.state, "home", ".claude"), { recursive: true, force: true });
     box.setCores((current) => {
@@ -389,7 +389,7 @@ describe("coordinate start preflight on herdr-doc", () => {
     expect([started.exit, started.stdout, started.stderr]).toEqual([
       1,
       "",
-      `refused: ${FAKE_CORE} lacks bun on its login PATH, the coordinate skill (no link at ${join(box.state, "home", ".claude/skills/coordinate")}, ${join(box.state, "home", ".pi/agent/skills/coordinate")} or ${join(box.state, "home", ".agents/skills/coordinate")}), and a Herdr route to the state home ${FAKE_HOME} (unknown machine "${FAKE_HOME}"); setting up ${FAKE_CORE} belongs to ${FAKE_CORE}'s own domain, so file it there\n`,
+      `refused: ${FAKE_CORE} lacks bun on its login PATH and a Herdr route to the state home ${FAKE_HOME} (unknown machine "${FAKE_HOME}"); setting up ${FAKE_CORE} belongs to ${FAKE_CORE}'s own domain, so file it there\n`,
     ]);
     // Nothing was labelled or written.
     expect(

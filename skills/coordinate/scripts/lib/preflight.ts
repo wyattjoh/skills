@@ -1,9 +1,7 @@
-import { existsSync } from "node:fs";
 import { Effect } from "effect";
 import type { Config } from "./config.ts";
 import { localMachine } from "./delegate-capacity.ts";
 import { Refused } from "./fleet.ts";
-import { skillLinks } from "./path-wrapper.ts";
 import { spoken } from "./remote-launch.ts";
 import { stateStore } from "./state.ts";
 import { keys } from "./state-store.ts";
@@ -35,13 +33,14 @@ const offlineCause = (message: string): string =>
 
 /**
  * Before `coordinate start` on the herdr-doc backend, where a coordinator may run on any machine:
- * confirm this machine's login shell finds bun (delegates and briefs run `bun <skill>/scripts/...`),
- * a coordinate skill link, and a Herdr route to the state home (one document read). Refuses (exit
+ * confirm this machine's login shell finds bun (delegates and briefs run `bun <skill>/scripts/...`)
+ * and a Herdr route to the state home (one document read). The skill itself needs no check: this
+ * CLI runs from it. Refuses (exit
  * 1) naming everything missing and that the machine's own domain owns the fix. The files backend
  * keeps every coordinator on the machine that holds the state, so it is not checked.
  * @param config Config.
  * @param domain Domain being started.
- * @param env Environment (SHELL, PATH and HOME are read from it).
+ * @param env Environment (SHELL and PATH are read from it).
  */
 export const preflightStart = Effect.fn("preflightStart")(function* (
   config: Config,
@@ -49,7 +48,6 @@ export const preflightStart = Effect.fn("preflightStart")(function* (
   env: Record<string, string | undefined>,
 ) {
   if (config.stateBackend !== "herdr-doc") return;
-  const links = skillLinks(env.HOME ?? "~");
   const home = yield* stateStore(config.stateDir)
     .read(keys.backlog(domain))
     .pipe(
@@ -65,9 +63,6 @@ export const preflightStart = Effect.fn("preflightStart")(function* (
     );
   const lacks = [
     ...((yield* loginBun(env)) ? [] : ["bun on its login PATH"]),
-    ...(env.HOME !== undefined && links.some((link) => existsSync(link))
-      ? []
-      : [`the coordinate skill (no link at ${links.slice(0, -1).join(", ")} or ${links.at(-1)})`]),
     ...(home === undefined ? [] : [home]),
   ];
   if (lacks.length === 0) return;

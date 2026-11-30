@@ -18,17 +18,6 @@ import { Effect } from "effect";
 export const WRAPPER_MARK =
   "# coordinate PATH wrapper, written by coordinate start; safe to delete";
 
-/**
- * Each harness's default link to the coordinate skill, which the herdr-doc preflight looks for.
- * @param home Home folder.
- * @returns The links.
- */
-export const skillLinks = (home: string): string[] => [
-  join(home, ".claude", "skills", "coordinate"),
-  join(home, ".pi", "agent", "skills", "coordinate"),
-  join(home, ".agents", "skills", "coordinate"),
-];
-
 const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 
 /**
