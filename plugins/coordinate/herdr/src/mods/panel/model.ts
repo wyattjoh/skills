@@ -13,23 +13,56 @@ import {
   questionOf,
   validateBacklog,
 } from "../../lib/store.ts";
-import { attentionSummary } from "../../lib/attention.ts";
-import type { AttentionCounts, DomainAttention } from "../../lib/attention.ts";
+import {
+  attentionForDomain,
+  attentionSummary,
+  DOMAIN_LABEL,
+  joinDelegates,
+  labelOf,
+  LIVE_STATUSES,
+  liveTerminals,
+  parseAttentionSummary,
+  referencedSessions,
+  ROLE_LABEL,
+  SESSION_LABEL,
+} from "../../lib/attention.ts";
+import type {
+  DelegateJoin,
+  DelegateRow,
+  DelegateState,
+  EndedRecords,
+} from "../../lib/attention.ts";
+
+export {
+  attentionForDomain,
+  attentionSummary,
+  DOMAIN_LABEL,
+  joinDelegates,
+  LIVE_STATUSES,
+  parseAttentionSummary,
+  referencedSessions,
+  ROLE_LABEL,
+  SESSION_LABEL,
+};
+export type {
+  AttentionCounts,
+  AttentionSummary,
+  DelegateJoin,
+  DelegateRow,
+  DelegateState,
+  DomainAttention,
+  EndedRecords,
+  LiveStatus,
+} from "../../lib/attention.ts";
 import type {
   Ask,
   Backlog,
   BlockerState,
-  DelegateRef,
   Finding,
   Item,
   ItemStatus,
   Prose,
 } from "../../lib/store.ts";
-
-/**
- * The terminal label naming the coordinate domain a coordinator or delegate belongs to.
- */
-export const DOMAIN_LABEL = "fleet.domain";
 
 // The coordinate CLI's own domain rule, so a label can never steer a read outside backlogs/.
 const DOMAIN_NAME = /^[a-z0-9][a-z0-9._-]*$/;
@@ -551,43 +584,6 @@ export type DomainSummary =
   | { domain: string; kind: "invalid" | "unreadable"; reason: string };
 
 /**
- * Count a readable domain's open asks, its live done/idle delegates without an open ask, and its
- * queued launches. Delegate keys are deduplicated across item refs and unfiled terminals.
- */
-export const attentionForDomain = (
-  domain: string,
-  backlog: Backlog,
-  queued: readonly QueuedEntry[],
-  delegates: DelegateJoin,
-  unreachableMachines: readonly string[] = [],
-): DomainAttention => {
-  const keys = new Set<string>();
-  for (const item of backlog.items) {
-    if (item.ask !== null) continue;
-    for (const row of delegates.byItem.get(item.id) ?? [])
-      if (row.state.kind === "live" && (row.state.status === "done" || row.state.status === "idle"))
-        keys.add(row.key);
-  }
-  for (const row of delegates.unfiled)
-    if (row.state.kind === "live" && (row.state.status === "done" || row.state.status === "idle"))
-      keys.add(row.key);
-  return {
-    domain,
-    counts: {
-      asks: backlog.items.filter(
-        (item) => item.ask !== null && item.status !== "done" && item.status !== "dismissed",
-      ).length,
-      delegates: keys.size,
-      queued: queued.length,
-      unreachable: new Set(unreachableMachines).size,
-    },
-  };
-};
-
-export { attentionSummary };
-export type { AttentionCounts, DomainAttention };
-
-/**
  * Summarize a listed domain from its document's state. A document that vanished after the
  * listing leaves the listing.
  * @param domain The domain.
@@ -615,107 +611,10 @@ export type ListingState =
   | { kind: "unreadable"; reason: string }
   | { kind: "loaded"; domains: DomainSummary[] };
 
-/**
- * The terminal label naming the agent session a delegate runs, which delegate refs key on.
- */
-export const SESSION_LABEL = "fleet.session";
-
-/**
- * The terminal label naming a fleet terminal's role; the coordinator's is "coordinator".
- */
-export const ROLE_LABEL = "fleet.role";
-
 // A session id the CLI could have written, so a ref can never steer a read outside ended/.
 const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/**
- * The statuses Herdr reports for a live agent terminal.
- */
-export const LIVE_STATUSES = ["working", "idle", "blocked", "done", "error"] as const;
-
-/**
- * A live agent's status, or unknown when it reports none of Herdr's words yet.
- */
-export type LiveStatus = (typeof LIVE_STATUSES)[number] | "unknown";
-
-/**
- * Where a delegate stands: a live terminal's status, an ended record (with the date it ended,
- * when the record names one), or neither.
- */
-export type DelegateState =
-  | { kind: "live"; status: LiveStatus }
-  | { kind: "ended"; at: string | null }
-  | { kind: "gone" };
-
-/**
- * One delegate line the panel draws: a delegate ref (keyed by its session) or a live terminal
- * no ref names (keyed by its address), with how deep it nests under a parent delegate.
- */
-export type DelegateRow = {
-  source: "ref" | "terminal";
-  key: string;
-  name: string;
-  depth: number;
-  state: DelegateState;
-  /**
-   * The other Herdr machine it runs on; absent for this machine.
-   */
-  machine?: string;
-};
-
-/**
- * Every delegate line of a domain: each item's refs with the terminals nested under them, and
- * the live domain terminals no item names.
- */
-export type DelegateJoin = { byItem: ReadonlyMap<string, DelegateRow[]>; unfiled: DelegateRow[] };
-
-/**
- * What the panel knows about ended records, by session: the date one ended, null for a record
- * with no readable date, and no entry when there is no record.
- */
-export type EndedRecords = ReadonlyMap<string, string | null>;
-
 type Terminal = Record<string, unknown>;
-
-const labelOf = (terminal: Terminal, key: string): string | undefined => {
-  const labels = terminal.labels;
-  if (!isRecord(labels)) return undefined;
-  const value = labels[key];
-  return typeof value === "string" ? value : undefined;
-};
-
-const liveTerminals = (terminals: readonly Terminal[]): Terminal[] =>
-  terminals.filter((terminal) => terminal.state === "live" && typeof terminal.address === "string");
-
-const liveStatus = (terminal: Terminal): LiveStatus => {
-  const status = terminal.status;
-  return LIVE_STATUSES.find((known) => known === status) ?? "unknown";
-};
-
-// The machine a `machine/tN` address names; this core's own addresses name none.
-const machineOfAddress = (address: string): string | undefined => {
-  const slash = address.indexOf("/");
-  return slash === -1 ? undefined : address.slice(0, slash);
-};
-
-const onMachine = (machine: string | undefined): { machine?: string } =>
-  machine === undefined ? {} : { machine };
-
-const terminalName = (terminal: Terminal): string =>
-  typeof terminal.name === "string" && terminal.name !== ""
-    ? terminal.name
-    : String(terminal.address);
-
-/**
- * Every session a delegate ref in the document names, once each, in document order.
- * @param backlog A validated document.
- * @returns The sessions.
- */
-export const referencedSessions = (backlog: Backlog): string[] => {
-  const seen = new Set<string>();
-  for (const item of backlog.items) for (const ref of item.delegates) seen.add(ref.session);
-  return [...seen];
-};
 
 /**
  * The referenced sessions with no live terminal, whose ended records decide ended or gone.
@@ -776,90 +675,6 @@ export const mergeEnded = (
     if (at === undefined) merged.delete(session);
     else merged.set(session, at);
   return merged;
-};
-
-/**
- * Join a domain's delegate refs to the live terminals at render time. A ref matches the live
- * terminal whose `fleet.session` label is its session; with none it is ended when an ended
- * record exists, else gone. Live terminals whose `parent` is a shown delegate nest under it.
- * Live `fleet.domain` terminals that no ref names and that nest under nothing, other than the
- * coordinator, are unfiled.
- * @param backlog A validated document.
- * @param terminals Herdr's `terminals()`.
- * @param ended The ended records known for the missing sessions.
- * @param domain The domain shown.
- * @returns Each item's delegate rows, and the unfiled rows.
- */
-export const joinDelegates = (
-  backlog: Backlog,
-  terminals: readonly Terminal[],
-  ended: EndedRecords,
-  domain: string,
-): DelegateJoin => {
-  const live = liveTerminals(terminals);
-  const referenced = new Set(referencedSessions(backlog));
-  const bySession = new Map<string, Terminal>();
-  for (const terminal of live) {
-    const session = labelOf(terminal, SESSION_LABEL);
-    if (session !== undefined && !bySession.has(session)) bySession.set(session, terminal);
-  }
-  const unreferenced = live.filter((terminal) => {
-    const session = labelOf(terminal, SESSION_LABEL);
-    return session === undefined || !referenced.has(session);
-  });
-  // The terminals a ref is shown through, and the unfiled candidates, can both be parents.
-  const candidates = unreferenced.filter(
-    (terminal) =>
-      labelOf(terminal, DOMAIN_LABEL) === domain && labelOf(terminal, ROLE_LABEL) !== "coordinator",
-  );
-  const parents = new Set<unknown>([
-    ...[...bySession.values()].map((terminal) => terminal.address),
-    ...candidates.map((terminal) => terminal.address),
-  ]);
-  const placed = new Set<unknown>();
-  const nested = (address: unknown, depth: number): DelegateRow[] =>
-    unreferenced
-      .filter((terminal) => terminal.parent === address && !placed.has(terminal.address))
-      .flatMap((terminal) => {
-        placed.add(terminal.address);
-        return [terminalRow(terminal, depth), ...nested(terminal.address, depth + 1)];
-      });
-  const terminalRow = (terminal: Terminal, depth: number): DelegateRow => ({
-    source: "terminal",
-    key: String(terminal.address),
-    name: terminalName(terminal),
-    depth,
-    state: { kind: "live", status: liveStatus(terminal) },
-    ...onMachine(machineOfAddress(String(terminal.address))),
-  });
-  const refRows = (ref: DelegateRef): DelegateRow[] => {
-    const terminal = bySession.get(ref.session);
-    const at = ended.get(ref.session);
-    const state: DelegateState =
-      terminal !== undefined
-        ? { kind: "live", status: liveStatus(terminal) }
-        : at !== undefined
-          ? { kind: "ended", at }
-          : { kind: "gone" };
-    const row: DelegateRow = {
-      source: "ref",
-      key: ref.session,
-      name: ref.name,
-      depth: 0,
-      state,
-      ...onMachine(ref.machine),
-    };
-    return terminal === undefined ? [row] : [row, ...nested(terminal.address, 1)];
-  };
-  const byItem = new Map<string, DelegateRow[]>();
-  for (const item of backlog.items) byItem.set(item.id, item.delegates.flatMap(refRows));
-  const unfiled = candidates
-    .filter((terminal) => !parents.has(terminal.parent) && !placed.has(terminal.address))
-    .flatMap((terminal) => {
-      placed.add(terminal.address);
-      return [terminalRow(terminal, 0), ...nested(terminal.address, 1)];
-    });
-  return { byItem, unfiled };
 };
 
 /**
@@ -2430,6 +2245,9 @@ export type OutboxEvent = {
  */
 export const queueShowCommand = (home: string, domain: string) =>
   panelCli(home, ["queue", "show", "--domain", domain, "--json"]);
+
+/** Build the fleet-wide attention summary read through the Coordinate CLI. */
+export const attentionCommand = (home: string) => panelCli(home, ["attention", "--json"]);
 
 /**
  * Build the read of a domain's undelivered watcher events through the Coordinate CLI.

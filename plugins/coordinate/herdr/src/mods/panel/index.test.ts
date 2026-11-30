@@ -141,6 +141,7 @@ const policyWatch = () => latestWatch(STATE);
 const watchReads: string[][] = [];
 const watchData = new Map<string, string>();
 const watchReadKey = (args: string[]): string | undefined => {
+  if (args.includes("attention")) return "attention";
   const domain = args[args.indexOf("--domain") + 1];
   if (args.includes("queue") && args.includes("show")) return `queue:${domain}`;
   if (args.includes("watch") && args.includes("outbox")) return `outbox:${domain}`;
@@ -176,6 +177,17 @@ const watchAwareExec = (command: string, args: string[] = []) => {
     return stored === undefined
       ? { code: 2, stdout: "", stderr: "could not check: the state home finbar is unreachable" }
       : { code: 0, stdout: stored, stderr: "" };
+  if (kind === "attention")
+    return {
+      code: 0,
+      stdout:
+        stored ??
+        JSON.stringify({
+          counts: { asks: 0, delegates: 0, queued: 0, unreachable: 0 },
+          domains: [],
+        }),
+      stderr: "",
+    };
   const empty = JSON.stringify(
     kind === "queue"
       ? { domain, entries: [] }
@@ -555,19 +567,37 @@ test("hides the Waiting on you card when no items have open asks", async () => {
   ]);
 });
 
+test("attention strip refresh reads one fleet-wide CLI summary", async () => {
+  focusDomain("alpha");
+  const { ctx, view } = await mount();
+  view.refreshAttention = Panel.prototype.refreshAttention;
+  watchData.set(
+    "attention",
+    JSON.stringify({
+      counts: { asks: 1, delegates: 0, queued: 2, unreachable: 1 },
+      domains: [{ domain: "alpha", counts: { asks: 1, delegates: 0, queued: 2, unreachable: 1 } }],
+    }),
+  );
+  view.refreshAttention(ctx.cx as never);
+  await settle();
+  const calls = watchReads.filter((args) => args.includes("attention"));
+
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.slice(-2)).toEqual(["attention", "--json"]);
+  expect(view.attention).toEqual({
+    counts: { asks: 1, delegates: 0, queued: 2, unreachable: 1 },
+    domains: [{ domain: "alpha", counts: { asks: 1, delegates: 0, queued: 2, unreachable: 1 } }],
+  });
+});
+
 test("attention strip shows nonzero fleet counts and per-domain details on hover", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withAsk()));
   const { view, render } = await mount();
-  host.terminals.push({
-    address: "nuc/t2",
-    state: "live",
-    status: "idle",
-    labels: { "fleet.domain": "alpha" },
-  });
-  view.attentionDomains = ["alpha"];
-  view.queues.set("alpha", [{ item: "i1", machine: "nuc", order: 1, position: 1 }]);
-  view.unreachableMachines.set("alpha", ["nuc"]);
+  view.attention = {
+    counts: { asks: 2, delegates: 1, queued: 1, unreachable: 1 },
+    domains: [{ domain: "alpha", counts: { asks: 2, delegates: 1, queued: 1, unreachable: 1 } }],
+  };
   const strip = get(render(), "attention-strip");
 
   expect(ids(strip, "attention-")).toEqual([

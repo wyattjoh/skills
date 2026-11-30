@@ -3,8 +3,8 @@ import { attentionSummary } from "./attention.ts";
 
 test("aggregates per-domain attention and deduplicates unavailable machines", () => {
   const domains = [
-    { domain: "alpha", counts: { asks: 2, delegates: 1, queued: 3 } },
-    { domain: "beta", counts: { asks: 1, delegates: 0, queued: 2 } },
+    { domain: "alpha", counts: { asks: 2, delegates: 1, queued: 3, unreachable: 1 } },
+    { domain: "beta", counts: { asks: 1, delegates: 0, queued: 2, unreachable: 1 } },
   ];
   expect(attentionSummary(domains, 2)).toEqual({
     counts: { asks: 3, delegates: 1, queued: 5, unreachable: 2 },

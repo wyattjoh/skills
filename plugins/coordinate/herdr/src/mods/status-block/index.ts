@@ -1,71 +1,29 @@
 import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, exec, home, terminals } from "herdr";
-import { attentionSummary } from "../../lib/attention.ts";
-import type { DomainAttention } from "../../lib/attention.ts";
-import {
-  attentionForDomain,
-  backlogListCommand,
-  backlogListOutput,
-  joinDelegates,
-  outboxShowCommand,
-  queueOutput,
-  queueShowCommand,
-  readDocument,
-} from "../panel/model.ts";
-import type { QueuedEntry } from "../panel/model.ts";
-import { unreachableOutput } from "./model.ts";
+import { checking, exec, home } from "herdr";
+import type { AttentionSummary } from "../../lib/attention.ts";
+import { attentionCommand } from "../panel/model.ts";
+import { attentionOutput } from "./model.ts";
 
 const REFRESH_MS = 30_000;
 
-type Snapshot = { domains: DomainAttention[]; unreachable: number };
+const EMPTY_COUNTS = { asks: 0, delegates: 0, queued: 0, unreachable: 0 } as const;
+const emptySnapshot = (): AttentionSummary => ({ counts: { ...EMPTY_COUNTS }, domains: [] });
 
-const emptySnapshot = (): Snapshot => ({ domains: [], unreachable: 0 });
-
-const unreachableFor = async (domain: string): Promise<string[]> => {
+const loadSnapshot = async (): Promise<AttentionSummary> => {
   try {
-    const command = outboxShowCommand(home(), domain);
+    const command = attentionCommand(home());
     const result = await exec(command.command, command.args);
-    return result.code === 0 ? unreachableOutput(result.stdout, domain) : [];
+    return result.code === 0
+      ? (attentionOutput(result.stdout) ?? emptySnapshot())
+      : emptySnapshot();
   } catch {
-    return [];
+    return emptySnapshot();
   }
 };
 
-const queueFor = async (domain: string): Promise<QueuedEntry[]> => {
-  try {
-    const command = queueShowCommand(home(), domain);
-    const result = await exec(command.command, command.args);
-    return result.code === 0 ? (queueOutput(result.stdout, domain) ?? []) : [];
-  } catch {
-    return [];
-  }
-};
-
-const loadSnapshot = async (): Promise<Snapshot> => {
-  const command = backlogListCommand(home(), undefined);
-  const listed = await exec(command.command, command.args);
-  if (listed.code !== 0) return emptySnapshot();
-  const rows = backlogListOutput(listed.stdout);
-  if (rows === undefined) return emptySnapshot();
-  const live = terminals();
-  const domains: DomainAttention[] = [];
-  const machines = new Set<string>();
-  for (const row of rows) {
-    const unreachable = await unreachableFor(row.domain);
-    for (const machine of unreachable) machines.add(machine);
-    if (row.text === null || row.unreadable !== null) continue;
-    const document = readDocument(row.text);
-    if (document.kind !== "loaded") continue;
-    const queued = await queueFor(row.domain);
-    const delegates = joinDelegates(document.backlog, live, new Map(row.ended), row.domain);
-    domains.push(attentionForDomain(row.domain, document.backlog, queued, delegates, unreachable));
-  }
-  return { domains, unreachable: machines.size };
-};
-
-const label = (key: keyof DomainAttention["counts"]): string =>
+const label = (key: keyof AttentionSummary["counts"]): string =>
   key === "asks"
     ? "asks"
     : key === "delegates"
@@ -74,8 +32,7 @@ const label = (key: keyof DomainAttention["counts"]): string =>
         ? "queued"
         : "unreachable";
 
-const renderStatus = (snapshot: Snapshot): Element | undefined => {
-  const summary = attentionSummary(snapshot.domains, snapshot.unreachable);
+const renderStatus = (summary: AttentionSummary): Element | undefined => {
   const keys = ["asks", "delegates", "queued", "unreachable"] as const;
   const visible = keys.filter((key) => summary.counts[key] > 0);
   if (visible.length === 0) return undefined;
@@ -107,7 +64,7 @@ const renderStatus = (snapshot: Snapshot): Element | undefined => {
 
 /** Compact fleet-wide attention counts for a Herdr status-row block. */
 export default class StatusBlock extends View {
-  snapshot: Snapshot = emptySnapshot();
+  snapshot: AttentionSummary = emptySnapshot();
 
   init(_props: unknown, cx: AsyncContext) {
     if (checking()) return;
@@ -117,11 +74,7 @@ export default class StatusBlock extends View {
 
   refresh(cx: Context) {
     cx.spawn(async (task) => {
-      try {
-        this.snapshot = await loadSnapshot();
-      } catch {
-        this.snapshot = emptySnapshot();
-      }
+      this.snapshot = await loadSnapshot();
       task.notify();
     });
   }

@@ -77,6 +77,7 @@ import { migrateState } from "./lib/migrate.ts";
 import { renameDomain } from "./lib/rename.ts";
 import { renameCoordinatorTab } from "./lib/tab-title.ts";
 import { listBacklogs } from "./lib/backlog-list.ts";
+import { readFleetAttention } from "./lib/attention.ts";
 import { showOutbox, watch, WATCH_ROLES } from "./lib/watch.ts";
 import { showCapacityQueue } from "./lib/capacity-queue.ts";
 import {
@@ -2262,6 +2263,33 @@ const queueCommand = Command.make("queue").pipe(
   Command.withSubcommands([queueShowCommand]),
 );
 
+const attentionCommand = Command.make(
+  "attention",
+  {
+    json: booleanFlag("json", "print { counts, domains } as JSON"),
+  },
+  (options) =>
+    execute(
+      (config) =>
+        Effect.map(readFleetAttention(config), (summary) =>
+          options.json
+            ? [JSON.stringify(summary)]
+            : [
+                `asks ${summary.counts.asks}; done/idle ${summary.counts.delegates}; queued ${summary.counts.queued}; unreachable ${summary.counts.unreachable}`,
+                ...summary.domains.map(
+                  ({ domain, counts }) =>
+                    `${domain}: asks ${counts.asks}; done/idle ${counts.delegates}; queued ${counts.queued}; unreachable ${counts.unreachable}`,
+                ),
+              ],
+        ),
+      false,
+    ),
+).pipe(
+  Command.withDescription(
+    "read fleet-wide asks, done/idle delegates, queued launches and unreachable machines; read-only",
+  ),
+);
+
 const watchCommand = Command.make(
   "watch",
   {
@@ -2576,6 +2604,7 @@ const program = Command.make("coordinate")
       wikiCommand,
       watchCommand,
       queueCommand,
+      attentionCommand,
       sweepCommand,
       stateCommand,
     ]),

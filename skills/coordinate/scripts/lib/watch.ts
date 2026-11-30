@@ -855,6 +855,29 @@ export const showOutbox = Effect.fn("showOutbox")(function* (
   return events.map((event) => `e${event.id} ${eventSummary(event)}`);
 });
 
+/**
+ * Read the latest watcher snapshot's unreachable machines without loading or rendering its outbox.
+ * @param config Coordinate config.
+ * @param domain Domain name.
+ * @returns Unique, sorted machine names, or an empty list when the snapshot is unreadable.
+ */
+export const readUnreachableMachines = Effect.fn("readUnreachableMachines")(function* (
+  config: Config,
+  domain: string,
+) {
+  yield* checkDomainName(domain);
+  const state = yield* readState(statePath(config.stateDir, domain));
+  const unreachable = state?.unreachable;
+  if (!Array.isArray(unreachable)) return [];
+  return [
+    ...new Set(
+      unreachable.filter(
+        (machine): machine is string => typeof machine === "string" && machine !== "",
+      ),
+    ),
+  ].toSorted();
+});
+
 const writeState = (path: string, state: WatchState) =>
   Effect.promise(async () => {
     const directory = dirname(path);

@@ -1721,7 +1721,12 @@ describe("backlog-store", () => {
           ),
         ].map((match) => `${name}: ${match[1]}`),
       );
-    expect(specifiers).toEqual(["ops.ts: ./schema.ts", "render.ts: ./schema.ts"]);
+    expect(specifiers).toEqual([
+      "attention.ts: ./schema.ts",
+      "attention.ts: ./schema.ts",
+      "ops.ts: ./schema.ts",
+      "render.ts: ./schema.ts",
+    ]);
   });
 });
 

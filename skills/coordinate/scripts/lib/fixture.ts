@@ -417,10 +417,12 @@ export const cliEnv = (
     )
     .join("");
   const listed = Object.entries(lists)
-    .map(
-      ([filter, listing]) =>
-        `case " $* " in *' ${filter} '*) printf '%s' '${JSON.stringify({ terminals: listing })}'; exit 0 ;; esac; `,
-    )
+    .map(([filter, listing]) => {
+      const output = `printf '%s' '${JSON.stringify({ terminals: listing })}'; exit 0;`;
+      return filter.startsWith("=")
+        ? `[ "$*" = '${filter.slice(1)}' ] && { ${output} }; `
+        : `case " $* " in *' ${filter} '*) { ${output} } ;; esac; `;
+    })
     .join("");
   writeFileSync(
     join(bin, "hc"),

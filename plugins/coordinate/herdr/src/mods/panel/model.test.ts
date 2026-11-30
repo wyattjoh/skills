@@ -4,6 +4,7 @@ import type { Backlog } from "../../lib/store.ts";
 import type { Finding } from "../../lib/store.ts";
 import {
   answerCommand,
+  attentionCommand,
   backlogListCommand,
   boundaryOutput,
   canDismissItem,
@@ -812,14 +813,19 @@ test("readDocument keeps a policy's wiki citation and rejects an empty one", () 
   });
 });
 
-test("builds the read-only queue and outbox reads as the panel, outside a Herdr terminal", () => {
+test("builds the fleet attention, queue and outbox reads outside a Herdr terminal", () => {
   const prefix = [
     "-u",
     "HC_TERMINAL_ID",
     "bun",
     "/home/me/.claude/skills/coordinate/scripts/coordinate.ts",
   ];
-  expect([queueShowCommand("/home/me", "alpha"), outboxShowCommand("/home/me", "alpha")]).toEqual([
+  expect([
+    attentionCommand("/home/me"),
+    queueShowCommand("/home/me", "alpha"),
+    outboxShowCommand("/home/me", "alpha"),
+  ]).toEqual([
+    { command: "/usr/bin/env", args: [...prefix, "attention", "--json"] },
     { command: "/usr/bin/env", args: [...prefix, "queue", "show", "--domain", "alpha", "--json"] },
     {
       command: "/usr/bin/env",
