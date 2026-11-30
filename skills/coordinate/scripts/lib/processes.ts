@@ -327,21 +327,43 @@ const HERDR_REMOTE = /(?:^|\/)(?:herdr|herdr-core|hc)(?:\s|$)/;
 const USER_REAPER = /(?:^|\/)systemd\s.*--user(?:\s|$)/;
 
 /**
- * Parse a remote scan: `ps` rows, then `ls -l /proc/*\/cwd` lines. Herdr's own processes form the
+ * Parse a remote scan: `ps` rows, then Linux `/proc` links or macOS lsof cwd records. Herdr's own processes form the
  * core set, never stopped. An orphan adopted by the user's service manager counts as adopted by
  * init, as on this Mac.
  * @param text Scan output.
  * @returns The table.
  */
-const parseRemoteScan = (text: string): ProcessTable => {
-  const [psText = "", cwdText = ""] = text.split(/^--- .*$/m);
+export const parseRemoteScan = (text: string): ProcessTable => {
+  const osMatch = /^--- os [^\n]*\n/m.exec(text);
+  const cwdMatch = /^--- cwd (proc|lsof)\n([\s\S]*)$/m.exec(text);
+  const psText =
+    osMatch && cwdMatch && osMatch.index < cwdMatch.index
+      ? text.slice(osMatch.index + osMatch[0].length, cwdMatch.index)
+      : (text.split(/^--- os /m, 1)[0] ?? "");
+  const cwdMarker =
+    cwdMatch?.[1] === "lsof" ? "cwd lsof" : cwdMatch?.[1] === "proc" ? "cwd proc" : "";
+  const cwdText = cwdMatch?.[2] ?? "";
   const rows = parsePs(psText);
   const reapers = new Set(rows.filter((row) => USER_REAPER.test(row.args)).map((row) => row.pid));
   const ps = rows.map((row) => (reapers.has(row.ppid) ? { ...row, ppid: "1" } : row));
-  const held = cwdText.split("\n").flatMap((line): Held[] => {
-    const match = /\/proc\/(\d+)\/cwd -> (.*)$/.exec(line);
-    return match ? [{ pid: match[1] ?? "", command: "", fd: "cwd", path: match[2] ?? "" }] : [];
-  });
+  const held =
+    cwdMarker === "cwd lsof"
+      ? parseLsof(cwdText).filter((entry) => entry.fd === "cwd")
+      : cwdMarker === "cwd proc"
+        ? cwdText.split("\n").flatMap((line): Held[] => {
+            const match = /\/proc\/(\d+)\/cwd -> (.*)$/.exec(line);
+            return match
+              ? [
+                  {
+                    pid: match[1] ?? "",
+                    command: "",
+                    fd: "cwd",
+                    path: match[2] ?? "",
+                  },
+                ]
+              : [];
+          })
+        : [];
   // Only Herdr's own processes: the scanning shell ran from `/`, so no worktree holds it, and its
   // ancestry (up to the user manager and init) must not vouch for an adopted process as Herdr's.
   const core = new Set(rows.filter((row) => HERDR_REMOTE.test(row.args)).map((row) => row.pid));
@@ -349,11 +371,21 @@ const parseRemoteScan = (text: string): ProcessTable => {
 };
 
 /**
- * Another Herdr machine (Linux: `/proc` and procps `ps`), read and signalled through `hc exec`.
+ * Another Herdr machine (Linux `/proc` or macOS lsof, with `ps`), read and signalled through `hc exec`.
  * Each pid is signalled only while its start time still matches the scan.
  * @param machine Herdr machine name.
  * @returns The host.
  */
+export const remoteRealPath = (machine: string, path: string) =>
+  hc.execOn(
+    machine,
+    [
+      `path=${word(path)}`,
+      'if [ -d "$path" ]; then cd "$path" && pwd -P; else parent=$(dirname "$path"); name=$(basename "$path"); cd "$parent" && printf "%s/%s\\n" "$(pwd -P)" "$name"; fi',
+    ].join("\n"),
+    15,
+  );
+
 export const remoteHost = (machine: string): ProcessHost => ({
   where: ` on ${machine}`,
   scan: Effect.fn("remoteScan")(function* () {
@@ -361,9 +393,23 @@ export const remoteHost = (machine: string): ProcessHost => ({
       machine,
       [
         "cd / || exit 3",
-        "LC_ALL=C ps -eww -o pid=,ppid=,lstart=,args=",
-        "echo '--- cwd'",
-        "ls -l /proc/[0-9]*/cwd 2>/dev/null",
+        "os=$(uname -s)",
+        'echo "--- os $os"',
+        "LC_ALL=C ps -A -ww -o pid=,ppid=,lstart=,args=",
+        'case "$os" in',
+        "  Linux)",
+        "    echo '--- cwd proc'",
+        "    for link in /proc/[0-9]*/cwd; do",
+        '      [ -L "$link" ] || continue',
+        '      target=$(readlink "$link" 2>/dev/null) || continue',
+        '      case "$target" in *" (deleted)") candidate=${target% (deleted)}; [ -e "$candidate" ] || target=$candidate ;; esac',
+        '      printf "%s -> %s\\n" "$link" "$target"',
+        "    done ;;",
+        "  Darwin)",
+        "    echo '--- cwd lsof'",
+        `    if command -v lsof >/dev/null 2>&1; then lsof -w -a -u "$(id -u)" -d cwd -Fpcn; elif [ -x /usr/sbin/lsof ]; then /usr/sbin/lsof -w -a -u "$(id -u)" -d cwd -Fpcn; fi ;;`,
+        "  *) echo '--- cwd none' ;;",
+        "esac",
         "true",
       ].join("\n"),
       60,
@@ -375,13 +421,12 @@ export const remoteHost = (machine: string): ProcessHost => ({
         kind: "unreadable_output",
         message: `no processes read on ${machine}`,
       });
-    // The scanning shell itself holds `/`, so no folder read means no /proc there (not Linux):
-    // which processes hold a worktree is then unknown, never "none".
+    // The scan must provide cwd data; missing data makes worktree ownership unknown.
     if (table.held.length === 0)
       return yield* new hc.HerdrError({
-        command: "ls /proc",
+        command: "process cwd scan",
         kind: "unreadable_output",
-        message: `no process folders read on ${machine} (needs Linux /proc)`,
+        message: `no process folders read on ${machine}`,
       });
     return table;
   }),
@@ -459,7 +504,9 @@ export const teardownEnded = Effect.fn("teardownEnded")(function* (
   }
   if (spec.worktree !== undefined) {
     const after = yield* host.scan();
-    for (const pid of ownedBy(after, spec.worktree)) {
+    const folder =
+      host.where === "" ? spec.worktree : yield* remoteRealPath(host.where.slice(4), spec.worktree);
+    for (const pid of ownedBy(after, folder.trim())) {
       const found = after.ps.find((candidate) => candidate.pid === pid);
       if (found && !targets.has(pid)) targets.set(pid, found);
     }

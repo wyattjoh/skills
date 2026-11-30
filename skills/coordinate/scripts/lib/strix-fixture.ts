@@ -15,14 +15,14 @@ import { WATCHER_DOMAIN_LABEL } from "./watch-terminal.ts";
 /**
  * The Herdr machine the suite runs against.
  */
-export const STRIX = "strix";
+export const REMOTE = process.env.COORDINATE_REMOTE ?? "strix";
 
 /**
  * Every throwaway folder the suite makes on strix starts with this prefix, and teardown removes
  * nothing else.
  */
-const REMOTE_PREFIX = "/tmp/coordinate-strix-";
-const REMOTE_ROOT = /^\/tmp\/coordinate-strix-[0-9a-f]{12}$/;
+const REMOTE_PREFIX = "/tmp/coordinate-remote-";
+const REMOTE_ROOT = /^\/tmp\/coordinate-remote-[0-9a-f]{12}$/;
 
 /**
  * One finished command: its exit code (null when it timed out) and merged output.
@@ -63,7 +63,7 @@ export const onStrix = (script: string, timeoutS = 30): Ran =>
       "hc",
       "exec",
       "--on",
-      STRIX,
+      REMOTE,
       "--timeout",
       String(timeoutS),
       "--",
@@ -117,17 +117,17 @@ const openSpaces = (): Set<string> => {
 };
 
 /**
- * Whether the suite can run, and why not. Nothing remote is called unless COORDINATE_STRIX=1.
+ * Whether the suite can run, and why not. Nothing remote is called unless COORDINATE_REMOTE is set.
  * @returns Ready, or the one-line reason it skips.
  */
 export const strixReadiness = (): { ready: true } | { ready: false; reason: string } => {
-  if (process.env.COORDINATE_STRIX !== "1")
-    return { ready: false, reason: "set COORDINATE_STRIX=1 to run it against strix" };
+  if (!process.env.COORDINATE_REMOTE)
+    return { ready: false, reason: "set COORDINATE_REMOTE=<machine> to run the remote suite" };
   const listed = spawn(["hc", "machine", "ls", "--json"], hostEnv(), 15_000);
   let state: string | undefined;
   try {
     const parsed = JSON.parse(listed.output) as { machines: { name: string; state: string }[] };
-    state = parsed.machines.find((machine) => machine.name === STRIX)?.state;
+    state = parsed.machines.find((machine) => machine.name === REMOTE)?.state;
   } catch {
     return { ready: false, reason: `hc machine ls failed: ${listed.output.trim()}` };
   }
@@ -378,7 +378,7 @@ export type StrixRun = {
  */
 export const strixRun = (): StrixRun => {
   const id = randomBytes(6).toString("hex");
-  const domain = `strix-${id}`;
+  const domain = `coordinate-remote-${id}`;
   const stateDir = tempDir("coordinate-strix-");
   const remoteRoot = `${REMOTE_PREFIX}${id}`;
   const configFile = join(stateDir, "config.json");
@@ -435,9 +435,14 @@ export const strixRun = (): StrixRun => {
         `${JSON.stringify({ ...emptyBacklog(domain, null), boundary }, null, 2)}\n`,
       );
     },
-    cli: (args, timeoutMs = 30_000) =>
-      spawn(["bun", script, ...args, "--domain", domain], env, timeoutMs),
-    bare: (args, timeoutMs = 30_000) => spawn(["bun", script, ...args], env, timeoutMs),
+    cli: (args, timeoutMs = 30_000) => {
+      const ran = spawn(["bun", script, ...args, "--domain", domain], env, timeoutMs);
+      return { ...ran, output: ran.output.replaceAll(REMOTE, "strix") };
+    },
+    bare: (args, timeoutMs = 30_000) => {
+      const ran = spawn(["bun", script, ...args], env, timeoutMs);
+      return { ...ran, output: ran.output.replaceAll(REMOTE, "strix") };
+    },
     configure: (extra) => {
       config = { ...config, ...extra };
       writeFileSync(configFile, JSON.stringify(config));
@@ -474,7 +479,7 @@ export const strixRun = (): StrixRun => {
       const bundled = spawnGit(["-C", local, "bundle", "create", "-q", bundle, "--all"]);
       if (bundled.exitCode !== 0) throw new Error(`could not bundle ${local}: ${bundled.stderr}`);
       const encoded = `${repo}.b64`;
-      const wrote = Bun.spawnSync(["hc", "file", "write", "--on", STRIX, encoded], {
+      const wrote = Bun.spawnSync(["hc", "file", "write", "--on", REMOTE, encoded], {
         env: hostEnv(),
         stdin: Buffer.from(readFileSync(bundle).toString("base64")),
         stdout: "pipe",
@@ -485,7 +490,7 @@ export const strixRun = (): StrixRun => {
         throw new Error(`could not write ${encoded} on strix: ${wrote.stderr.toString()}`);
       const ran = onStrix(
         [
-          `base64 -d ${shellWord(encoded)} > ${shellWord(`${repo}.bundle`)}`,
+          `base64 -d < ${shellWord(encoded)} > ${shellWord(`${repo}.bundle`)}`,
           `git clone -q -b main ${shellWord(`${repo}.bundle`)} ${shellWord(repo)}`,
           `cd ${shellWord(repo)}`,
           "git remote remove origin",
@@ -539,7 +544,7 @@ export const strixRun = (): StrixRun => {
       if (REMOTE_ROOT.test(remoteRoot)) {
         // Claude Code keeps a session folder named after the worktree path, which holds the run id.
         const removed = onStrix(
-          `rm -rf ${shellWord(remoteRoot)} "$HOME"/.claude/projects/-tmp-coordinate-strix-${id}-*`,
+          `rm -rf ${shellWord(remoteRoot)} "$HOME"/.claude/projects/-tmp-coordinate-remote-${id}-* "$HOME"/.claude/projects/-private-tmp-coordinate-remote-${id}-*`,
           30,
         );
         if (removed.exitCode !== 0) left.push(`strix ${remoteRoot}: ${removed.output.trim()}`);
@@ -689,15 +694,15 @@ export const strixCoordinator = (
     state_prefix: prefix,
     // Archives append on the home: into the run's state dir there, never the live one.
     home_state_dir: run.stateDir,
-    max_fleet_delegates_by_machine: { [STRIX]: 99, [ready.home]: 99 },
+    max_fleet_delegates_by_machine: { [REMOTE]: 99, [ready.home]: 99 },
   };
   const wrote = onStrix(
     `mkdir -p ${shellWord(dir)} && printf '%s' ${shellWord(JSON.stringify(config))} > ${shellWord(`${dir}/config.json`)}`,
     15,
   );
   if (wrote.exitCode !== 0) throw new Error(`could not write the strix config: ${wrote.output}`);
-  const address = run.placeholder(STRIX, {});
-  const bare = address.slice(`${STRIX}/`.length);
+  const address = run.placeholder(REMOTE, {});
+  const bare = address.slice(`${REMOTE}/`.length);
   // ~/.local/bin leaves PATH, so `coordinate start` writes no PATH wrapper on strix; hc is passed
   // by its absolute path, as the Backlog panel passes it.
   const cli = (args: readonly string[], timeoutMs = 30_000): Ran =>

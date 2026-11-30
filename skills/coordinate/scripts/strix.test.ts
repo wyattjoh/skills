@@ -10,7 +10,7 @@ import {
   answerTrustDialog,
   nullTestDocuments,
   onStrix,
-  STRIX,
+  REMOTE as STRIX,
   strixCoordinator,
   strixCoordinatorReadiness,
   type StrixCoordinator,
@@ -21,7 +21,7 @@ import {
   watchEvents,
 } from "./lib/strix-fixture.ts";
 
-// The real-strix integration suite. It runs only with COORDINATE_STRIX=1 and a connected strix
+// The remote integration suite. It runs only with COORDINATE_REMOTE set to a connected machine
 // that has Claude Code and git; otherwise it prints one line saying why and skips.
 const readiness = strixReadiness();
 if (!readiness.ready) console.log(`strix suite skipped: ${readiness.reason}`);
@@ -56,7 +56,7 @@ describe.skipIf(!ready)("strix: Boundary checkout map", () => {
     const shown = run.cli(["backlog", "show", "--json"]);
     expect([shown.exitCode, JSON.parse(shown.output).boundary]).toEqual([
       0,
-      { owned: [local], adjacent: [], checkouts: { [local]: { strix: remote } } },
+      { owned: [local], adjacent: [], checkouts: { [local]: { [STRIX]: remote } } },
     ]);
     const text = run.cli(["backlog", "show"]);
     expect([text.exitCode, text.output.split("\n").slice(2, 7)]).toEqual([
@@ -231,7 +231,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
       run.cli(["backlog", "boundary", "add", local, "--machine", STRIX, "--checkout", remote])
         .exitCode,
     ).toBe(0);
-    run.configure({ max_fleet_delegates_by_machine: { local: 1, strix: 99 } });
+    run.configure({ max_fleet_delegates_by_machine: { local: 1, [STRIX]: 99 } });
     run.placeholder(undefined, { "fleet.domain": run.domain, "fleet.task": "placeholder" });
     const name = `sd-${run.id}`;
     const launched = launch(name, ["--harness", "claude"], 150_000);
@@ -279,7 +279,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
         worktree,
         brief: `${worktree}/.scratch/BRIEF.md`,
         report: `${worktree}/.scratch/REPORT.md`,
-        machine: "strix",
+        machine: STRIX,
       },
     ]);
 
@@ -322,7 +322,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
         "fleet.session": session,
         "fleet.harness": "claude",
         "fleet.worktree": worktree,
-        "fleet.machine": "strix",
+        "fleet.machine": STRIX,
         "fleet.branch": branch,
         "fleet.base": base,
         "fleet.space": space,
@@ -338,7 +338,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
           `pattern=${shellWord(session.slice(0, half))}`,
           `pattern="$pattern"${shellWord(session.slice(half))}`,
           "for attempt in $(seq 1 20); do",
-          '  count=$(pgrep -f -c -- "$pattern")',
+          '  count=$(pgrep -f -- "$pattern" | awk "END { print NR }")',
           '  [ "$count" -gt 0 ] && break',
           "  sleep 1",
           "done",
@@ -355,7 +355,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
     expect(
       (JSON.parse(byLabel.stdout.toString()) as { terminals: { address: string }[] }).terminals
         .map((listed) => listed.address)
-        .filter((listed) => listed.startsWith("strix/")),
+        .filter((listed) => listed.startsWith(`${STRIX}/`)),
     ).toEqual([address]);
 
     // End it: closing its space ends the terminal and the Claude Code session on strix.
@@ -370,7 +370,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
           `pattern=${shellWord(session.slice(0, half))}`,
           `pattern="$pattern"${shellWord(session.slice(half))}`,
           "for attempt in 1 2 3 4 5 6 7 8 9 10; do",
-          '  count=$(pgrep -f -c -- "$pattern")',
+          '  count=$(pgrep -f -- "$pattern" | awk "END { print NR }")',
           '  [ "$count" = 0 ] && break',
           "  sleep 1",
           "done",
@@ -388,7 +388,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
         .exitCode,
     ).toBe(0);
     // A placeholder delegate on strix fills its budget of one; this machine's budget has room.
-    run.configure({ max_fleet_delegates_by_machine: { local: 99, strix: 1 } });
+    run.configure({ max_fleet_delegates_by_machine: { local: 99, [STRIX]: 1 } });
     run.placeholder(STRIX, { "fleet.domain": run.domain, "fleet.task": "placeholder" });
     const name = `bq-${run.id}`;
     const flags = ["--harness", "claude"];
@@ -464,7 +464,7 @@ describe.skipIf(!ready)("strix: watching a remote delegate", () => {
     writeFileSync(brief, run.brief);
     run.seed({ owned: [local], adjacent: [] });
     run.becomeCoordinator();
-    run.configure({ max_fleet_delegates_by_machine: { strix: 99 } });
+    run.configure({ max_fleet_delegates_by_machine: { [STRIX]: 99 } });
     const added = run.cli(["item", "add", "strix watch"]);
     expect(added.exitCode).toBe(0);
     item = /\bi\d+\b/.exec(added.output)?.[0] ?? "";
@@ -507,7 +507,7 @@ describe.skipIf(!ready)("strix: watching a remote delegate", () => {
     const space = / in its own space (strix\/\S+)/.exec(launched.output)?.[1] ?? "";
     if (address !== "") run.trackTerminal(address);
     if (space !== "") run.trackSpace(space);
-    expect([launched.exitCode, address.startsWith("strix/t")]).toEqual([0, true]);
+    expect([launched.exitCode, address.startsWith(`${STRIX}/t`)]).toEqual([0, true]);
 
     const settled = `<event kind="settled" delegate="${name}" address="${address}">read its REPORT.md, verify, then report</event>`;
     const { env } = run;
@@ -578,7 +578,7 @@ const runningOnStrix = (text: string, wantRunning: boolean, attempts = 20): bool
       `pattern=${shellWord(text.slice(0, half))}`,
       `pattern="$pattern"${shellWord(text.slice(half))}`,
       `for attempt in $(seq 1 ${attempts}); do`,
-      '  count=$(pgrep -f -c -- "$pattern")',
+      '  count=$(pgrep -f -- "$pattern" | awk "END { print NR }")',
       `  [ ${wantRunning ? '"$count" -gt 0' : '"$count" = 0'} ] && break`,
       "  sleep 1",
       "done",
@@ -732,7 +732,7 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
           "--",
           "sh",
           "-c",
-          `(cd ${shellWord(folder)} && setsid sleep ${lifetime} </dev/null >/dev/null 2>&1 &); exec sleep 1800`,
+          `(cd ${shellWord(folder)} && sleep ${lifetime} </dev/null >/dev/null 2>&1 &); exec sleep 1800`,
         ],
         { env: run?.env ?? {}, stdout: "pipe", timeout: 20_000 },
       );
@@ -770,7 +770,7 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
       onStrix(
         [
           `kill -0 ${decoy} && echo decoy-alive`,
-          `for p in /proc/[0-9]*; do case "$(readlink $p/cwd)" in ${shellWord(worktree)}|${shellWord(worktree)}/*) echo "left ${"$"}{p#/proc/}";; esac; done`,
+          `w=$(cd ${shellWord(worktree)} && pwd -P); lsof -a -d cwd -Fpcn 2>/dev/null | awk -v w="$w" 'BEGIN { p = "" } /^p/ { p = substr($0, 2) } /^n/ { c = substr($0, 2); if (c == w || index(c, w "/") == 1) print "left " p }'`,
           "true",
         ].join("\n"),
         20,
@@ -799,7 +799,7 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
       branch: `wyattjoh/${name}`,
       base_sha: base,
       space: true,
-      machine: "strix",
+      machine: STRIX,
     });
   }, 400_000);
 
@@ -832,7 +832,7 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
       terminal.name,
       terminal.state,
       terminal.cwd,
-      space.startsWith("strix/"),
+      space.startsWith(`${STRIX}/`),
       fleet,
     ]).toEqual([
       name,
@@ -845,7 +845,7 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
         "fleet.session": session,
         "fleet.harness": "claude",
         "fleet.worktree": worktree,
-        "fleet.machine": "strix",
+        "fleet.machine": STRIX,
         "fleet.branch": `wyattjoh/${name}`,
         "fleet.base": base,
         "fleet.space": space,
@@ -893,7 +893,7 @@ describe.skipIf(!ready)("strix: draining a remote delegate's outbox", () => {
     writeFileSync(brief, run.brief);
     run.seed({ owned: [local], adjacent: [] });
     run.becomeCoordinator();
-    run.configure({ max_fleet_delegates_by_machine: { strix: 99 } });
+    run.configure({ max_fleet_delegates_by_machine: { [STRIX]: 99 } });
     const added = run.cli(["item", "add", "strix outbox"]);
     expect(added.exitCode).toBe(0);
     item = /\bi\d+\b/.exec(added.output)?.[0] ?? "";
@@ -935,7 +935,7 @@ describe.skipIf(!ready)("strix: draining a remote delegate's outbox", () => {
     const space = / in its own space (strix\/\S+)/.exec(launched.output)?.[1] ?? "";
     if (address !== "") run.trackTerminal(address);
     if (space !== "") run.trackSpace(space);
-    expect([launched.exitCode, address.startsWith("strix/t")]).toEqual([0, true]);
+    expect([launched.exitCode, address.startsWith(`${STRIX}/t`)]).toEqual([0, true]);
     const worktree = `${remote}/.claude/worktrees/${name}`;
     const outbox = `${worktree}/.scratch/OUTBOX.jsonl`;
     expect(onStrix(`cat ${shellWord(`${worktree}/.scratch/BRIEF.md`)}`, 20)).toEqual({
@@ -1025,7 +1025,7 @@ describe.skipIf(!ready)("strix: copy-back and bundle fetch", () => {
     writeFileSync(brief, run.brief);
     run.seed({ owned: [local], adjacent: [] });
     run.becomeCoordinator();
-    run.configure({ max_fleet_delegates_by_machine: { strix: 99 } });
+    run.configure({ max_fleet_delegates_by_machine: { [STRIX]: 99 } });
     const added = run.cli(["item", "add", "strix fetch"]);
     expect(added.exitCode).toBe(0);
     item = /\bi\d+\b/.exec(added.output)?.[0] ?? "";
@@ -1069,7 +1069,7 @@ describe.skipIf(!ready)("strix: copy-back and bundle fetch", () => {
     const space = / in its own space (strix\/\S+)/.exec(launched.output)?.[1] ?? "";
     if (address !== "") run.trackTerminal(address);
     if (space !== "") run.trackSpace(space);
-    expect([launched.exitCode, address.startsWith("strix/t")]).toEqual([0, true]);
+    expect([launched.exitCode, address.startsWith(`${STRIX}/t`)]).toEqual([0, true]);
     // A binary file deeper in .scratch: the copy-back must carry exact bytes, not text.
     expect(
       onStrix(

@@ -29,6 +29,7 @@ import {
   type ProcessTable,
   type PsRow,
   remoteHost,
+  remoteRealPath,
   scanProcesses,
   type StopOptions,
   stopProcesses,
@@ -313,6 +314,8 @@ const judgeWorktree = Effect.fn("judgeWorktree")(function* (
         };
   const machine = remote?.machine;
   const path = remote === undefined ? real(worktree.path) : worktree.path.replace(/\/+$/, "");
+  const processPath =
+    remote === undefined ? path : (yield* remoteRealPath(remote.machine, path)).trim();
   const key = placeKey(machine, path);
   const there =
     remote === undefined
@@ -329,7 +332,7 @@ const judgeWorktree = Effect.fn("judgeWorktree")(function* (
   const unsaved = there ? yield* onPlace(remote, unsavedCommits(path, info.bases)) : undefined;
   const gone = !there;
   const gitFailed = there && (dirty === undefined || unsaved === undefined);
-  // A remote branch fetched and landed here: its exact tip is on a base of the repo on this Mac,
+  // A remote branch fetched and landed here: its exact tip is on a base of the repo on this machine,
   // read by git here, so the work is preserved even though the remote's own bases lack it.
   const landedHere =
     remote !== undefined && state?.hasCommits === true && state.landed === undefined && state.tip
@@ -346,12 +349,14 @@ const judgeWorktree = Effect.fn("judgeWorktree")(function* (
       ? ctx.processes
       : (table?.held ?? []).filter((held) => !(table?.core.has(held.pid) ?? false));
   const holding = processes.filter(
-    (held) => inside(held.path, path) && !SELF_EXITING.has(held.command),
+    (held) => inside(held.path, processPath) && !SELF_EXITING.has(held.command),
   );
   // Processes an ended delegate provably left in a worktree coordinate made for it (its record has a
   // creation base) are stopped by remove; only the rest need an ask.
   const owned =
-    table !== undefined && ctx.creationBases.has(key) ? ownedBy(table, path) : new Set<string>();
+    table !== undefined && ctx.creationBases.has(key)
+      ? ownedBy(table, processPath)
+      : new Set<string>();
   const allPids = label(holding);
   const pids = label(holding.filter((held) => !owned.has(held.pid)));
   const ownedPids = label(holding.filter((held) => owned.has(held.pid)));
@@ -395,7 +400,7 @@ const judgeWorktree = Effect.fn("judgeWorktree")(function* (
             : `PRs unknown: ${info.prs.error}`),
   ];
   if (landed && landed !== "pr-merged") notes.push(`on base (${landed})`);
-  if (landedHere !== undefined) notes.push(`tip on ${landedHere} on this Mac`);
+  if (landedHere !== undefined) notes.push(`tip on ${landedHere} on this machine`);
   if (noOwnCommits) notes.push(endedNoCommits ? "no commits (nothing to land)" : "no commits yet");
   if (gitFailed) notes.push(`git status or git log failed ${machine ? `on ${machine}` : "here"}`);
   if (gone) notes.push(`folder gone ${machine ? `on ${machine}` : "here"}`);
@@ -796,7 +801,7 @@ export const removeOne = Effect.fn("removeOne")(function* (
 /**
  * Remove one worktree on another machine, with git there, but only when its recomputed verdict is
  * SAFE and it is a linked worktree of a checkout the Boundary records on that machine. Its
- * `.scratch` is copied to this Mac's parked folder first, and the branch is deleted with
+ * `.scratch` is copied to this machine's parked folder first, and the branch is deleted with
  * `git branch -d` there.
  * @param config Config.
  * @param target Machine and worktree path there.
@@ -839,7 +844,7 @@ const removeRemote = Effect.fn("removeRemote")(function* (
     };
   const ignored = yield* onPlace(remote, ignoredFiles(path, config.buildOutput));
   if (!ignored) return kept("git ls-files failed, so its ignored files are unknown");
-  // Removing the worktree deletes its ignored .scratch there: keep a copy on this Mac first.
+  // Removing the worktree deletes its ignored .scratch there: keep a copy on this machine first.
   const parked =
     ignored.park.length === 0
       ? []

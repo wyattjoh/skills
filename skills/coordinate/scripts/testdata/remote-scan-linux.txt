@@ -1,0 +1,7 @@
+--- os Linux
+  100 1 Mon Nov 30 13:50:57 2026 sh -lc scan
+  101 1 Mon Nov 30 13:50:58 2026 node server.js
+--- cwd proc
+lrwxrwxrwx 1 user user 0 Nov 30 13:50 /proc/100/cwd -> /
+lrwxrwxrwx 1 user user 0 Nov 30 13:50 /proc/101/cwd -> /tmp/worktree
+lrwxrwxrwx 1 user user 0 Nov 30 13:50 /proc/102/cwd -> /tmp/name (deleted)

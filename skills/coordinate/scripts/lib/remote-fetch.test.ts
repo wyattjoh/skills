@@ -6,7 +6,13 @@ import { Effect } from "effect";
 import { resolveConfig } from "./config.ts";
 import { failureOf, tempDir } from "./fixture.ts";
 import { fakeProc } from "./proc.ts";
-import { artifactWriter, copyBackSettled } from "./remote-fetch.ts";
+import { artifactWriter, copyBackSettled, scratchTarCommand } from "./remote-fetch.ts";
+
+describe("scratchTarCommand", () => {
+  it("writes a tar without macOS extended attributes for cross-platform extraction", () => {
+    expect(scratchTarCommand).toBe('COPYFILE_DISABLE=1 tar --no-xattrs -czf "$artifact" .scratch');
+  });
+});
 
 describe("artifactWriter", () => {
   it("streams an aggregate artifact larger than 64 MiB to disk and verifies its hash", async () => {

@@ -123,10 +123,34 @@ describe("remoteProc", () => {
 
 // A machine whose login PATH holds only the named tools (a stand-in harness among them): `hc exec`
 // runs the preflight script here with that PATH, so its own checks decide.
-const machineWith = (dir: string, tools: readonly string[]) => {
+const machineWith = (
+  dir: string,
+  tools: readonly string[],
+  options: { os?: string; failGitVersion?: boolean } = {},
+) => {
   const bin = join(dir, "bin");
   mkdirSync(bin, { recursive: true });
   for (const tool of tools) {
+    if (tool === "uname") {
+      writeFileSync(
+        join(bin, tool),
+        `#!/bin/sh\necho ${options.os ?? (process.platform === "darwin" ? "Darwin" : "Linux")}\n`,
+        { mode: 0o755 },
+      );
+      continue;
+    }
+    if (tool === "git" && options.failGitVersion) {
+      writeFileSync(
+        join(bin, tool),
+        '#!/bin/sh\n[ "$1" = --version ] && exit 1\nexec /usr/bin/git "$@"\n',
+        { mode: 0o755 },
+      );
+      continue;
+    }
+    if (tool === "lsof") {
+      writeFileSync(join(bin, tool), "#!/bin/sh\n", { mode: 0o755 });
+      continue;
+    }
     if (tool === "claude") {
       writeFileSync(join(bin, tool), "#!/bin/sh\n", { mode: 0o755 });
       continue;
@@ -145,9 +169,11 @@ const machineWith = (dir: string, tools: readonly string[]) => {
   });
 };
 
-const BASE_TOOLS = ["tar", "gzip", "base64", "fold", "mktemp", "shasum", "ps", "ls"];
-// The remote process scan reads Linux /proc; this test machine may have none.
-const noProc = existsSync("/proc/self") ? "" : ", and Linux /proc, which the process scan reads";
+const BASE_TOOLS = ["tar", "gzip", "base64", "fold", "mktemp", "shasum", "ps", "ls", "bun"];
+// Preflight mirrors the local host's supported process-scan requirements.
+const linuxRequirement = existsSync("/proc/self")
+  ? ""
+  : ", and Linux /proc, which the process scan reads";
 
 const makeRemoteWorktree = (checkout: string) => {
   const fake = fakeProc((argv) => {
@@ -224,15 +250,15 @@ describe("remoteWorktree", () => {
 });
 
 describe("preflightRemote", () => {
-  it("passes a machine with the harness, git and the base tools, unless it has no /proc", async () => {
+  it("passes a machine with the harness, git and the base tools, unless its process scan is unavailable", async () => {
     const dir = tempDir();
     try {
       const repo = initRepo();
-      const fake = machineWith(dir, ["claude", "git", ...BASE_TOOLS]);
+      const fake = machineWith(dir, ["claude", "git", "uname", ...BASE_TOOLS], { os: "Linux" });
       const got = await failureOf(preflightRemote("strix", "claude", repo), fake.layer);
       rmSync(repo, { recursive: true, force: true });
       expect(got === "no failure" ? got : got.message).toBe(
-        noProc === ""
+        linuxRequirement === ""
           ? "no failure"
           : `strix lacks Linux /proc, which the process scan reads; setting up strix belongs to strix's own domain, so file it there`,
       );
@@ -241,13 +267,63 @@ describe("preflightRemote", () => {
     }
   });
 
+  it("accepts Darwin when lsof is available", async () => {
+    const dir = tempDir();
+    try {
+      const repo = initRepo();
+      const fake = machineWith(dir, ["claude", "git", "uname", "lsof", ...BASE_TOOLS], {
+        os: "Darwin",
+      });
+      const got = await failureOf(preflightRemote("mac", "claude", repo), fake.layer);
+      expect(got).toBe("no failure");
+      rmSync(repo, { recursive: true, force: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses unsupported operating systems", async () => {
+    const dir = tempDir();
+    try {
+      const repo = initRepo();
+      const fake = machineWith(dir, ["claude", "git", "uname", ...BASE_TOOLS], {
+        os: "FreeBSD",
+      });
+      const failure = await failureOf(preflightRemote("other", "claude", repo), fake.layer);
+      expect(failure === "no failure" ? failure : failure.message).toContain(
+        "other lacks a supported OS (Linux or macOS)",
+      );
+      rmSync(repo, { recursive: true, force: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses git that cannot report its version", async () => {
+    const dir = tempDir();
+    try {
+      const repo = initRepo();
+      const fake = machineWith(dir, ["claude", "git", "uname", ...BASE_TOOLS], {
+        os: "Linux",
+        failGitVersion: true,
+      });
+      const failure = await failureOf(preflightRemote("broken", "claude", repo), fake.layer);
+      expect(failure === "no failure" ? failure : failure.message).toContain(
+        "a working git --version",
+      );
+      rmSync(repo, { recursive: true, force: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("refuses naming every base tool copy-back, fetch and the process scan need", async () => {
     const dir = tempDir();
     try {
-      const fake = machineWith(dir, ["claude", "git"]);
+      const fake = machineWith(dir, ["claude", "git", "uname"], { os: "Linux" });
       const failure = await failureOf(preflightRemote("strix", "claude", dir), fake.layer);
       expect(failure === "no failure" ? failure : failure.message).toBe(
-        `strix lacks tar, gzip, base64, fold, mktemp, ps, and sha256sum or shasum on its login PATH${noProc}; setting up strix belongs to strix's own domain, so file it there`,
+        `strix lacks tar, gzip, base64, fold, mktemp, ps, bun, and sha256sum or shasum on its login PATH${linuxRequirement}; setting up strix belongs to strix's own domain, so file it there`,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

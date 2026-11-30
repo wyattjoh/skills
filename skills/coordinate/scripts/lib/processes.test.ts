@@ -4,6 +4,7 @@ import { fakeProc } from "./proc.ts";
 import {
   ownedBy,
   parsePs,
+  parseRemoteScan,
   scanProcesses,
   type StopOptions,
   stopProcesses,
@@ -36,6 +37,29 @@ describe("scanProcesses", () => {
     );
     const error = await failureOf(scanProcesses(), fake.layer);
     expect(String((error as { kind?: string }).kind)).toBe("unreadable_output");
+  });
+});
+
+describe("parseRemoteScan", () => {
+  it("parses Linux cwd links and preserves names for existence checks", async () => {
+    const table = parseRemoteScan(
+      await Bun.file(new URL("../testdata/remote-scan-linux.txt", import.meta.url)).text(),
+    );
+    expect(table.held.map(({ pid, path }) => [pid, path])).toEqual([
+      ["100", "/"],
+      ["101", "/tmp/worktree"],
+      ["102", "/tmp/name (deleted)"],
+    ]);
+  });
+
+  it("parses Darwin lsof cwd records", async () => {
+    const table = parseRemoteScan(
+      await Bun.file(new URL("../testdata/remote-scan-darwin.txt", import.meta.url)).text(),
+    );
+    expect(table.held.map(({ pid, command, fd, path }) => [pid, command, fd, path])).toEqual([
+      ["100", "sh", "cwd", "/"],
+      ["101", "node", "cwd", "/private/tmp/worktree"],
+    ]);
   });
 });
 

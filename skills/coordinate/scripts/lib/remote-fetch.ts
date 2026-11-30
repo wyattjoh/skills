@@ -12,7 +12,7 @@ import { excludeScratch, git, mainCheckout } from "./git.ts";
 import * as hc from "./herdr.ts";
 import { Proc } from "./proc.ts";
 
-// Pulling a remote delegate's files and branch to this Mac. Remotes never reach the Mac, and Herdr
+// Pulling a remote delegate's files and branch to this machine. Remotes never reach the machine, and Herdr
 // reads text only, so each artifact is built on the remote in a temporary folder, base64 encoded
 // there in fixed-width lines, read back in line chunks (under hc's 8 MB read cap), checked against
 // its sha256, and decoded here. Besides git, the remote needs only tar, gzip, base64, fold, mktemp
@@ -20,6 +20,7 @@ import { Proc } from "./proc.ts";
 
 // Base64 lines of 76 characters plus a newline: 80 000 of them stay well under 8 MB.
 const CHUNK_LINES = 80_000;
+export const scratchTarCommand = 'COPYFILE_DISABLE=1 tar --no-xattrs -czf "$artifact" .scratch';
 
 const ioError = (command: string) => (cause: unknown) =>
   new hc.HerdrError({ command, kind: "io", message: String(cause) });
@@ -50,7 +51,7 @@ export const artifactWriter = async (path: string, expectedSha: string) => {
 
 /**
  * Run a script on a machine that writes one artifact to `"$artifact"` (inside a fresh temporary
- * folder), then read that artifact to this Mac byte for byte. The script's own output lines come
+ * folder), then read that artifact to this machine byte for byte. The script's own output lines come
  * back too; when it writes no artifact, only they do. Artifact data is decoded chunk by chunk to
  * a local temporary file, avoiding whole-artifact memory use.
  * @param machine Herdr machine name.
@@ -138,13 +139,13 @@ const pullArtifact = Effect.fn("pullArtifact")(function* (
 });
 
 /**
- * Where a remote worktree's repo lives on this Mac: the owned Boundary path whose checkout on that
+ * Where a remote worktree's repo lives on this machine: the owned Boundary path whose checkout on that
  * machine holds the worktree, resolved to its main checkout.
  * @param config Coordinate config.
  * @param domain The delegate's domain.
  * @param machine Herdr machine name.
  * @param worktree The worktree path on that machine.
- * @returns The repo's main checkout on this Mac.
+ * @returns The repo's main checkout on this machine.
  */
 const localRepoOf = Effect.fn("localRepoOf")(function* (
   config: Config,
@@ -197,9 +198,9 @@ const remoteDelegateOf = (
 });
 
 /**
- * Copy a remote delegate's `.scratch` folder into its repo's parked folder on this Mac,
+ * Copy a remote delegate's `.scratch` folder into its repo's parked folder on this machine,
  * `<repo>/.scratch/parked/<name>/.scratch/`, refreshing what an earlier copy left.
- * @param repo The repo's main checkout on this Mac.
+ * @param repo The repo's main checkout on this machine.
  * @param delegate The remote delegate.
  * @returns Lines to print.
  */
@@ -211,7 +212,7 @@ export const copyScratch = Effect.fn("copyScratch")(function* (
     delegate.machine,
     [
       `cd ${word(delegate.worktree)} || { echo gone; exit 0; }`,
-      'if [ -d .scratch ]; then tar -czf "$artifact" .scratch; else echo empty; fi',
+      `if [ -d .scratch ]; then ${scratchTarCommand}; else echo empty; fi`,
     ].join("\n"),
     120,
   );
@@ -255,7 +256,7 @@ export const copyScratch = Effect.fn("copyScratch")(function* (
 
 /**
  * At settle: copy a remote delegate's `.scratch` (its REPORT.md and the rest) into its repo's
- * parked folder on this Mac, so the evidence outlives the remote worktree.
+ * parked folder on this machine, so the evidence outlives the remote worktree.
  * @param config Coordinate config.
  * @param domain The watcher's domain.
  * @param terminal The settled terminal (`machine/tN`).
@@ -331,7 +332,7 @@ const remoteDelegate = Effect.fn("remoteDelegate")(function* (
 });
 
 /**
- * Fetch a remote delegate's branch into its repo on this Mac under the same name: git on the
+ * Fetch a remote delegate's branch into its repo on this machine under the same name: git on the
  * remote writes a bundle of the branch past its base, Herdr reads it here, and git fetches the
  * branch from it (fast-forward only). Also refreshes the parked copy of its `.scratch`. Never
  * pushes or calls a forge.

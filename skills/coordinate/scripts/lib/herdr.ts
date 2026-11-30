@@ -315,7 +315,7 @@ export const coresOn = Effect.fn("hc.coresOn")(function* (machine: string) {
 });
 
 /**
- * Run a POSIX shell script on another Herdr machine through `hc exec`, in a login shell so the
+ * Run a POSIX shell script on another Herdr machine through `hc exec`, in the user's login shell so the
  * harness, git and the base tools are on its PATH. A non-zero exit is a `HerdrError`, so
  * scripts that report a finding print it and exit 0.
  * @param machine Herdr machine name.
@@ -329,7 +329,20 @@ export const execOn = Effect.fn("hc.execOn")(function* (
   timeoutS = 60,
 ) {
   return yield* herdr(
-    ["hc", "exec", "--on", machine, "--timeout", String(timeoutS), "--", "sh", "-lc", script],
+    [
+      "hc",
+      "exec",
+      "--on",
+      machine,
+      "--timeout",
+      String(timeoutS),
+      "--",
+      "sh",
+      "-lc",
+      'exec "${SHELL:-/bin/sh}" -lc "$1"',
+      "sh",
+      script,
+    ],
     (timeoutS + 10) * 1000,
   );
 });

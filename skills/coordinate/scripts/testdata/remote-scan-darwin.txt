@@ -1,0 +1,12 @@
+--- os Darwin
+  100 1 Mon Nov 30 13:50:57 2026 sh -lc scan
+  101 1 Mon Nov 30 13:50:58 2026 node server.js
+--- cwd lsof
+p100
+csh
+fcwd
+n/
+p101
+cnode
+fcwd
+n/private/tmp/worktree
