@@ -281,6 +281,7 @@ export default class Panel extends View {
   backend: StateBackend = "files";
   // On herdr-doc, the terminal each domain's lease names from this machine, from the CLI's read.
   coordinators = new Map<string, string | null>();
+  coordinatorLeasesLive = new Map<string, boolean>();
   // Each domain's capacity queue and undelivered watcher events, read through the CLI after each
   // backlog load. A failed or invalid read leaves the domain with none.
   queues = new Map<string, QueuedEntry[]>();
@@ -885,7 +886,14 @@ export default class Panel extends View {
         };
       const row = listed.rows.find((candidate) => candidate.domain === domain);
       return this.listedRead(
-        row ?? { domain, text: null, unreadable: null, coordinator: null, ended: [] },
+        row ?? {
+          domain,
+          text: null,
+          unreadable: null,
+          coordinator: null,
+          coordinatorLive: false,
+          ended: [],
+        },
       );
     }
     if (!refresh && !this.dirtyDocs.has(domain) && cached !== undefined)
@@ -927,6 +935,7 @@ export default class Panel extends View {
   // refs name is looked up in the ended records that came with it.
   listedRead(row: ListedBacklog): DomainRead {
     this.coordinators.set(row.domain, row.coordinator);
+    this.coordinatorLeasesLive.set(row.domain, row.coordinatorLive);
     if (row.unreadable !== null)
       return {
         document: { kind: "unreadable", reason: row.unreadable },
@@ -988,7 +997,14 @@ export default class Panel extends View {
     return coordinatorTerminal(leased, terminals());
   }
 
-  // Whether the domain has a live coordinator, from its last read and the live terminals.
+  // Whether the domain has a live coordinator for answered-item labeling. A herdr-doc listing
+  // carries leases across machines, so its non-null terminal is live globally even if not local.
+  hasLiveCoordinator(domain: string, doc: DocumentState): boolean {
+    if (this.backend === "herdr-doc") return this.coordinatorLeasesLive.get(domain) === true;
+    return this.coordinatorOf(domain, doc) !== undefined;
+  }
+
+  // Whether the coordinator is visible locally, for the dot and Open coordinator affordance.
   isActive(domain: string): boolean {
     const doc = domain === this.domain ? this.doc : cachedDocument(this.docs, domain);
     return this.coordinatorOf(domain, doc) !== undefined;
@@ -2820,6 +2836,7 @@ export default class Panel extends View {
               this.loadedBacklog(name),
             )
           : [],
+      coordinatorLive: domain !== undefined && this.hasLiveCoordinator(domain, doc),
       itemOrder: this.itemOrder,
       toggleItemOrder: (cx) => this.toggleItemOrder(cx),
       queued: this.queuedFor(domain),

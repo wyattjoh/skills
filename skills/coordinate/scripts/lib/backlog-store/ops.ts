@@ -372,6 +372,7 @@ export type ItemUpdate = {
   whyMarkdown?: string | undefined;
   answer: string | undefined;
   answerMarkdown?: string | undefined;
+  answerSource?: "coordinator" | "user";
   note?: string | undefined;
   noteMarkdown?: string | undefined;
   now: string;
@@ -666,7 +667,15 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
   let item: Item = {
     ...without(found, "blockedBy"),
     ...(blockedBy.length === 0 ? {} : { blockedBy }),
-    status: discussionNote === undefined ? (input.status ?? found.status) : "waiting-user",
+    status:
+      discussionNote !== undefined
+        ? "waiting-user"
+        : (input.status ??
+          (answerText !== undefined &&
+          found.ask !== null &&
+          (input.answerSource ?? "coordinator") === "user"
+            ? "answered"
+            : found.status)),
     touches,
     due: input.due === undefined ? found.due : input.due,
     ask:
@@ -704,6 +713,9 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
                   ? `${answerDecision(questionOf(found.ask), answerText.trim())}${noteSource?.trim() ? `. Note: ${flatten(noteSource)}` : ""}`
                   : discussionDecision(questionOf(found.ask), discussionNote),
               at,
+              ...(discussionNote === undefined
+                ? { source: input.answerSource ?? "coordinator" }
+                : {}),
             },
           ]
         : []),

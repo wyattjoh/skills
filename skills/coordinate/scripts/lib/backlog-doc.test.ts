@@ -877,8 +877,17 @@ describe("item update", () => {
     const { cfg, path } = await started();
     await runWith(itemAdd(cfg, "app", { title: "a", json: false, now: NOW }));
     await runWith(itemUpdate(cfg, "app", update({ status: "waiting-user", ask: "Proceed?" })));
-    await runWith(itemUpdate(cfg, "app", update({ answer: "yes", note: "because\nit is safe" })));
-    const answered = read(path).items[0].answered[0];
+    await runWith(
+      itemUpdate(
+        cfg,
+        "app",
+        update({ answer: "yes", answerSource: "user", note: "because\nit is safe" }),
+      ),
+    );
+    const answeredItem = read(path).items[0];
+    const answered = answeredItem.answered[0];
+    expect(answeredItem.status).toBe("answered");
+    expect(answeredItem.decided.at(-1).source).toBe("user");
     expect(answered.note).toBe("because\nit is safe");
     expect(read(path).items[0].decided.at(-1).text).toBe(
       'Re "Proceed?": yes. Note: because it is safe',
@@ -908,14 +917,24 @@ describe("item update", () => {
       ),
     );
     const printed = await runWith(
-      itemUpdate(cfg, "app", update({ answer: "json, but keep it small", json: true })),
+      itemUpdate(
+        cfg,
+        "app",
+        update({ answer: "json, but keep it small", answerSource: "user", json: true }),
+      ),
     );
     const answered = {
       id: "i1",
       title: "a",
-      status: "waiting-user",
+      status: "answered",
       touches: [],
-      decided: [{ text: 'Re "Which store?": json, but keep it small', at: "2026-11-18" }],
+      decided: [
+        {
+          text: 'Re "Which store?": json, but keep it small',
+          at: "2026-11-18",
+          source: "user",
+        },
+      ],
       ask: null,
       answered: [
         {
@@ -946,7 +965,7 @@ describe("item update", () => {
     const item = shown.split("## Open\n\n")[1]?.split("\n\n")[0] ?? "";
     expect(item).toBe(
       [
-        "- i1 [waiting-user] a",
+        "- i1 [answered] a",
         "  - ask: Where next?",
         "    - cache (recommended)",
         "  - answered (2026-11-18): Which store? → json, but keep it small",
@@ -960,7 +979,7 @@ describe("item update", () => {
     const verboseItem = verbose.split("## Open\n\n")[1]?.split("\n\n")[0] ?? "";
     expect(verboseItem).toBe(
       [
-        "- i1 [waiting-user] a",
+        "- i1 [answered] a",
         "  - ask: Where next?",
         "    - cache (recommended)",
         "  - answered ask (2026-11-18): Which store?",
@@ -1523,6 +1542,11 @@ describe("invalid documents", () => {
       }),
       "items[0].ask.rec must be one of its options",
     ],
+    [
+      "an unknown decision source",
+      doc({ items: [item({ decided: [{ text: 'Re \\"q\\": a', at: NOW, source: "panel" }] })] }),
+      "items[0].decided[0].source must be coordinator or user",
+    ],
   ])("reports %s as could-not-check", async (_name, value, reason) => {
     const { cfg, path } = await started();
     writeFileSync(path, JSON.stringify(value));
@@ -1999,7 +2023,7 @@ eachBackend("coordinator-only mutations", () => {
     expect(stateSnapshot(state, APP)).toBe(before);
     expect(spawn(outside, ["item", "answer", "--domain", "app", "--", "i1", "-none-"])).toEqual([
       0,
-      "updated i1 [waiting-user] fix login\n",
+      "updated i1 [answered] fix login\n",
     ]);
     expect([
       readState(state, APP).items[0].ask,

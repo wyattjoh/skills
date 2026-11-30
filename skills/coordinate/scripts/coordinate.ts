@@ -1783,6 +1783,7 @@ const itemAnswerCommand = Command.make(
               why: undefined,
               answer: Option.getOrUndefined(options.answer),
               answerMarkdown: Option.getOrUndefined(options.md),
+              answerSource: "user",
               note: Option.getOrUndefined(options.note),
               noteMarkdown: Option.getOrUndefined(options.noteMd),
               json: options.json,

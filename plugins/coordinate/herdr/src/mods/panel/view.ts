@@ -158,6 +158,8 @@ export type PanelModel = {
   trail: Crumb[];
   go: (screen: Screen, cx: Context) => void;
   groups: ItemGroup[];
+  // Whether the shown domain has a live coordinator here.
+  coordinatorLive: boolean;
   // The order within every group, and what flips it.
   itemOrder: ItemOrder;
   toggleItemOrder: (cx: Context) => void;
@@ -732,7 +734,9 @@ const itemsCard = (t: Theme, model: PanelModel): Element =>
             statusGroup(
               t,
               model.domain ?? "domains",
-              group,
+              group.status === "answered" && !model.coordinatorLive
+                ? { ...group, label: "Answered, coordinator offline" }
+                : group,
               model.isOpen(group),
               index === 0,
               index === model.groups.length - 1,

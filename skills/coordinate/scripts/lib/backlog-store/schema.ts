@@ -8,6 +8,7 @@
  */
 export const ITEM_STATUSES = [
   "waiting-user",
+  "answered",
   "building",
   "delegated",
   "in-review",
@@ -208,8 +209,8 @@ export const proseSource = (
  * coordinator decisions, and the form answer and discussion events keep) or `markdown`, never both.
  */
 export type Dated =
-  | { text: string; markdown?: never; at: string }
-  | { text?: never; markdown: string; at: string };
+  | { text: string; markdown?: never; at: string; source?: "coordinator" | "user" }
+  | { text?: never; markdown: string; at: string; source?: "coordinator" | "user" };
 
 /**
  * Whether a dated entry records a discussion request rather than a decision or answer.
@@ -537,6 +538,8 @@ export const validateBacklog = (value: unknown): Validated => {
       else {
         textOrMarkdown(`${where}[${index}]`, entry);
         nonEmpty(`${where}[${index}].at`, entry.at);
+        if ("source" in entry && entry.source !== "coordinator" && entry.source !== "user")
+          errors.push(`${where}[${index}].source must be coordinator or user`);
       }
     });
   };

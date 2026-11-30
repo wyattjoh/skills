@@ -25,6 +25,7 @@ export const DELEGATE_INDENT = 14;
  */
 export const STATUS_TONES: Readonly<Record<ItemStatus, string>> = {
   "waiting-user": "blocked",
+  answered: "ansi3",
   building: "working",
   delegated: "ansi4",
   "in-review": "ansi5",

@@ -72,6 +72,7 @@ const DOMAIN_NAME = /^[a-z0-9][a-z0-9._-]*$/;
  */
 export const GROUP_LABELS: Readonly<Record<ItemStatus, string>> = {
   "waiting-user": "Waiting on you",
+  answered: "Answered, waiting for coordinator",
   building: "Building",
   delegated: "Delegated",
   "in-review": "In review",
@@ -174,9 +175,7 @@ export const groupItems = (
         ? QUEUED_LABEL
         : status === "blocked"
           ? BLOCKED_LABEL
-          : status === "waiting-user"
-            ? "Answered, waiting for coordinator"
-            : GROUP_LABELS[status],
+          : GROUP_LABELS[status],
     items: sortItems(
       status === "queued"
         ? queuedItems
@@ -2668,6 +2667,7 @@ export type ListedBacklog = {
   text: string | null;
   unreadable: string | null;
   coordinator: string | null;
+  coordinatorLive: boolean;
   ended: [string, string | null][];
 };
 
@@ -2711,6 +2711,7 @@ export const backlogListOutput = (text: string): ListedBacklog[] | undefined => 
           row.document === null || row.document === undefined ? null : JSON.stringify(row.document),
         unreadable: typeof row.unreadable === "string" ? row.unreadable : null,
         coordinator: typeof lease?.terminal === "string" ? lease.terminal : null,
+        coordinatorLive: lease?.live === true,
         ended: Object.entries(ended).map(([session, at]) => [
           session,
           typeof at === "string" && at.length >= 10 ? at.slice(0, 10) : null,

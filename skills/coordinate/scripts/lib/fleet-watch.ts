@@ -221,6 +221,32 @@ export const fleetEvents = (
 };
 
 /**
+ * Events for domains with answered items but no live coordinator.
+ * @param backlogs Items by domain.
+ * @param liveDomains Domains with a live coordinator.
+ * @returns One unattended event per affected domain, with its answered item ids.
+ */
+export const unattendedAnswerEvents = (
+  backlogs: ReadonlyMap<string, readonly { id: string; status: string }[]>,
+  liveDomains: ReadonlySet<string>,
+): WatchEventData[] =>
+  [...backlogs].flatMap(([domain, items]) => {
+    const ids = items
+      .filter((item) => item.status === "answered")
+      .map((item) => item.id)
+      .toSorted();
+    if (liveDomains.has(domain) || ids.length === 0) return [];
+    return [
+      {
+        kind: "fleet-unattended",
+        attrs: { source: "domain", domain, items: ids.join(",") },
+        fields: {},
+        text: "answered items have no live coordinator; report them and ask whether to start the domain",
+      },
+    ];
+  });
+
+/**
  * The fleet as the watcher's live view lists it.
  * @param fleet Last good snapshot, or undefined before the first.
  * @param domains Known domains by address.

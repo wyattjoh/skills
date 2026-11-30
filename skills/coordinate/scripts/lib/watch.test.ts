@@ -928,7 +928,7 @@ const dueDomain = async (prepare: (state: string) => void = () => undefined) => 
       now: NOW,
     }),
   );
-  const arm = async (today: string) => {
+  const arm = async (today: string, now?: number) => {
     const emitted: string[] = [];
     const returned = await runWith(
       watch(config, {
@@ -940,6 +940,14 @@ const dueDomain = async (prepare: (state: string) => void = () => undefined) => 
         replace: false,
         deliver: false,
         today: () => today,
+        ...(now === undefined
+          ? {}
+          : {
+              now: (() => {
+                let tick = 0;
+                return () => now + tick++;
+              })(),
+            }),
         follow: false,
         emit: (line) => {
           emitted.push(line);
@@ -1284,10 +1292,12 @@ describe("watch due events", () => {
       capacity: {},
       harnessPolicy: JSON.stringify({ enabled: ["pi", "claude"], default: null }),
       settled: 0,
+      unattendedAnswers: [],
       unreachable: [],
       remoteOutboxes: {},
       outbox: [],
       outboxIntents: [],
+      answeredPending: {},
       nextEventId: 2,
     });
     writeFileSync(stateFile, JSON.stringify({ delegates: {}, prs: {} }));
@@ -1408,17 +1418,24 @@ describe("watch lint-due events", () => {
 const ask = (question: string) => update("i1", { ask: question, options: ["A", "B"] });
 
 describe("watch answered events", () => {
-  it("fires each answer once across re-arms, carrying the item id and the answer", async () => {
+  it("redelivers an unanswered answer after ten minutes, carrying the item id and answer", async () => {
     const { config, arm, stateFile } = await dueDomain();
     await runWith(itemUpdate(config, "app", ask("Which login provider?")));
     expect(await arm("2026-11-10")).toEqual(alive);
-    await runWith(itemUpdate(config, "app", update("i1", { answer: "B" })));
-    expect(await arm("2026-11-10")).toEqual([
+    await runWith(itemUpdate(config, "app", update("i1", { answer: "B", answerSource: "user" })));
+    const answerTime = Date.UTC(2026, 10, 10, 0, 0);
+    expect(await arm("2026-11-10", answerTime)).toEqual([
       '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Which login provider?": B</answer></event>',
     ]);
-    expect(await arm("2026-11-10")).toEqual(alive);
+    expect(await arm("2026-11-10", answerTime + 9 * 60_000)).toEqual(alive);
+    expect(await arm("2026-11-10", answerTime + 10 * 60_000)).toEqual([
+      '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Which login provider?": B</answer></event>',
+    ]);
+    await runWith(itemUpdate(config, "app", update("i1", { status: "open" })));
     await runWith(itemUpdate(config, "app", ask("Ship it behind a flag?")));
-    await runWith(itemUpdate(config, "app", update("i1", { answer: "yes, flag it" })));
+    await runWith(
+      itemUpdate(config, "app", update("i1", { answer: "yes, flag it", answerSource: "user" })),
+    );
     expect(await arm("2026-11-10")).toEqual([
       '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Ship it behind a flag?": yes, flag it</answer></event>',
     ]);
@@ -1426,6 +1443,26 @@ describe("watch answered events", () => {
       'i1 2026-11-10 #1 Re "Which login provider?": B',
       'i1 2026-11-10 #1 Re "Ship it behind a flag?": yes, flag it',
     ]);
+  });
+
+  it("does not wake on an answer recorded by the coordinator", async () => {
+    const { config, arm, documentFile } = await dueDomain();
+    await runWith(itemUpdate(config, "app", ask("Which login provider?")));
+    await runWith(itemUpdate(config, "app", update("i1", { answer: "B" })));
+    expect(await arm("2026-11-10")).toEqual(alive);
+    expect(JSON.parse(readFileSync(documentFile, "utf8")).items[0].status).toBe("open");
+  });
+
+  it("does not redeliver after the coordinator moves the item out of answered", async () => {
+    const { config, arm, documentFile } = await dueDomain();
+    await runWith(itemUpdate(config, "app", ask("Which login provider?")));
+    await runWith(itemUpdate(config, "app", update("i1", { answer: "B", answerSource: "user" })));
+    expect(await arm("2026-11-10", Date.UTC(2026, 10, 10, 0, 0))).toEqual([
+      '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Which login provider?": B</answer></event>',
+    ]);
+    await runWith(itemUpdate(config, "app", update("i1", { status: "open" })));
+    expect(await arm("2026-11-10", Date.UTC(2026, 10, 10, 0, 10))).toEqual(alive);
+    expect(JSON.parse(readFileSync(documentFile, "utf8")).items[0].status).toBe("open");
   });
 
   it("stays quiet when an ask is replaced or its item closes", async () => {
@@ -1446,18 +1483,24 @@ describe("watch answered events", () => {
     expect(await arm("2026-11-10")).toEqual(alive);
   });
 
-  it("seeds without firing on a first arm or a state file from before answers fired", async () => {
+  it("fires pending answers on a first arm or a state file from before answers fired", async () => {
     const { config, arm, stateFile } = await dueDomain();
     await runWith(itemUpdate(config, "app", ask("Which login provider?")));
-    await runWith(itemUpdate(config, "app", update("i1", { answer: "A" })));
-    expect(await arm("2026-11-10")).toEqual(alive);
+    await runWith(itemUpdate(config, "app", update("i1", { answer: "A", answerSource: "user" })));
+    expect(await arm("2026-11-10")).toEqual([
+      '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Which login provider?": A</answer></event>',
+    ]);
     writeFileSync(stateFile, JSON.stringify({ delegates: {}, prs: {}, due: [] }));
-    expect(await arm("2026-11-10")).toEqual(alive);
+    expect(await arm("2026-11-10")).toEqual([
+      '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Which login provider?": A</answer></event>',
+    ]);
     expect(JSON.parse(readFileSync(stateFile, "utf8")).answered).toEqual([
       'i1 2026-11-10 #1 Re "Which login provider?": A',
     ]);
     await runWith(itemUpdate(config, "app", update("i2", { ask: "Now or later?" })));
-    await runWith(itemUpdate(config, "app", update("i2", { answer: "later" })));
+    await runWith(
+      itemUpdate(config, "app", update("i2", { answer: "later", answerSource: "user" })),
+    );
     expect(await arm("2026-11-10")).toEqual([
       '<event kind="answered" item="i2"><title>Ship later</title><answer>Re "Now or later?": later</answer></event>',
     ]);
@@ -1468,7 +1511,7 @@ describe("watch answered events", () => {
     await runWith(itemUpdate(config, "app", ask("Retry now?")));
     expect(await arm("2026-11-10")).toEqual(alive);
     const waiting = readFileSync(documentFile, "utf8");
-    await runWith(itemUpdate(config, "app", update("i1", { answer: "yes" })));
+    await runWith(itemUpdate(config, "app", update("i1", { answer: "yes", answerSource: "user" })));
     const answered = readFileSync(documentFile, "utf8");
     writeFileSync(documentFile, waiting);
 
@@ -1504,7 +1547,7 @@ describe("watch answered events", () => {
       '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Retry now?": yes</answer></event>',
     ]);
     await runWith(itemUpdate(config, "app", ask("Retry now?")));
-    await runWith(itemUpdate(config, "app", update("i1", { answer: "yes" })));
+    await runWith(itemUpdate(config, "app", update("i1", { answer: "yes", answerSource: "user" })));
     expect(await arm("2026-11-10")).toEqual([
       '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Retry now?": yes</answer></event>',
     ]);
@@ -2039,7 +2082,7 @@ eachBackend("watch --follow (CLI)", () => {
       const reader = child.stdout.getReader();
       let text = "";
       const deadline = Date.now() + 10_000;
-      while (text.split("\n").length < 3 && Date.now() < deadline) {
+      while (text === "" && Date.now() < deadline) {
         const chunk = await Promise.race([
           reader.read(),
           Bun.sleep(Math.max(0, deadline - Date.now())).then(() => ({
@@ -2052,7 +2095,7 @@ eachBackend("watch --follow (CLI)", () => {
       }
       reader.releaseLock();
       expect(text).toBe(
-        '<event id="e1" kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>\n<event id="e2" kind="answered" item="i1"><title>Fix login</title><answer>Re "Which login provider?": B</answer></event>\n',
+        '<event id="e1" kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>\n',
       );
       expect(child.exitCode).toBe(null);
     } finally {
@@ -2956,6 +2999,46 @@ describe("watch --role manager", () => {
       emitted.push(line);
     },
     ...extra,
+  });
+
+  it("flags answered items in a domain without a live coordinator once per unattended state", async () => {
+    const config = await managerDomain();
+    const app = emptyBacklog("app", null);
+    const item = {
+      id: "i1",
+      title: "Ship it",
+      status: "answered",
+      touches: [],
+      decided: [],
+      ask: null,
+      answered: [],
+      due: null,
+      delegates: [],
+      createdAt: "2026-11-24T00:00:00.000Z",
+      closedAt: null,
+      outcome: null,
+    };
+    writeFileSync(
+      join(config.stateDir, "backlogs", "app.json"),
+      JSON.stringify({ ...app, items: [item], nextId: 2 }),
+    );
+    const manager = emptyBacklog("manager", null);
+    writeFileSync(
+      join(config.stateDir, "backlogs", "manager.json"),
+      JSON.stringify({ ...manager, items: [{ ...item, id: "i9" }], nextId: 10 }),
+    );
+    const emitted: string[] = [];
+    const fake = fleetHc([[]], 3);
+    expect(await runWith(watch(config, options(emitted)), fake.layer)).toEqual([]);
+    expect(emitted.map(eventText)).toEqual([
+      '<event kind="fleet-unattended" source="domain" domain="app" items="i1">answered items have no live coordinator; report them and ask whether to start the domain</event>',
+      "owner gone: t9 no longer runs; nothing will read these events",
+    ]);
+    emitted.length = 0;
+    expect(await runWith(watch(config, options(emitted)), fake.layer)).toEqual([]);
+    expect(emitted.map(eventText)).toEqual([
+      "owner gone: t9 no longer runs; nothing will read these events",
+    ]);
   });
 
   it("takes a silent baseline, then delivers settled, arrived, state and departed events, never its owner", async () => {

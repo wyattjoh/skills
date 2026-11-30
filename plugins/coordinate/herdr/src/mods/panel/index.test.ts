@@ -564,23 +564,24 @@ test("separates asked items from status groups and keeps each item row unique", 
   ]);
 });
 
-test("hides the Waiting on you card when no items have open asks", async () => {
+test("answered items get a distinct group, flagged when the coordinator is offline", async () => {
   focusDomain("alpha");
-  host.files.set(DOC, JSON.stringify(recordAnswer(everyStatus(), "i1", "Coordinate backlog")));
+  const backlog = add(everyStatus(), "Answered item", { status: "answered" });
+  host.files.set(DOC, JSON.stringify(backlog));
   const { render } = await mount();
   const root = render();
-  expect(ids(root, "waiting-header")).toEqual([]);
-  expect(text(get(root, "group-waiting-user-toggle"))).toBe("Answered, waiting for coordinator 1");
-  expect(ids(root, "item-")).toEqual([
-    "item-i1",
-    "item-i2",
-    "item-i3",
-    "item-i5",
-    "item-i4",
-    "item-i6",
-    "item-i7",
-    "item-i8",
-  ]);
+  expect(ids(root, "group-waiting-user")).toEqual([]);
+  expect(text(get(root, "group-answered-toggle"))).toBe("Answered, coordinator offline 1");
+  expect(ids(root, "item-")).toContain("item-i9");
+});
+
+test("answered items keep the normal label when a live coordinator lease exists", async () => {
+  focusDomain("alpha");
+  const backlog = add(everyStatus(), "Answered item", { status: "answered" });
+  host.files.set(DOC, JSON.stringify(leased(backlog, "t1")));
+  host.terminals.push({ address: "t1", state: "live", labels: {} });
+  const { render } = await mount();
+  expect(text(get(render(), "group-answered-toggle"))).toBe("Answered, waiting for coordinator 1");
 });
 
 test("attention strip refresh reads one fleet-wide CLI summary", async () => {
@@ -2817,7 +2818,7 @@ test("answers with a picked option through the CLI, then keeps the answered ask 
   press(root, "crumb-domain-alpha", ctx.cx);
   const list = render();
   expect(ids(get(list, "waiting"), "item-")).toEqual(["item-i2"]);
-  expect(text(get(list, "group-waiting-user-toggle"))).toBe("Answered, waiting for coordinator 1");
+  expect(text(get(list, "group-waiting-user-toggle"))).toBe("Waiting on you 1");
   expect(ids(list, "item-")).toEqual(["item-i2", "item-i1"]);
 });
 
@@ -6742,6 +6743,41 @@ describe("on the herdr-doc backend", () => {
     expect(ids(root, "domain-")).toEqual(["domain-alpha", "domain-beta"]);
     expect(watchReads).toEqual([listArgs()]);
     expect([host.reads, host.watches, host.execs]).toEqual([[CONFIG], [], []]);
+  });
+
+  test("does not label a remotely leased answered item offline", async () => {
+    useHerdrDoc();
+    focusDomain("alpha");
+    const backlog = add(emptyBacklog("alpha", null), "Answered", { status: "answered" });
+    watchData.set(
+      "list:alpha",
+      listing([{ domain: "alpha", document: backlog, lease: strixLease }]),
+    );
+    const { render } = await mount();
+    expect(text(get(render(), "group-answered-toggle"))).toBe(
+      "Answered, waiting for coordinator 1",
+    );
+  });
+
+  test("labels answered items offline when the herdr-doc lease is stale", async () => {
+    useHerdrDoc();
+    focusDomain("alpha");
+    const backlog = add(emptyBacklog("alpha", null), "Answered", { status: "answered" });
+    watchData.set(
+      "list:alpha",
+      listing([{ domain: "alpha", document: backlog, lease: { ...strixLease, live: false } }]),
+    );
+    const { render } = await mount();
+    expect(text(get(render(), "group-answered-toggle"))).toBe("Answered, coordinator offline 1");
+  });
+
+  test("labels answered items offline when the herdr-doc listing has no lease", async () => {
+    useHerdrDoc();
+    focusDomain("alpha");
+    const backlog = add(emptyBacklog("alpha", null), "Answered", { status: "answered" });
+    watchData.set("list:alpha", listing([{ domain: "alpha", document: backlog }]));
+    const { render } = await mount();
+    expect(text(get(render(), "group-answered-toggle"))).toBe("Answered, coordinator offline 1");
   });
 
   test("shows a domain read through the CLI, with ended records from the same read", async () => {

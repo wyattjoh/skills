@@ -136,6 +136,7 @@ describe("Markdown siblings in item update", () => {
     expect(answered.value.decided.at(-1)).toEqual({
       text: 'Re "Which `store`?": use `json` now. Note: because - safe',
       at: "2026-11-23",
+      source: "coordinator",
     });
 
     const closed = updateItem(
@@ -579,7 +580,7 @@ eachBackend("coordinate CLI Markdown flags", () => {
     ]);
     expect(run("item", "answer", "i1", "--md", "use `json`", "--note-md", "- safe")).toEqual([
       0,
-      "updated i1 [waiting-user] pick a store\n",
+      "updated i1 [answered] pick a store\n",
     ]);
     const answered = read().items[0]?.answered[0];
     expect([answered?.answerMarkdown, answered?.note, answered?.noteMarkdown]).toEqual([

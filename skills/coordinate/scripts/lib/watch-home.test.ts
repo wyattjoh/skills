@@ -164,7 +164,9 @@ describe("watch on the herdr-doc backend", () => {
       Effect.promise(async () => {
         slept.push(ms);
         if (slept.length === 1)
-          await runWith(itemUpdate(writer.config, "app", update("i1", { answer: "B" })));
+          await runWith(
+            itemUpdate(writer.config, "app", update("i1", { answer: "B", answerSource: "user" })),
+          );
       });
     expect(await follow(watcher.config, sleep, 1, "t1")).toEqual({
       returned: [],
@@ -201,7 +203,9 @@ describe("watch on the herdr-doc backend", () => {
         tick += 1;
         watcher.view.machines.homebase = down[tick] === true ? "down" : "up";
         if (tick === 5)
-          await runWith(itemUpdate(writer.config, "app", update("i1", { answer: "B" })));
+          await runWith(
+            itemUpdate(writer.config, "app", update("i1", { answer: "B", answerSource: "user" })),
+          );
       });
     expect(await follow(watcher.config, sleep, 5, "t1")).toEqual({
       returned: [],
@@ -216,7 +220,9 @@ describe("watch on the herdr-doc backend", () => {
     const sleep = () =>
       slept++ === 0
         ? Effect.promise(() =>
-            runWith(itemUpdate(writer.config, "app", update("i1", { answer: "B" }))),
+            runWith(
+              itemUpdate(writer.config, "app", update("i1", { answer: "B", answerSource: "user" })),
+            ),
           ).pipe(Effect.andThen(Effect.never))
         : Effect.void;
     expect(await follow(watcher.config, sleep, 1, "t1")).toEqual({
@@ -233,7 +239,9 @@ describe("watch on the herdr-doc backend", () => {
       Effect.promise(async () => {
         slept.push(ms);
         if (slept.length === 1)
-          await runWith(itemUpdate(writer.config, "app", update("i1", { answer: "B" })));
+          await runWith(
+            itemUpdate(writer.config, "app", update("i1", { answer: "B", answerSource: "user" })),
+          );
       });
     expect(await follow(watcher.config, sleep, 1, "t1")).toEqual({
       returned: [],

@@ -9,6 +9,7 @@ import {
   parseFleet,
   readFleet,
   readLeaseFleet,
+  unattendedAnswerEvents,
 } from "./fleet-watch.ts";
 import { HerdrError } from "./herdr.ts";
 import { fakeDocCores, memoryDocTransport } from "./herdr-docs-fake.ts";
@@ -146,6 +147,33 @@ describe("fleetEvents", () => {
   it("produces nothing for an unchanged fleet", () => {
     const fleet = snapshot([["t:a", "settled"]]);
     expect(fleetEvents(fleet, fleet, context)).toEqual([]);
+  });
+});
+
+describe("unattendedAnswerEvents", () => {
+  it("reports answered items once per domain when no coordinator is live", () => {
+    const events = unattendedAnswerEvents(
+      new Map([
+        [
+          "app",
+          [
+            { id: "i2", status: "answered" },
+            { id: "i1", status: "answered" },
+          ],
+        ],
+        ["ops", [{ id: "i3", status: "answered" }]],
+        ["web", [{ id: "i4", status: "open" }]],
+      ]),
+      new Set(["ops"]),
+    );
+    expect(events).toEqual([
+      {
+        kind: "fleet-unattended",
+        attrs: { source: "domain", domain: "app", items: "i1,i2" },
+        fields: {},
+        text: "answered items have no live coordinator; report them and ask whether to start the domain",
+      },
+    ]);
   });
 });
 

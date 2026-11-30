@@ -52,6 +52,7 @@ import {
   LEASE_INTERVAL_MS,
   readFleet,
   readLeaseFleet,
+  unattendedAnswerEvents,
   type FleetSnapshot,
   type LeaseSource,
 } from "./fleet-watch.ts";
@@ -177,11 +178,12 @@ export type WatchSnapshot = {
    */
   due: string[];
   /**
-   * Answers already fired, keyed `<item id> <date> #<ordinal> <decision text>`. Null until the first read of
-   * the document seeds it, so arming (or re-arming on a state file from before answers fired) never
-   * floods with answers recorded earlier.
+   * Answers already fired, keyed `<item id> <date> #<ordinal> <decision text>`. Null until the first
+   * read seeds historical answers; answers whose items remain `answered` still fire on first arm.
    */
   answered: string[] | null;
+  /** Answered keys still awaiting coordinator pickup, with the last notification time. */
+  answeredPending: Record<string, number>;
   /**
    * Discussion requests already fired, keyed like answers.
    */
@@ -209,6 +211,8 @@ export type WatchSnapshot = {
   lintDue: string | undefined;
   /** Delegate sessions settled in the domain, each counted once, for every-5th retro sampling. */
   settled: number;
+  /** Unattended answered-domain signatures already reported, cleared when no longer applicable. */
+  unattendedAnswers: string[];
   /**
    * Machines already reported unreachable in their current outage, so each outage fires once.
    */
@@ -234,6 +238,7 @@ export const emptyState = (): WatchState => ({
   prs: {},
   due: [],
   answered: null,
+  answeredPending: {},
   discussed: null,
   started: [],
   blocked: null,
@@ -243,6 +248,7 @@ export const emptyState = (): WatchState => ({
   harnessPolicy: undefined,
   lintDue: undefined,
   settled: 0,
+  unattendedAnswers: [],
   unreachable: [],
   remoteOutboxes: {},
   outbox: [],
@@ -604,22 +610,32 @@ const dueEvents = (items: readonly Item[], today: string, fired: readonly string
 };
 
 /**
- * Answered events for answers recorded since the last read, in document order, skipping keys already
- * fired. Any caller's answer counts: the panel's and the CLI's both append an `answerDecision`.
- * With no fired keys yet (null), every current answer is recorded as fired and none fires.
+ * Answers awaiting coordinator pickup, including redeliveries for an unchanged `answered` status.
+ * Coordinator-authored answers are ignored, and only the latest user answer on an answered item is
+ * eligible. A first read still fires eligible unanswered work so an arm cannot lose it.
  */
-const answeredEvents = (items: readonly Item[], fired: readonly string[] | null) => {
+const ANSWERED_REDELIVERY_MS = 10 * 60_000;
+
+const answeredEvents = (
+  items: readonly Item[],
+  fired: readonly string[] | null,
+  pending: Readonly<Record<string, number>>,
+  now: number,
+) => {
   const answers = items.flatMap((item) => {
     // Decisions are dated by day, so the same answer twice in a day needs its ordinal to stay distinct.
     const seen = new Map<string, number>();
     return item.decided
-      .flatMap(({ text, at }) => (isAnswer(text) ? [{ text, at }] : []))
+      .flatMap(({ text, at, source }) =>
+        isAnswer(text) && source !== "coordinator" ? [{ text, at }] : [],
+      )
       .map((decision) => {
         const base = `${item.id} ${decision.at} ${decision.text}`;
         const ordinal = (seen.get(base) ?? 0) + 1;
         seen.set(base, ordinal);
         return {
           key: `${item.id} ${decision.at} #${ordinal} ${decision.text}`,
+          item,
           event: watchEvent("answered", { item: item.id }, "", {
             title: item.title,
             answer: decision.text,
@@ -627,12 +643,33 @@ const answeredEvents = (items: readonly Item[], fired: readonly string[] | null)
         };
       });
   });
-  if (fired === null) return { events: [], fired: answers.map((answer) => answer.key) };
+  const latest = new Map<string, string>();
+  for (const answer of answers)
+    if (answer.item.status === "answered") latest.set(answer.item.id, answer.key);
+  const current = answers.filter(({ item, key }) => latest.get(item.id) === key);
+  const currentKeys = new Set(current.map(({ key }) => key));
+  const answeredPending = Object.fromEntries(
+    Object.entries(pending).filter(([key]) => currentKeys.has(key)),
+  );
+  if (fired === null)
+    return {
+      events: current.map(({ event }) => event),
+      fired: answers.map(({ key }) => key),
+      answeredPending: Object.fromEntries(current.map(({ key }) => [key, now])),
+    };
   const seen = new Set(fired);
-  const fresh = answers.filter((answer) => !seen.has(answer.key));
+  const events: WatchEventData[] = [];
+  for (const answer of current) {
+    const last = answeredPending[answer.key];
+    if (!seen.has(answer.key) || last === undefined || now - last >= ANSWERED_REDELIVERY_MS) {
+      events.push(answer.event);
+      answeredPending[answer.key] = now;
+    }
+  }
   return {
-    events: fresh.map((answer) => answer.event),
-    fired: [...fired, ...fresh.map((answer) => answer.key)],
+    events,
+    fired: [...fired, ...current.filter(({ key }) => !seen.has(key)).map(({ key }) => key)],
+    answeredPending,
   };
 };
 
@@ -822,6 +859,7 @@ const readState = (path: string) =>
         prs: parsed.prs ?? {},
         due: parsed.due ?? [],
         answered: parsed.answered ?? null,
+        answeredPending: parsed.answeredPending ?? {},
         discussed: parsed.discussed ?? null,
         started: parsed.started ?? [],
         blocked: parsed.blocked ?? null,
@@ -831,6 +869,7 @@ const readState = (path: string) =>
         harnessPolicy: parsed.harnessPolicy,
         lintDue: parsed.lintDue,
         settled: parsed.settled ?? 0,
+        unattendedAnswers: parsed.unattendedAnswers ?? [],
         unreachable: parsed.unreachable ?? [],
         remoteOutboxes: parsed.remoteOutboxes ?? {},
         outbox: (parsed.outbox ?? []).map(persistedEvent),
@@ -1643,6 +1682,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         prs: state.prs,
         due: [...state.due],
         answered: state.answered === null ? null : [...state.answered],
+        answeredPending: { ...state.answeredPending },
         discussed: state.discussed === null ? null : [...state.discussed],
         started: [...state.started],
         blocked: state.blocked === null ? null : { ...state.blocked },
@@ -1656,6 +1696,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         harnessPolicy: state.harnessPolicy,
         lintDue: state.lintDue,
         settled: state.settled,
+        unattendedAnswers: [...state.unattendedAnswers],
         unreachable: [...state.unreachable],
         remoteOutboxes: state.remoteOutboxes,
       };
@@ -1927,9 +1968,15 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         const due = dueEvents(document.value.backlog.items, options.today(), snapshot.due);
         lines.push(...due.events);
         snapshot.due = due.fired;
-        const answered = answeredEvents(document.value.backlog.items, snapshot.answered);
+        const answered = answeredEvents(
+          document.value.backlog.items,
+          snapshot.answered,
+          snapshot.answeredPending,
+          clock(),
+        );
         lines.push(...answered.events);
         snapshot.answered = answered.fired;
+        snapshot.answeredPending = answered.answeredPending;
         const discussed = discussionEvents(document.value.backlog.items, snapshot.discussed);
         lines.push(...discussed.events);
         snapshot.discussed = discussed.fired;
@@ -2101,6 +2148,48 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         const current = Option.map(labelled, (listed) =>
           joinFleet(listed, fleetLeases, fleetExclude),
         );
+        if (Option.isSome(current) && leaseFailures === 0) {
+          const liveDomains = new Set<string>([options.domain]);
+          for (const [key] of current.value)
+            if (key.startsWith("l:")) liveDomains.add(key.slice(2));
+            else if (key.startsWith("t:")) {
+              const address = key.slice(2);
+              let domain = fleetDomains.get(address);
+              if (domain === undefined && !fleetLooked.has(address)) {
+                fleetLooked.add(address);
+                const terminal = yield* hc
+                  .get(address)
+                  .pipe(Effect.catch(() => Effect.succeed(undefined)));
+                domain = terminal?.labels[L.domain];
+                if (domain !== undefined) fleetDomains.set(address, domain);
+                const tab = terminal?.labels["herdr.tab"];
+                if (tab !== undefined) fleetTabs.set(address, tab);
+              }
+              if (domain !== undefined) liveDomains.add(domain);
+            }
+          const store = stateStore(config.stateDir);
+          const domains = yield* store.list("backlog").pipe(Effect.option);
+          if (Option.isSome(domains)) {
+            const backlogs = new Map<string, { id: string; status: string }[]>();
+            for (const domain of domains.value) {
+              const domainDocument = yield* readDocument(config, domain).pipe(Effect.option);
+              if (Option.isSome(domainDocument))
+                backlogs.set(
+                  domain,
+                  domainDocument.value.backlog.items.map(({ id, status }) => ({ id, status })),
+                );
+            }
+            const unattended = unattendedAnswerEvents(backlogs, liveDomains);
+            const active = new Set(unattended.map(({ attrs }) => `${attrs.domain} ${attrs.items}`));
+            lines.push(
+              ...unattended.filter(
+                ({ attrs }) =>
+                  !snapshot.unattendedAnswers.includes(`${attrs.domain} ${attrs.items}`),
+              ),
+            );
+            snapshot.unattendedAnswers = [...active].toSorted();
+          }
+        }
         if (Option.isSome(current) && current.value.size > 0) {
           for (const [key, address] of fleetLeases) fleetDomains.set(address, key.slice(2));
           for (const key of current.value.keys()) {

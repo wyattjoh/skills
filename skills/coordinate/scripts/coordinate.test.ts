@@ -947,14 +947,19 @@ eachBackend("coordinate CLI parity", () => {
       { exit: 1, stdout: "", stderr: "refused: <state> is not a Git checkout\\n" },
       { exit: 0, stdout: "updated i1 [waiting-user] fix parser\\n", stderr: "" },
       { exit: 0, stdout: "updated i1 [waiting-user] fix parser\\n", stderr: "" },
-      { exit: 0, stdout: "updated i1 [waiting-user] fix parser\\n", stderr: "" },
+      { exit: 0, stdout: "updated i1 [answered] fix parser\\n", stderr: "" },
       { exit: 0, stdout: "added i2: close me\\n", stderr: "" },
       { exit: 0, stdout: "dismissed i2: not needed\\n", stderr: "" },
       { exit: 1, stdout: "", stderr: "refused: t1 is a coordinator, not a delegate\\n" },
       { exit: 1, stdout: "", stderr: "refused: i1 has no delegate missing\\n" },
       { exit: 0, stdout: "added f3: ignored option\\n", stderr: "" },
       { exit: 0, stdout: "dismissed f3: documented\\n", stderr: "" },
-      { exit: 0, stdout: "alive: no events in 0m; re-arm the watcher\\n", stderr: "" },
+      {
+        exit: 0,
+        stdout:
+          '<event id="e1" kind="answered" item="i1"><title>fix parser</title><answer>Re "which provider?": -none-</answer></event>\\n',
+        stderr: "",
+      },
       {
         exit: 0,
         stdout:
