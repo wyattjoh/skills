@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { failureOf, runWith } from "./fixture.ts";
 import {
   coreName,
   coresOn,
+  execOn,
   get,
   isAgent,
   newSpace,
@@ -98,6 +100,65 @@ describe("coresOn", () => {
   it("returns undefined for an unreadable core count", async () => {
     const fake = fakeProc(() => ok("not-a-number\n"));
     expect(await runWith(coresOn("nigelsheldon"), fake.layer)).toBe(undefined);
+  });
+});
+
+describe("execOn", () => {
+  const tempDirPrefix = "coordinate-exec-on-";
+  const runWrappedScript = async (shell: "zsh" | "unset") => {
+    const temp = mkdtempSync(join(tmpdir(), tempDirPrefix));
+    const loginPath = `${join(temp, "login-bin")}:${process.env.PATH ?? ""}`;
+    const loginShell = join(temp, shell === "unset" ? "sh" : "zsh");
+    writeFileSync(
+      loginShell,
+      '#!/bin/sh\n[ "$1" = "-lc" ] && [ "$2" = "env" ] || exit 64\nprintf "PATH=%s\\n" "$LOGIN_PATH"\n',
+      { mode: 0o700 },
+    );
+
+    try {
+      const script = [
+        "set -- one two",
+        "printf 'arg=<%s>\\n' $*",
+        "printf 'glob=<%s>\\n' \"${GLOB_DIR}\"/[0-9]*/cwd",
+        "printf 'path=<%s>\\n' \"$PATH\"",
+      ].join("\n");
+      const fake = fakeProc(() => ok(""));
+      await runWith(execOn("strix", script), fake.layer);
+      const argv = fake.calls[0]?.argv ?? [];
+      expect(argv.slice(7, 9)).toEqual(["sh", "-lc"]);
+      expect(argv[10]).toBe("sh");
+      expect(argv[11]).toBe(script);
+
+      const command = argv[9] ?? "";
+      expect(command).toContain('read_path "$SHELL"');
+      expect(command).toContain('exec /bin/sh -c "$1"');
+
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        PATH: shell === "unset" ? temp : `${temp}:${process.env.PATH ?? ""}`,
+        LOGIN_PATH: loginPath,
+        GLOB_DIR: temp,
+      };
+      if (shell === "unset") delete env.SHELL;
+      else env.SHELL = loginShell;
+
+      const result = Bun.spawnSync(["/bin/sh", "-c", command, "sh", script], { env });
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr.toString()).toBe("");
+      expect(result.stdout.toString()).toBe(
+        `arg=<one>\narg=<two>\nglob=<${temp}/[0-9]*/cwd>\npath=<${loginPath}>\n`,
+      );
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  };
+
+  it("gets PATH from a zsh-style SHELL and runs the script with /bin/sh", async () => {
+    await runWrappedScript("zsh");
+  });
+
+  it("gets PATH from sh when SHELL is unset and runs the script with /bin/sh", async () => {
+    await runWrappedScript("unset");
   });
 });
 

@@ -75,7 +75,6 @@ export const preflightRemote = Effect.fn("preflightRemote")(function* (
   const lacks = [
     ...(missing.length > 0 ? [`${spoken(missing)} on its login PATH`] : []),
     ...(lines.includes("no-proc") ? ["Linux /proc, which the process scan reads"] : []),
-
     ...(lines.includes("unsupported-os") ? ["a supported OS (Linux or macOS)"] : []),
     ...(lines.includes("unusable git") ? ["a working git --version"] : []),
   ];
