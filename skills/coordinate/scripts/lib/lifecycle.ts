@@ -37,16 +37,7 @@ import {
   writeEnded,
   type EndedRecord,
 } from "./fleet.ts";
-import {
-  currentBranch,
-  excludeScratch,
-  gitOk,
-  gitTry,
-  mainCheckout,
-  real,
-  refExists,
-  worktrees,
-} from "./git.ts";
+import { excludeScratch, gitOk, gitTry, mainCheckout, real, refExists, worktrees } from "./git.ts";
 import {
   agentArgv,
   CLAUDE_EFFORTS,
@@ -951,7 +942,21 @@ export const delegate = Effect.fn("delegate")(function* (
       if (existsSync(cwd)) return yield* new Refused({ message: `${cwd} already exists` });
       if (yield* refExists(repo, `refs/heads/${branch}`))
         return yield* new Refused({ message: `branch ${branch} already exists in ${repo}` });
-      const base = options.base ?? (yield* currentBranch(repo)) ?? "HEAD";
+      let base = options.base;
+      if (base === undefined) {
+        const remoteHead = yield* gitTry(repo, [
+          "symbolic-ref",
+          "--short",
+          "refs/remotes/origin/HEAD",
+        ]);
+        if (remoteHead && (yield* refExists(repo, remoteHead))) base = remoteHead;
+        else if (yield* refExists(repo, "refs/heads/main")) base = "main";
+        else if (yield* refExists(repo, "refs/heads/master")) base = "master";
+      }
+      if (base === undefined)
+        return yield* new Refused({
+          message: `cannot determine the default branch in ${repo}; pass --base`,
+        });
       baseSha = yield* gitTry(repo, ["rev-parse", "--verify", `${base}^{commit}`]);
       if (!baseSha) return yield* new Refused({ message: `${base} is not a commit in ${repo}` });
       yield* gitOk(repo, ["worktree", "add", cwd, "-b", branch, baseSha]);

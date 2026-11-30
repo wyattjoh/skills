@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { Effect } from "effect";
 import { cleanGitEnv } from "./git-env.ts";
-import { failureOf, initRepo, tempDir } from "./fixture.ts";
+import { commitFile, failureOf, g, initRepo, tempDir } from "./fixture.ts";
 import { fakeProc, Proc, type RunOutput, SpawnError } from "./proc.ts";
-import { preflightRemote, remoteProc } from "./remote-launch.ts";
+import { preflightRemote, remoteProc, remoteWorktree } from "./remote-launch.ts";
 
 // A local Proc that answers `hc exec --on <m> --json ... -- argv` by running argv here, as hc does
 // on the machine, and printing hc's JSON result.
@@ -94,6 +94,53 @@ const machineWith = (dir: string, tools: readonly string[]) => {
 const BASE_TOOLS = ["tar", "gzip", "base64", "fold", "mktemp", "shasum", "ps", "ls"];
 // The remote process scan reads Linux /proc; this test machine may have none.
 const noProc = existsSync("/proc/self") ? "" : ", and Linux /proc, which the process scan reads";
+
+describe("remoteWorktree", () => {
+  it("uses the remote checkout's default branch instead of its checked-out branch", async () => {
+    const repo = initRepo();
+    try {
+      commitFile(repo, "default.txt", "default\n");
+      const defaultSha = g(repo, "rev-parse", "HEAD");
+      g(repo, "branch", "stable");
+      g(repo, "update-ref", "refs/remotes/origin/stable", defaultSha);
+      g(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/stable");
+      g(repo, "switch", "-c", "feature");
+      commitFile(repo, "feature.txt", "feature\n");
+
+      const fake = fakeProc((argv) => {
+        const script = argv.at(-1) ?? "";
+        const result = Bun.spawnSync(["/bin/sh", "-c", script], {
+          env: cleanGitEnv(process.env),
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        return {
+          exitCode: result.exitCode,
+          stdout: result.stdout.toString(),
+          stderr: result.stderr.toString(),
+        };
+      });
+      const made = await Effect.runPromise(
+        remoteWorktree("strix", {
+          checkout: repo,
+          name: "fix-a",
+          branch: "wyattjoh/fix-a",
+          base: undefined,
+        }).pipe(Effect.provide(fake.layer)),
+      );
+
+      expect(made).toEqual({
+        cwd: join(repo, ".claude", "worktrees", "fix-a"),
+        baseSha: defaultSha,
+        base: "origin/stable",
+        excluded: true,
+      });
+      expect(g(made.cwd, "rev-parse", "HEAD")).toBe(defaultSha);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("preflightRemote", () => {
   it("passes a machine with the harness, git and the base tools, unless it has no /proc", async () => {

@@ -102,8 +102,17 @@ export const remoteWorktree = Effect.fn("remoteWorktree")(function* (
   const cwd = `${input.checkout}/.claude/worktrees/${input.name}`;
   const base =
     input.base === undefined
-      ? '"$(git symbolic-ref --quiet --short HEAD || echo HEAD)"'
-      : word(input.base);
+      ? [
+          'base="$(git symbolic-ref --short --quiet refs/remotes/origin/HEAD 2>/dev/null || true)"',
+          'if [ -z "$base" ] || ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then',
+          "  base=",
+          "  for candidate in main master; do",
+          '    if git rev-parse --verify --quiet "$candidate^{commit}" >/dev/null; then base=$candidate; break; fi',
+          "  done",
+          "fi",
+          '[ -n "$base" ] || { echo no-default; exit 0; }',
+        ].join("\n")
+      : `base=${word(input.base)}`;
   const out = yield* hc.execOn(
     machine,
     [
@@ -111,7 +120,8 @@ export const remoteWorktree = Effect.fn("remoteWorktree")(function* (
       `cd ${word(input.checkout)} || exit 3`,
       `if [ -e ${word(cwd)} ]; then echo exists; exit 0; fi`,
       `if git show-ref --verify --quiet ${word(`refs/heads/${input.branch}`)}; then echo branch-exists; exit 0; fi`,
-      `base=${base}`,
+      base,
+      '[ -n "$base" ] || { echo no-default; exit 0; }',
       'sha=$(git rev-parse --verify --quiet "$base^{commit}") || { echo "no-base $base"; exit 0; }',
       `git worktree add -q ${word(cwd)} -b ${word(input.branch)} "$sha" >&2 || exit 4`,
       'echo "made $sha $base"',
@@ -131,6 +141,10 @@ export const remoteWorktree = Effect.fn("remoteWorktree")(function* (
   if (lines.includes("branch-exists"))
     return yield* new Refused({
       message: `branch ${input.branch} already exists in ${input.checkout} on ${machine}`,
+    });
+  if (lines.includes("no-default"))
+    return yield* new Refused({
+      message: `cannot determine the default branch in ${input.checkout} on ${machine}; pass --base`,
     });
   const noBase = lines.find((line) => line.startsWith("no-base "));
   if (noBase !== undefined)

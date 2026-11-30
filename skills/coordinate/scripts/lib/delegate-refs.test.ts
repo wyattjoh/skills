@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { BacklogError, itemAdd, itemClose } from "./backlog-doc.ts";
 import { resolveConfig, type Config } from "./config.ts";
-import { failureOf, g, gitAndFake, initRepo, runWith, tempDir } from "./fixture.ts";
+import { commitFile, failureOf, g, gitAndFake, initRepo, runWith, tempDir } from "./fixture.ts";
 import { writeEnded } from "./fleet.ts";
 import {
   delegate as startDelegate,
@@ -454,6 +454,22 @@ const declaredRepo = (commands: string[]) => {
 };
 
 describe("delegate --repo worktree setup", () => {
+  it("bases a new worktree on the default branch, not the checked-out branch", async () => {
+    const { cfg } = await started();
+    const repo = initRepo();
+    dirs.push(repo);
+    commitFile(repo, "default.txt", "default\n");
+    const defaultSha = g(repo, "rev-parse", "HEAD");
+    g(repo, "switch", "-c", "feature");
+    commitFile(repo, "feature.txt", "feature\n");
+    const world = setupWorld();
+    await runWith(delegate(cfg, options({ repo, item: "i1" })), world.layer);
+
+    const worktree = join(repo, ".claude", "worktrees", "fix-a");
+    expect(g(worktree, "rev-parse", "HEAD")).toBe(defaultSha);
+    expect(g(repo, "branch", "--show-current")).toBe("feature");
+  });
+
   it("runs the declared commands in the new worktree before starting the harness", async () => {
     const { cfg } = await started();
     const repo = declaredRepo(["echo ready > setup-ran.txt"]);
