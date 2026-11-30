@@ -1499,12 +1499,15 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     renderView([]);
 
     let sendInFlight = false;
-    let completedSend: { ids: string[]; result: Result.Result<void, unknown> } | undefined;
+    let completedSend:
+      | { ids: string[]; result: Result.Result<void, { kind: string; message: string }> }
+      | undefined;
     let lastSendFailure: { kind: string; message: string } | undefined;
     let deliveredThisTick = new Set<string>();
     const deliverPending = () =>
       Effect.gen(function* () {
         deliveredThisTick = new Set();
+        let failedThisTick = false;
         if (completedSend !== undefined) {
           const completed = completedSend;
           completedSend = undefined;
@@ -1520,12 +1523,11 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
             state = { ...state, outbox: state.outbox.filter((event) => !delivered.has(event.id)) };
             yield* writeState(path, state);
           } else {
-            lastSendFailure = {
-              kind: "delivery failed",
-              message: failureText(completed.result.failure),
-            };
+            lastSendFailure = completed.result.failure;
+            failedThisTick = true;
           }
         }
+        if (failedThisTick) return { sent: false, failure: lastSendFailure };
         if (state.outbox.length === 0) return { sent: true, failure: undefined };
         if (options.deliver) {
           if (sendInFlight) return { sent: false, failure: undefined };
@@ -1550,7 +1552,12 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               Effect.result,
               Effect.tap((result) =>
                 Effect.sync(() => {
-                  completedSend = { ids: pending.map((event) => event.id), result };
+                  completedSend = {
+                    ids: pending.map((event) => event.id),
+                    result: Result.isFailure(result)
+                      ? Result.fail({ kind: result.failure.kind, message: result.failure.message })
+                      : result,
+                  };
                 }),
               ),
             ),

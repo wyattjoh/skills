@@ -30,6 +30,114 @@ type Result = {
   stderr: string;
 };
 
+eachBackend("coordinate CLI waiting indicator refresh", () => {
+  it("refreshes after item update, answer, and close with the current count", () => {
+    const state = tempDir("coordinate-indicator-cli-");
+    made.push(state);
+    const terminals = {
+      t9: { address: "t9", state: "live", labels: COORDINATOR },
+    };
+    const env = cliEnv(state, {}, undefined, terminals, {
+      "fleet.domain=app": [{ address: "t9", state: "live" }],
+    });
+    const { HC_TERMINAL_ID: _unset, ...outside } = env;
+    const run = (args: string[]): Result => {
+      const result = Bun.spawnSync(["bun", cli, ...args], {
+        env: outside,
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 10_000,
+      });
+      return {
+        args,
+        exit: result.exitCode ?? 1,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+      };
+    };
+    expect(run(["start", "app"]).exit).toBe(0);
+    for (let index = 1; index <= 3; index++) {
+      expect(run(["item", "add", `item ${index}`, "--domain", "app"]).exit).toBe(0);
+      expect(
+        run([
+          "item",
+          "update",
+          `i${index}`,
+          "--status",
+          "waiting-user",
+          "--ask",
+          `Question ${index}?`,
+          "--domain",
+          "app",
+        ]).exit,
+      ).toBe(0);
+    }
+    writeFileSync(join(state, "bin", "calls.log"), "");
+
+    expect(run(["item", "update", "i1", "--answer", "Yes", "--domain", "app"]).exit).toBe(0);
+    expect(run(["item", "answer", "i2", "Yes", "--domain", "app"]).exit).toBe(0);
+    expect(run(["item", "close", "i3", "--outcome-md", "Done", "--domain", "app"]).exit).toBe(0);
+
+    const labelCalls = readFileSync(join(state, "bin", "calls.log"), "utf8")
+      .split("\\n")
+      .filter((line) => line.startsWith("label t9 finbar.indicator.coordinate-waiting="));
+    expect(labelCalls).toHaveLength(3);
+    expect(labelCalls[0]).toContain('"count":2');
+    expect(labelCalls[1]).toContain('"count":1');
+    expect(labelCalls[2]).toBe("label t9 finbar.indicator.coordinate-waiting= --json");
+  });
+
+  it("keeps an item answer successful when updating the label fails", () => {
+    const state = tempDir("coordinate-indicator-best-effort-");
+    made.push(state);
+    const terminals = {
+      t9: { address: "t9", state: "live", labels: COORDINATOR },
+    };
+    const env = cliEnv(state, {}, undefined, terminals, {
+      "fleet.domain=app": [{ address: "t9", state: "live" }],
+    });
+    const { HC_TERMINAL_ID: _unset, ...outside } = env;
+    const hcPath = join(state, "bin", "hc");
+    const hcScript = readFileSync(hcPath, "utf8").replace(
+      "  run) printf",
+      '  label) printf \'{\\"error\\":{\\"kind\\":\\"failed\\",\\"message\\":\\"label failed\\"}}\' >&2; exit 1 ;;\\n  run) printf',
+    );
+    writeFileSync(hcPath, hcScript);
+
+    const run = (args: string[]): Result => {
+      const result = Bun.spawnSync(["bun", cli, ...args], {
+        env: outside,
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 10_000,
+      });
+      return {
+        args,
+        exit: result.exitCode ?? 1,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+      };
+    };
+    expect(run(["start", "app"]).exit).toBe(0);
+    expect(run(["item", "add", "asked", "--domain", "app"]).exit).toBe(0);
+    expect(
+      run([
+        "item",
+        "update",
+        "i1",
+        "--status",
+        "waiting-user",
+        "--ask",
+        "Question?",
+        "--domain",
+        "app",
+      ]).exit,
+    ).toBe(0);
+    expect(run(["item", "answer", "i1", "Yes", "--domain", "app"]).exit).toBe(0);
+    expect(readState(state, keys.backlog("app")).items[0].answer).toBe("Yes");
+  });
+});
+
 eachBackend("coordinate CLI answer notes", () => {
   it("accepts notes for answer and update, renders them, and preserves Discuss", () => {
     const state = tempDir("coordinate-note-cli-");
