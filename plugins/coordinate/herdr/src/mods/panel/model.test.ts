@@ -1374,10 +1374,17 @@ test("passes the hc the build baked to every CLI call, and nothing when none was
   try {
     expect([
       backlogListCommand(home, "alpha").args.slice(0, 5),
-      answerCommand(home, "alpha", "i1", "a", undefined).args.slice(0, 5),
+      answerCommand(
+        home,
+        "alpha",
+        "i1",
+        "a",
+        undefined,
+        '{"question":"Exact question?"}',
+      ).args.slice(-6),
     ]).toEqual([
       ["-u", "HC_TERMINAL_ID", "COORDINATE_HC=/Users/test/.local/bin/hc", "bun", cli],
-      ["-u", "HC_TERMINAL_ID", "COORDINATE_HC=/Users/test/.local/bin/hc", "bun", cli],
+      ["alpha", "--expected-ask", '{"question":"Exact question?"}', "--", "i1", "a"],
     ]);
   } finally {
     delete scope.COORDINATE_HC;

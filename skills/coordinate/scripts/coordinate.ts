@@ -442,6 +442,7 @@ const valueOptions = new Set([
   "--option-md",
   "--why-md",
   "--answer-md",
+  "--expected-ask",
   "--note-md",
   "--detail-md",
   "--detail-file",
@@ -1660,6 +1661,10 @@ const itemUpdateCommand = Command.make(
       "answer-md",
       "the user's free-text answer as one line of inline Markdown (not an option label), clears the ask",
     ),
+    expectedAsk: optionalStringFlag(
+      "expected-ask",
+      "JSON snapshot of the full ask displayed when the answer was composed; refuses if it has changed",
+    ),
     domain: optionalStringFlag(
       "domain",
       "domain (default: this coordinator's label; required outside a terminal)",
@@ -1693,7 +1698,8 @@ const itemUpdateCommand = Command.make(
       Option.isNone(options.note) &&
       Option.isNone(options.noteMd) &&
       Option.isNone(options.answer) &&
-      Option.isNone(options.answerMd);
+      Option.isNone(options.answerMd) &&
+      Option.isNone(options.expectedAsk);
     const domainFlag = Option.getOrUndefined(options.domain);
     return execute((config) =>
       Effect.flatMap(
@@ -1723,6 +1729,7 @@ const itemUpdateCommand = Command.make(
               whyMarkdown: Option.getOrUndefined(options.whyMd),
               answer: Option.getOrUndefined(options.answer),
               answerMarkdown: Option.getOrUndefined(options.answerMd),
+              expectedAsk: Option.getOrUndefined(options.expectedAsk),
               note: Option.getOrUndefined(options.note),
               noteMarkdown: Option.getOrUndefined(options.noteMd),
               json: options.json,
@@ -1750,6 +1757,10 @@ const itemAnswerCommand = Command.make(
     md: optionalStringFlag(
       "md",
       "the user's free-text answer as one line of inline Markdown, instead of <answer>",
+    ),
+    expectedAsk: optionalStringFlag(
+      "expected-ask",
+      "JSON snapshot of the full ask displayed when the answer was composed; refuses if it has changed",
     ),
     note: optionalStringFlag("note", "deprecated: a plain-text answer note; use --note-md"),
     noteMd: optionalStringFlag("note-md", "a note attached to the answer, as Markdown"),
@@ -1783,6 +1794,7 @@ const itemAnswerCommand = Command.make(
               why: undefined,
               answer: Option.getOrUndefined(options.answer),
               answerMarkdown: Option.getOrUndefined(options.md),
+              expectedAsk: Option.getOrUndefined(options.expectedAsk),
               answerSource: "user",
               note: Option.getOrUndefined(options.note),
               noteMarkdown: Option.getOrUndefined(options.noteMd),

@@ -1409,7 +1409,12 @@ test("the last answer queues and stays on the summary; Send all and back records
   host.files.set(DOC, JSON.stringify(backlog));
   get(root, "answer-flow-send").click!({}, ctx.cx);
   await settle();
-  expect(host.execs).toEqual([{ command: "/usr/bin/env", args: answerArgs("i1", "No") }]);
+  expect(host.execs).toEqual([
+    {
+      command: "/usr/bin/env",
+      args: answerArgs("i1", "No", undefined, expectedAsk("Question 1?")),
+    },
+  ]);
   expect(view.answerQueues.size).toBe(0);
   expect(view.answerFlowMotion?.action).toBe("exit");
   ctx.tick(600);
@@ -1487,8 +1492,14 @@ test("a failed send stops there, keeps that answer and the rest queued, and stay
   await settle();
   let root = render();
   expect(answerExecs()).toEqual([
-    { command: "/usr/bin/env", args: answerArgs("i1", "No") },
-    { command: "/usr/bin/env", args: answerArgs("i2", "No") },
+    {
+      command: "/usr/bin/env",
+      args: answerArgs("i1", "No", undefined, expectedAsk("Question 1?")),
+    },
+    {
+      command: "/usr/bin/env",
+      args: answerArgs("i2", "No", undefined, expectedAsk("Question 2?")),
+    },
   ]);
   expect(view.answerQueues.get("alpha")?.map((entry) => entry.id)).toEqual(["i2", "i3"]);
   expect(text(get(root, "answer-flow-send-error"))).toBe("refused: i2 has no ask to answer");
@@ -1502,8 +1513,14 @@ test("a failed send stops there, keeps that answer and the rest queued, and stay
   get(root, "answer-flow-send").click!({}, ctx.cx);
   await settle();
   expect(answerExecs().slice(2)).toEqual([
-    { command: "/usr/bin/env", args: answerArgs("i2", "No") },
-    { command: "/usr/bin/env", args: answerArgs("i3", "No") },
+    {
+      command: "/usr/bin/env",
+      args: answerArgs("i2", "No", undefined, expectedAsk("Question 2?")),
+    },
+    {
+      command: "/usr/bin/env",
+      args: answerArgs("i3", "No", undefined, expectedAsk("Question 3?")),
+    },
   ]);
   expect(view.answerQueues.size).toBe(0);
   expect(view.answerFlowMotion?.action).toBe("exit");
@@ -2760,7 +2777,30 @@ test("loads legacy items without answered history as empty history", async () =>
   if (view.doc.kind === "loaded") expect(view.doc.backlog.items[0]?.answered).toEqual([]);
 });
 
-const answerArgs = (id: string, answer: string, note?: string) => [
+const expectedAsk = (question = "Which title?") =>
+  JSON.stringify(
+    question.startsWith("Question ")
+      ? {
+          question,
+          context: null,
+          options: ["Yes", "No"],
+          optionDetails: ["", ""],
+          rec: "Yes",
+          recReason: null,
+          discuss: null,
+        }
+      : {
+          question,
+          context: "It shows in the tab row",
+          options: ["Coordinate backlog", "Backlog", "Queue"],
+          optionDetails: ["Long form for the tab", "Short and clear", "A neutral alternative"],
+          rec: "Backlog",
+          recReason: "fits the pill",
+          discuss: null,
+        },
+  );
+
+const answerArgs = (id: string, answer: string, note?: string, expected = expectedAsk()) => [
   "-u",
   "HC_TERMINAL_ID",
   "bun",
@@ -2770,10 +2810,30 @@ const answerArgs = (id: string, answer: string, note?: string) => [
   "--domain",
   "alpha",
   ...(note === undefined ? [] : ["--note", note]),
+  "--expected-ask",
+  expected,
   "--",
   id,
   answer,
 ];
+
+test("answers with the displayed Markdown question source through the CLI", async () => {
+  focusDomain("alpha");
+  const backlog = withAsk();
+  const item = backlog.items[0]!;
+  const { question: _question, ...ask } = item.ask!;
+  backlog.items[0] = { ...item, ask: { ...ask, questionMarkdown: "**Which title?**" } };
+  host.files.set(DOC, JSON.stringify(backlog));
+  const { ctx, view, render } = await mount();
+  await settle();
+  openDetail(view, "i1", ctx.cx);
+  get(render(), "ask-option-0").click!({}, ctx.cx);
+  get(render(), "ask-answer-submit").click!({}, ctx.cx);
+  await settle();
+  const displayedAsk = view.doc.kind === "loaded" ? view.doc.backlog.items[0]!.ask! : undefined;
+  expect(displayedAsk?.questionMarkdown).toBe("**Which title?**");
+  expect(host.execs[0]?.args).toContain(JSON.stringify(displayedAsk));
+});
 
 test("answers with a picked option through the CLI, then keeps the answered ask on reload", async () => {
   focusDomain("alpha");
@@ -5606,7 +5666,12 @@ test("Discuss queues like any other answer and sends as Discuss", async () => {
   ]);
   get(render(), "answer-flow-send").click!({}, ctx.cx);
   await settle();
-  expect(host.execs).toEqual([{ command: "/usr/bin/env", args: answerArgs("i1", "Discuss") }]);
+  expect(host.execs).toEqual([
+    {
+      command: "/usr/bin/env",
+      args: answerArgs("i1", "Discuss", undefined, expectedAsk("Question 1?")),
+    },
+  ]);
 });
 
 test("a queued question answered outside the flow leaves the queue and the flow", async () => {

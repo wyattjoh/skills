@@ -15,6 +15,7 @@ const queued = (id: string, answer: string, key = `demo\0${id}\0Q?`): QueuedAnsw
   key,
   answer,
   note: undefined,
+  expectedAsk: "Q?",
   draft: { choice: answer, discuss: false, text: "", note: "" },
 });
 

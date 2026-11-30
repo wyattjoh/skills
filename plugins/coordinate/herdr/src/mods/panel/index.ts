@@ -1646,6 +1646,7 @@ export default class Panel extends View {
           key,
           answer,
           note,
+          expectedAsk: JSON.stringify(open.item.ask),
           draft: { choice, discuss, text, note: draftNote },
         }),
       );
@@ -1653,7 +1654,14 @@ export default class Panel extends View {
       cx.notify();
       return;
     }
-    const { command, args } = answerCommand(home(), domain, open.item.id, answer, note);
+    const { command, args } = answerCommand(
+      home(),
+      domain,
+      open.item.id,
+      answer,
+      note,
+      JSON.stringify(open.item.ask),
+    );
     this.draft = { ...open.draft, busy: true, error: undefined };
     cx.notify();
     cx.spawn(async (task) => {
@@ -1731,7 +1739,14 @@ export default class Panel extends View {
     cx.spawn(async (task) => {
       let error: string | undefined;
       for (const entry of entries) {
-        const { command, args } = answerCommand(home(), domain, entry.id, entry.answer, entry.note);
+        const { command, args } = answerCommand(
+          home(),
+          domain,
+          entry.id,
+          entry.answer,
+          entry.note,
+          entry.expectedAsk,
+        );
         try {
           const ran = await exec(command, args);
           if (ran.code !== 0) error = answerFailure(ran);

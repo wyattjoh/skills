@@ -372,10 +372,35 @@ export type ItemUpdate = {
   whyMarkdown?: string | undefined;
   answer: string | undefined;
   answerMarkdown?: string | undefined;
+  /** Refuse an answer if the current ask differs from the panel's displayed ask snapshot. */
+  expectedAsk?: string | undefined;
   answerSource?: "coordinator" | "user";
   note?: string | undefined;
   noteMarkdown?: string | undefined;
   now: string;
+};
+
+/**
+ * A stable JSON representation for comparing the ask snapshot supplied by the panel.
+ * @param value A value from an ask snapshot.
+ * @returns A JSON value with object keys sorted recursively.
+ */
+const canonicalJson = (value: unknown): string => {
+  const normalize = (entry: unknown): unknown => {
+    if (Array.isArray(entry)) return entry.map(normalize);
+    if (entry !== null && typeof entry === "object") {
+      const record = entry as Record<string, unknown>;
+      const sortedKeys = Object.keys(record).reduce<string[]>((sorted, key) => {
+        const index = sorted.findIndex((existing) => existing.localeCompare(key) > 0);
+        return index < 0
+          ? [...sorted, key]
+          : [...sorted.slice(0, index), key, ...sorted.slice(index)];
+      }, []);
+      return Object.fromEntries(sortedKeys.map((key) => [key, normalize(record[key])]));
+    }
+    return entry;
+  };
+  return JSON.stringify(normalize(value));
 };
 
 /**
@@ -572,6 +597,18 @@ const nextBlockers = (
 export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> => {
   const found = backlog.items.find((item) => item.id === input.id);
   if (!found) return refuse(`no item ${input.id} in ${backlog.domain}`);
+  if (input.expectedAsk !== undefined) {
+    if (input.answer === undefined && input.answerMarkdown === undefined)
+      return refuse("--expected-ask needs --answer or --answer-md");
+    let expectedAsk: unknown;
+    try {
+      expectedAsk = JSON.parse(input.expectedAsk);
+    } catch {
+      return refuse("--expected-ask must be a JSON snapshot of the displayed ask");
+    }
+    if (!found.ask || canonicalJson(found.ask) !== canonicalJson(expectedAsk))
+      return refuse(`${input.id}'s ask changed; refresh it before answering`);
+  }
   const decidedMarkdown = input.decidedMarkdown ?? [];
   const unchanged =
     input.status === undefined &&
@@ -595,6 +632,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
     input.whyMarkdown === undefined &&
     input.answer === undefined &&
     input.answerMarkdown === undefined &&
+    input.expectedAsk === undefined &&
     input.note === undefined &&
     input.noteMarkdown === undefined;
   if (unchanged) return refuse(`nothing to update on ${input.id}`);

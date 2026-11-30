@@ -1630,6 +1630,7 @@ export const answerCommand = (
   id: string,
   answer: string,
   note: string | undefined,
+  expectedAsk?: string,
 ): { command: string; args: string[] } => ({
   command: "/usr/bin/env",
   args: [
@@ -1639,6 +1640,7 @@ export const answerCommand = (
     "--domain",
     domain,
     ...(note === undefined ? [] : ["--note", note]),
+    ...(expectedAsk === undefined ? [] : ["--expected-ask", expectedAsk]),
     "--",
     id,
     answer,

@@ -61,6 +61,7 @@ export type QueuedAnswer = {
   key: string;
   answer: string;
   note: string | undefined;
+  expectedAsk: string;
   draft: QueuedDraft;
 };
 
