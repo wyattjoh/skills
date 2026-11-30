@@ -8,15 +8,15 @@ A `settled` event with `retro="due"` says why in `reason`: `problem` (a problem 
 
 ## Launch
 
-The retro reads the session transcript first through Pensieve: use Pensieve's `run_script` tool with `pensieve.session("claude-code", <session id>)`. If Pensieve cannot retrieve it on strix, look under `~/.local/share/agents/claude/projects/<slug>/` instead.
+Pass the source harness (`pi` or `claude`), session ID, cwd, and exact local transcript path when known in the retro arguments. The retro tries Pensieve once for the recorded harness, using the active harness's discovery or authoritative tool manifest to confirm its tool name. On not-found, use the supplied transcript path; otherwise use the matching local harness store. For Claude Code, the fallback is `~/.local/share/agents/claude/projects/<slug>/`. For Pi, find the session JSONL under `~/.pi/agent/sessions/`. Verify the transcript header matches both session ID and cwd before relying on it, and label evidence numbering as local transcript lines when using that fallback.
 
 After you verify the delegate, launch the retro as a read-only delegate filed under the item:
 
 ```sh
-coordinate delegate retro-<name> --task "retro <name>" --no-space --cwd "$(coordinate wiki path)" --skill retro --args "session <session> cwd <its cwd>[ since-turn <n>]" --brief <brief> --item <id>
+coordinate delegate retro-<name> --task "retro <name>" --no-space --cwd "$(coordinate wiki path)" --skill retro --args "harness <pi|claude> session <session> cwd <its cwd> transcript <absolute path when known>[ since-turn <n>]" --brief <brief> --item <id>
 ```
 
-It counts against the budget like any delegate. Its brief and REPORT.md sit under the wiki's ignored `.scratch/retro-<name>/`; it files each candidate with `coordinate finding add "<title>" --kind opportunity --source retro:<name> --detail-md "<detail>"` and never edits the wiki.
+It counts against the budget like any delegate. Its brief and REPORT.md sit under the wiki's ignored `.scratch/retro-<name>/`; file each candidate's Markdown detail to a file, then use `coordinate finding add "<title>" --kind opportunity --source retro:<name> --detail-file <path>`. This preserves Markdown literally at the shell boundary. The retro never edits the wiki.
 
 ## When it settles
 

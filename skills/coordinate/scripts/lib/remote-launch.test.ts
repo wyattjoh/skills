@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { cleanGitEnv } from "./git-env.ts";
@@ -32,6 +32,35 @@ const hereAsRemote: Proc["Service"] = {
 };
 
 describe("remoteBrief", () => {
+  it("runs the generated file-backed finding flow without interpreting Markdown shell syntax", () => {
+    const dir = tempDir();
+    try {
+      const helper = join(dir, "outbox.ts");
+      const detailFile = join(dir, "finding-detail.md");
+      const outbox = join(dir, "OUTBOX.jsonl");
+      const markdown = "What: preserve `literal` and $(printf unsafe) exactly.\n";
+      const helperSource = readFileSync(new URL("../outbox.ts", import.meta.url), "utf8");
+      writeFileSync(helper, helperSource);
+      writeFileSync(detailFile, markdown);
+
+      const make = Bun.spawnSync(
+        ["bun", helper, "finding", "issue", "test", "--detail-file", detailFile],
+        { stdout: "pipe", stderr: "pipe" },
+      );
+      expect(make.exitCode).toBe(0);
+      const line = make.stdout.toString().trimEnd();
+      const validate = Bun.spawnSync(["bun", helper, "validate", line], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(validate.exitCode).toBe(0);
+      writeFileSync(outbox, `${line}\n`);
+      expect(JSON.parse(readFileSync(outbox, "utf8")).detailMarkdown).toBe(markdown);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("instructs the delegate to create, validate, then append using the installed helper", () => {
     const brief = remoteBrief(
       "# Task\n",

@@ -17,6 +17,10 @@ render-sync:
 build:
     bun run build
 
+# Verification build: remove its successful stage, preserving failed stages for diagnosis
+check-build:
+    bun run build -- --check
+
 # Explicit, approved live write: build and check a stage, then copy every bundled mod into
 # HERDR_APP_HOME/mods (default ~/.config/herdr-app) and merge any keys.json bindings. --replace
 # backs up matching installed mods (under .scratch/) and replaces them
@@ -25,4 +29,4 @@ install *args:
     bun scripts/install.ts "$@"
 
 # Tests, typecheck, render-sync and staged build. Never installs; deploying is just install, after approval
-check: test typecheck render-sync build
+check: test typecheck render-sync check-build

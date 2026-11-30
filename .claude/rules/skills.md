@@ -5,7 +5,7 @@ paths:
 alwaysApply: false
 ---
 
-When creating, modifying, or reviewing any files in `skills/*/`, invoke the `skills-skill` skill first. It carries the goal-first writing style and the harness references (Claude Code and Codex) that keep frontmatter and structure matching what each harness loads.
+When creating, modifying, or reviewing any files in `skills/*/`, invoke the `skills-skill` skill first. It carries the goal-first writing style and the harness references (Claude Code and Codex) that keep frontmatter and structure matching what each harness loads. For an on-demand skill-doc review, account for every changed instruction: keep shared rules in one scope covering every branch, put one-time backlog actions in the handoff, keep branch-specific detail beside its trigger, and check newly described CLI behavior against leaf `--help`.
 
 ## SKILL.md frontmatter
 

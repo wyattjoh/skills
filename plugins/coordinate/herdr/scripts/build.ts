@@ -2,7 +2,7 @@
 // validation never reads or writes the live Herdr home. Installing is a separate, explicit step.
 import { checkMods } from "@wyattjoh/herdr-dev";
 import { copyIcons, copyNotices } from "@wyattjoh/herdr-ui/assets";
-import { copyFile, mkdir, mkdtemp } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { root, run } from "./tools.ts";
 
@@ -66,10 +66,21 @@ export const claudeDirDefine = (
 };
 
 /**
+ * Finish a successful build, optionally removing its uniquely-owned stage.
+ * @param stage The stage folder created by this build.
+ * @param cleanupOnSuccess Whether to remove the stage after validation.
+ * @returns The stage folder path.
+ */
+export const finishBuild = async (stage: string, cleanupOnSuccess: boolean): Promise<string> => {
+  if (cleanupOnSuccess) await rm(stage, { recursive: true });
+  return stage;
+};
+
+/**
  * Bundle and check every mod in a fresh stage.
  * @returns The stage folder, laid out like a Herdr home (mods/<name>/).
  */
-export const build = async (): Promise<string> => {
+export const build = async (cleanupOnSuccess = false): Promise<string> => {
   const scratch = join(root, ".scratch");
   await mkdir(scratch, { recursive: true });
   const stage = await mkdtemp(join(scratch, "stage-"));
@@ -101,11 +112,11 @@ export const build = async (): Promise<string> => {
     const detail = error instanceof Error ? `: ${error.message}` : `: ${String(error)}`;
     throw new Error(`Staged mod checks failed; stage kept at ${stage}${detail}`, { cause: error });
   }
-  return stage;
+  return finishBuild(stage, cleanupOnSuccess);
 };
 
 if (import.meta.main) {
-  build().then(
+  build(Bun.argv.includes("--check")).then(
     (stage) => console.log(`Checked stage: ${stage}`),
     (error: unknown) => {
       console.error(error instanceof Error ? error.message : error);

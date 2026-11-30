@@ -85,7 +85,8 @@ test("check never installs: it runs tests, typecheck, render-sync and the staged
     "typecheck:",
     "render-sync:",
     "build:",
+    "check-build:",
     "install *args:",
-    "check: test typecheck render-sync build",
+    "check: test typecheck render-sync check-build",
   ]);
 });
