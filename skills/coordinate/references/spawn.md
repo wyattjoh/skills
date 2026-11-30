@@ -1,12 +1,11 @@
 # Spawn
 
-`coordinate spawn <domain>` starts a coordinator for a domain, where `delegate` starts a worker on one item. Read this before spawning.
+`coordinate spawn <domain>` starts a coordinator for a domain, where `delegate` starts a worker on one item. Run it from a coordinator terminal; it refuses while the domain already has a live coordinator or lease, so go to that one instead.
 
-- It is refused from a delegate, an unlabelled terminal, or a plain shell outside Herdr, and (exit 1) while the domain has a live coordinator or another coordinator's live lease: go to that one instead.
-- Before launching, it seeds that domain's backlog: it creates the backlog if missing, adds `--cwd` to its owned Boundary, and adds each `--item "<title>"` (repeatable) as an open item, unless an item not yet closed already has that title, which it reports as already present. Without `--cwd` it starts in the existing backlog's first owned Boundary path, and refuses when there is none.
-- It launches `<domain>-coordinator` (a `.` becomes `-`, and a long domain is shortened with a hash) in its own unfocused space, tab `<Domain> · No active focus`, with no parent so it outlives you, and its first message starts the coordinate skill for that domain.
+- It seeds the domain's backlog first: creates it if missing, adds `--cwd` to the owned Boundary, and adds each `--item "<title>"` as an open item, skipping a title an unclosed item already has. Without `--cwd` it starts in the backlog's first owned Boundary path.
+- The new coordinator runs in its own unfocused space with no parent, so it outlives you.
 - `--harness`, `--model` and `--effort` follow the Delegate rules ([harness-policy.md](harness-policy.md)), checked against the new domain's harness policy.
 
-It then waits about 120s for the new coordinator to arm the domain's watcher: a live watcher terminal it started, not a leftover one of another coordinator. `ready` exits 0 and names the watcher. `not ready` exits 1 after the backlog is seeded and the coordinator launched, so do not run spawn again (only an error before the launch makes a retry right, and it adds no item twice): when it is still starting or blocked on a dialog (the user answers it in the named tab), the terminal is left running; when it is gone, it ended before arming its watcher, so report that and ask. `--json` prints terminal, space, watcher and status.
+It then waits about 120s for the new coordinator to arm its watcher. `ready` (exit 0) names the watcher. `not ready` (exit 1) comes after the backlog was seeded and the coordinator launched, so report it rather than running spawn again (a retry is right only after an error before the launch). A coordinator still starting or blocked on a dialog keeps running in the named tab for the user to answer; one that is gone ended before arming its watcher, so report that and ask.
 
 Done when spawn prints `ready`, or you have given the user its not-ready line.

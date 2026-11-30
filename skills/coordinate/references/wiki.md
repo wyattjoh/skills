@@ -21,22 +21,22 @@ sources: [item:i4, delegate:fix-watch, commit:wyattjoh/skills@abc1234]
 supersedes: []
 ```
 
-`covers` names the code the page makes claims about. A `repo` slug resolves through the origin remote of each Boundary path (a checkout with no remote is named by its absolute path). A `settled` event carries one `<wiki>` child per page, domain pages first, then shared, holding the page's file path, whose `covers` match a file the delegate changed (committed since its base commit, or left uncommitted, untracked included); with no match it has none.
+`covers` names the code the page makes claims about; a checkout with no remote is named by its absolute path. A `settled` event carries one `<wiki>` child (the page's file path) per page whose `covers` match a file the delegate changed.
 
-Keep `sources` naming where each claim came from (`item:`, `delegate:`, `commit:`, `session:`), never an ignored `.scratch/` report path.
+`sources` names where each claim came from (`item:`, `delegate:`, `commit:`, `session:`); an ignored `.scratch/` report path will not survive, so cite the item or delegate instead.
 
 ## At launch
 
-`coordinate delegate` writes `WIKI.md` beside the delegate's brief, listing each page of your domain wiki and the shared wiki whose `covers` name the delegate's repo (by origin slug, or path when it has no remote) or, for `--cwd`, a `root` containing its folder, with the page's description and those globs. Its first message gains a sentence pointing at `WIKI.md`. Pages without `covers` stay out, and with no matching page neither the file nor the sentence appears.
+`coordinate delegate` writes `WIKI.md` beside the delegate's brief, listing each domain and shared page whose `covers` match the delegate's repo or `--cwd` folder, and its first message points at it. Pages without `covers` stay out of it, so give a page `covers` when delegates touching that code should read it.
 
 ## Lint and commit
 
-`coordinate wiki lint` exits 1 and names each problem: invalid frontmatter, orphan pages (nothing links to them), pages missing from `index.md`, broken `[[links]]`, undated present-tense claims about code (a line naming code with a present-tense verb and no date or commit hash), `covers` globs matching no files (a `repo` naming no Boundary checkout, such as a shared page covering another domain's repo, is skipped, not flagged), and, for a domain wiki, open findings older than 14 days. `coordinate wiki commit -m "<one line>"` runs lint first and refuses (exit 1, nothing committed) until lint is clean, so fix the pages or close the findings and commit again. Lint is mechanical; contradictions between pages stay your judgment.
+`coordinate wiki lint` exits 1 naming each problem (`--help` lists the checks). A `covers` entry whose `repo` names no Boundary checkout, such as a shared page covering another domain's repo, is skipped rather than flagged. `coordinate wiki commit -m "<one line>"` commits only once lint is clean: fix the pages or close the stale findings, and commit again. Lint is mechanical; contradictions between pages stay your judgment.
 
 ## Lint-due
 
-The watcher fires `lint-due` (`due`, and `last`: the last marked lint or `never`) 7 days after the last passing `wiki lint --mark` (or after the wiki was created, before any), once per lapsed week; weeks missed while it was down yield one event. Then run `wiki lint`, fix what it names, close or promote stale findings, read the pages for contradictions and supersede the wrong claim, `wiki commit`, and finish with `wiki lint --mark`, which records today only when lint passes and restarts the clock. `--mark` covers the domain wiki only; `--shared` is refused.
+The watcher fires `lint-due` (`due`, `last`) a week after the last passing `wiki lint --mark`. Done when lint is clean, stale findings are closed or promoted, contradictions between pages are resolved by superseding the wrong claim, the change is committed, and `wiki lint --mark` has restarted the clock. `--mark` covers the domain wiki only.
 
 ## Reading
 
-`coordinate wiki list` prints the domain wiki's pages in index order with type and description (`--json`: their frontmatter, invalid pages and the last lint), and `wiki show <name>` prints one page's frontmatter and body. Both are read-only and never create the wiki; the Backlog panel shows them under Lists as Wiki.
+`coordinate wiki list` prints the domain wiki's pages in index order, and `wiki show <name>` prints one page. Both are read-only.

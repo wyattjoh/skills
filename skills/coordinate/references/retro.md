@@ -4,20 +4,20 @@ Read this when a `settled` event carries `retro="due"`, or when you end a delega
 
 ## When one is due
 
-A `settled` event with `retro="due"` says why in `reason`: `problem` (a problem verdict newer than the session's last retro), `resumes` (two or more), or `every-5th` (the domain's fifth, tenth, ... settled delegate session). It also names the `session`; a re-retro after a later problem verdict adds `since-turn`, the turn of the last retro, so the retro covers only the turns after it. The CLI decides and keeps the markers: each session gets one routine retro at most, and only a newer problem verdict fires again. The decision is made when the settled event is built, so a `--problem` verdict shows on that session's next settle; for a delegate you end right after `verify --problem`, launch the retro yourself with the same command.
+A `settled` event with `retro="due"` names the `session` and says why in `reason`: `problem` (a problem verdict newer than the session's last retro), `resumes` (two or more), or `every-5th` (every fifth settled delegate session in the domain). A re-retro after a later problem verdict adds `since-turn`, so the retro covers only the turns after the last one. The CLI decides when a retro is due; it builds that decision into the next settle, so for a delegate you end right after `verify --problem`, launch the retro yourself.
 
 ## Launch
 
-Pass the source harness (`pi` or `claude`), session ID, cwd, and exact local transcript path when known in the retro arguments. The retro looks the session up once in a session-history tool, confirming the tool name through the active harness's discovery or authoritative tool manifest: atuin threads (`atuin_threads_search`, then `atuin_threads_read`) when the session has them, otherwise Pensieve for the recorded harness. On not-found, use the supplied transcript path; otherwise use the matching local harness store. For Claude Code, the fallback is `~/.local/share/agents/claude/projects/<slug>/`. For Pi, find the session JSONL by its session UUID under `$PI_CODING_AGENT_DIR/sessions/` (the active Profile's Pi directory; `~/.pi/agent/sessions/` only when that variable is unset). Verify the transcript header matches both session ID and cwd before relying on it, and label evidence numbering as local transcript lines when using that fallback.
-
-After you verify the delegate, launch the retro as a read-only delegate filed under the item. Delegate names are limited to 32 characters and may contain only lowercase letters, digits, `-` and `_`; shorten `retro-<name>` to fit when needed.
+After you verify the delegate, launch the retro as a read-only delegate filed under the item. Delegate names allow 32 characters of lowercase letters, digits, `-` and `_`, so shorten `retro-<name>` to fit.
 
 ```sh
 coordinate delegate retro-<name> --task "retro <name>" --no-space --cwd "$(coordinate wiki path)" --skill retro --role retro --args "harness <pi|claude> session <session> cwd <its cwd> transcript <absolute path when known>[ since-turn <n>]" --brief <brief> --item <id>
 ```
 
-It counts against the budget like any delegate. Its brief and REPORT.md sit under the wiki's ignored `.scratch/retro-<name>/`; file each candidate's Markdown detail to a file, then use `coordinate finding add "<title>" --kind opportunity --source retro:<name> --detail-file <path>`. This preserves Markdown literally at the shell boundary. The retro never edits the wiki.
+The retro looks the session up in a session-history tool (atuin threads, else Pensieve) and falls back to the transcript path, so pass it when you can find it: for Claude Code under `~/.local/share/agents/claude/projects/<slug>/`, for Pi the session UUID's JSONL under `$PI_CODING_AGENT_DIR/sessions/` (`~/.pi/agent/sessions/` when that variable is unset). Use a transcript only when its header matches both the session ID and cwd; evidence from it is numbered by local transcript line.
+
+The retro counts against the budget like any delegate. Its brief and REPORT.md sit under the wiki's ignored `.scratch/retro-<name>/`, and it leaves the wiki to you. Its brief tells it to file each candidate as a finding, writing the Markdown detail to a file so the shell passes it literally: `coordinate finding add "<title>" --kind opportunity --source retro:<name> --detail-file <path>`.
 
 ## When it settles
 
-Verify it, write a `type: retro` page ([wiki.md](wiki.md)) carrying the report's substance, with `delegate:retro-<name>` and `session:<session>` in `sources` (the report stays in the ignored `.scratch/`, so never cite its path), `wiki commit`, and end it. The candidates wait for the user as findings.
+Verify it, write a `type: retro` page ([wiki.md](wiki.md)) carrying the report's substance with `delegate:retro-<name>` and `session:<session>` in `sources` (not the report's path, which stays in ignored `.scratch/`), `wiki commit`, and end it. The candidates wait for the user as findings.
