@@ -1,6 +1,6 @@
 # Remote delegates
 
-A delegate started with `--machine <name>` runs on another Herdr machine (a name `hc machine ls` lists). Read this before launching one, verifying or ending one, and when a `machine-unreachable`, `notify` or `delegate-outbox-invalid` event arrives. Everything not named here works as for a local delegate.
+A delegate started with `--machine <name>`, or placed by the policy's default machine ([harness-policy.md](harness-policy.md#machines)), runs on another Herdr machine (a name `hc machine ls` lists). Read this before launching one, verifying or ending one, and when a `machine-unreachable`, `notify` or `delegate-outbox-invalid` event arrives. Everything not named here works as for a local delegate.
 
 ## Launch
 

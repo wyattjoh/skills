@@ -9,13 +9,14 @@ import { h_flex, v_flex } from "gpui-base";
 import { HERDR_ICONS, MENU, TEXT, menuPanel, menuRow } from "@wyattjoh/herdr-ui";
 import type { Theme } from "@wyattjoh/herdr-ui";
 import { GLOBE_ICON, HARNESS_DIALOG } from "./look.ts";
-import { harnessPolicyNotices } from "./model.ts";
+import { harnessPolicyNotices, machineChoices } from "./model.ts";
 import type {
   DelegateHarness,
   HarnessPolicyDraft,
   HarnessPolicyNotice,
   HarnessPolicyState,
   HarnessSelection,
+  MachineReenable,
 } from "./model.ts";
 
 /**
@@ -49,6 +50,9 @@ export type HarnessPolicyEditorModel = {
   toggle: (harness: DelegateHarness, cx: Context) => void;
   setDefault: (harness: DelegateHarness | null, cx: Context) => void;
   setInherit: (inherit: boolean, cx: Context) => void;
+  setAnyMachine: (any: boolean, cx: Context) => void;
+  toggleMachine: (name: string, cx: Context) => void;
+  setDefaultMachine: (name: string | null, cx: Context) => void;
   reload: (cx: Context) => void;
   save: (cx: Context) => void;
   cancel: (cx: Context) => void;
@@ -500,6 +504,13 @@ const sidebar = (t: Theme): Element =>
 const harnessList = (harnesses: readonly DelegateHarness[]): string =>
   harnesses.map((harness) => HARNESS_LABELS[harness]).join(" and ");
 
+// What an override keeps on: its harnesses, then its machines, as one phrase.
+const reenableList = (harnesses: readonly DelegateHarness[], machines: MachineReenable): string =>
+  [
+    ...(harnesses.length > 0 ? [harnessList(harnesses)] : []),
+    ...(machines === "any" ? ["any machine"] : machines.length > 0 ? [machines.join(", ")] : []),
+  ].join(" and ");
+
 // A note under the rows: what an override does against the global policy, or which domains keep
 // a harness the global policy disables. A re-enable is a warning, in the failure color.
 const noticeRow = (t: Theme, notice: HarnessPolicyNotice): Element => {
@@ -507,7 +518,7 @@ const noticeRow = (t: Theme, notice: HarnessPolicyNotice): Element => {
     notice.kind === "reenabled"
       ? [
           "harness-policy-notice-reenabled",
-          `This override enables ${harnessList(notice.harnesses)}, which the global policy disables. Turn on Inherit global to follow it.`,
+          `This override enables ${reenableList(notice.harnesses, notice.machines)}, which the global policy disables. Turn on Inherit global to follow it.`,
           true,
         ]
       : notice.kind === "frozen"
@@ -518,7 +529,7 @@ const noticeRow = (t: Theme, notice: HarnessPolicyNotice): Element => {
           ]
         : [
             `harness-policy-notice-kept-${notice.domain}`,
-            `${notice.domain} keeps ${harnessList(notice.harnesses)} enabled through its own override.`,
+            `${notice.domain} keeps ${reenableList(notice.harnesses, notice.machines)} enabled through its own override.`,
             true,
           ];
   return div()
@@ -596,7 +607,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
         t,
         "harness-policy-row-inherit",
         "Inherit global",
-        "Use the global harness policy for this domain. Turn it off to give the domain its own.",
+        "Use the global harness and machine policy for this domain. Turn it off to give the domain its own.",
         settingsSwitch(
           t,
           "harness-policy-inherit-toggle",
@@ -663,6 +674,76 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
               selection.default === harness,
               editable && selection.enabled.includes(harness) && selection.default !== harness
                 ? (cx) => model.setDefault(harness, cx)
+                : undefined,
+            ),
+          ),
+        ]),
+    ),
+  );
+  const machines = selection.machines;
+  const choices = machineChoices(view.machines, machines);
+  const anyMachine = machines.enabled === "any";
+  const machineOn = (name: string) => machines.enabled === "any" || machines.enabled.includes(name);
+  rows.push(
+    row(
+      t,
+      "harness-policy-row-machines",
+      "Enabled machines",
+      "Herdr machines delegates may start on. A disabled machine is refused, including on resume.",
+      v_flex()
+        .id("harness-policy-machines")
+        .flex_none()
+        .gap(8)
+        .items_end()
+        .children([
+          harnessSwitch(
+            t,
+            "harness-policy-machines-any",
+            "Any machine",
+            anyMachine,
+            editable ? (cx) => model.setAnyMachine(!anyMachine, cx) : undefined,
+            undefined,
+          ),
+          ...choices.map((name) =>
+            harnessSwitch(
+              t,
+              `harness-policy-machine-${name}`,
+              name,
+              machineOn(name),
+              editable && !anyMachine ? (cx) => model.toggleMachine(name, cx) : undefined,
+              undefined,
+            ),
+          ),
+        ]),
+    ),
+    row(
+      t,
+      "harness-policy-row-default-machine",
+      "Default machine",
+      "Where a delegate with its own worktree starts when no machine is named. Only enabled machines can be the default.",
+      v_flex()
+        .id("harness-policy-default-machine")
+        .flex_none()
+        .gap(SETTINGS.segmentGap)
+        .items_end()
+        .children([
+          segment(
+            t,
+            "harness-policy-default-machine-none",
+            "Coordinator's machine",
+            machines.default === null,
+            editable && machines.default !== null
+              ? (cx) => model.setDefaultMachine(null, cx)
+              : undefined,
+          ),
+          ...choices.map((name) =>
+            segment(
+              t,
+              `harness-policy-default-machine-${name}`,
+              name,
+              machines.default === name,
+              editable && machineOn(name) && machines.default !== name
+                ? (cx) => model.setDefaultMachine(name, cx)
                 : undefined,
             ),
           ),

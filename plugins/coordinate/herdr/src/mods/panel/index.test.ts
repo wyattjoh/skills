@@ -75,8 +75,24 @@ const {
 const STATE = "/Users/test/.local/state/coordinate";
 const DOC = `${STATE}/backlogs/alpha.json`;
 const NOW = "2026-11-17T12:00:00.000Z";
-type PolicySelection = { enabled: ("pi" | "claude")[]; default: "pi" | "claude" | null };
-const LEGACY_POLICY: PolicySelection = { enabled: ["pi", "claude"], default: null };
+type PolicyMachines = { enabled: "any" | string[]; default: string | null };
+type PolicySelection = {
+  enabled: ("pi" | "claude")[];
+  default: "pi" | "claude" | null;
+  machines?: PolicyMachines;
+};
+const ANY_MACHINE: PolicyMachines = { enabled: "any", default: null };
+const LEGACY_POLICY: PolicySelection = {
+  enabled: ["pi", "claude"],
+  default: null,
+  machines: ANY_MACHINE,
+};
+// The fixtures leave machines out unless a test is about them: they are then Any machine.
+const withMachines = (selection: PolicySelection) => ({
+  ...selection,
+  machines: selection.machines ?? ANY_MACHINE,
+});
+const KNOWN_MACHINES = { local: "here", others: ["nuc"] };
 
 const policyOutput = (
   options: {
@@ -88,9 +104,9 @@ const policyOutput = (
     override?: PolicySelection | null;
   } = {},
 ): string => {
-  const global = options.global ?? LEGACY_POLICY;
+  const global = withMachines(options.global ?? LEGACY_POLICY);
   const mode = options.mode ?? "inherit";
-  const override = options.override ?? null;
+  const override = options.override ? withMachines(options.override) : null;
   const domain =
     options.domain === undefined
       ? null
@@ -101,9 +117,10 @@ const policyOutput = (
           effective: mode === "replace" && override !== null ? override : global,
         };
   return JSON.stringify({
-    schemaVersion: 1,
+    schemaVersion: 2,
     revision: options.revision ?? 1,
     path: `${STATE}/delegate-harness-policy.json`,
+    machines: KNOWN_MACHINES,
     global: { source: options.source ?? "legacy", policy: global },
     domain,
   });
@@ -4274,19 +4291,32 @@ test("builds scoped policy CLI commands with revision checks", () => {
     ],
   });
   expect(
-    harnessPolicySetCommand(home, undefined, { enabled: [], default: null }, 4).args.slice(4),
+    harnessPolicySetCommand(
+      home,
+      undefined,
+      { enabled: [], default: null, machines: ANY_MACHINE },
+      4,
+    ).args.slice(4),
   ).toEqual([
     "harness-policy",
     "global-set",
     "--enabled",
     "none",
     "--no-default",
+    "--machines",
+    "any",
+    "--no-default-machine",
     "--expected-revision",
     "4",
     "--json",
   ]);
   expect(
-    harnessPolicySetCommand(home, "alpha", { enabled: ["pi"], default: "pi" }, 5).args.slice(4),
+    harnessPolicySetCommand(
+      home,
+      "alpha",
+      { enabled: ["pi"], default: "pi", machines: { enabled: ["nuc", "here"], default: "nuc" } },
+      5,
+    ).args.slice(4),
   ).toEqual([
     "harness-policy",
     "domain-set",
@@ -4295,6 +4325,10 @@ test("builds scoped policy CLI commands with revision checks", () => {
     "pi",
     "--default",
     "pi",
+    "--machines",
+    "nuc,here",
+    "--default-machine",
+    "nuc",
     "--expected-revision",
     "5",
     "--json",
@@ -4317,7 +4351,7 @@ test("validates canonical policy views and classifies stale and older CLI errors
   const invalid = JSON.parse(policyOutput()) as {
     global: { policy: PolicySelection };
   };
-  invalid.global.policy = { enabled: ["pi"], default: "claude" };
+  invalid.global.policy = { enabled: ["pi"], default: "claude", machines: ANY_MACHINE };
   expect(harnessPolicyOutput(JSON.stringify(invalid), undefined)).toBeUndefined();
   expect(harnessPolicyOutput(policyOutput({ domain: "alpha" }), undefined)).toBeUndefined();
   expect(changedHarnessPolicy([`${STATE}/delegate-harness-policy.json`], STATE)).toBe(true);
@@ -4338,7 +4372,9 @@ test("validates canonical policy views and classifies stale and older CLI errors
 
 // What the CLI is asked to write for a selection, built by the same command the panel uses.
 const setArgs = (domain: string | undefined, selection: PolicySelection, revision: number) =>
-  policyCommandArgs(harnessPolicySetCommand("/Users/test", domain, selection, revision).args);
+  policyCommandArgs(
+    harnessPolicySetCommand("/Users/test", domain, withMachines(selection), revision).args,
+  );
 const showArgs = (domain?: string) =>
   domain === undefined
     ? ["harness-policy", "show", "--json"]
@@ -4354,6 +4390,8 @@ test("the Global pane lists enabled harnesses as switches and the default as a s
   expect(ids(root, "harness-policy-row-")).toEqual([
     "harness-policy-row-enabled",
     "harness-policy-row-default",
+    "harness-policy-row-machines",
+    "harness-policy-row-default-machine",
   ]);
   expect(ids(root, "harness-policy-inherit")).toEqual([]);
   expect(text(get(root, "harness-policy-row-enabled"))).toBe(
@@ -4465,6 +4503,37 @@ test("turning Inherit global on previews the global policy the domain will use",
   expect(get(root, "harness-policy-enabled-pi").click).toBe(undefined);
 });
 
+test("the machine rows edit Any machine, each known machine and the default, and Save sends them", async () => {
+  setPolicyOutput(policyOutput({ revision: 4 }));
+  const { ctx, render } = await mountDialog(undefined);
+  let root = render();
+  expect(text(get(root, "harness-policy-row-machines"))).toBe(
+    "Enabled machines Herdr machines delegates may start on. A disabled machine is refused, including on resume. Any machine here nuc",
+  );
+  expect(get(root, "harness-policy-machines-any").styles.bg).toBe(theme().accent);
+  expect(get(root, "harness-policy-machine-nuc").click).toBe(undefined);
+  expect(get(root, "harness-policy-default-machine-none").styles.bg).toBe(theme().accent);
+
+  get(root, "harness-policy-machines-any").click!({}, ctx.cx);
+  get(render(), "harness-policy-machine-here").click!({}, ctx.cx);
+  get(render(), "harness-policy-default-machine-nuc").click!({}, ctx.cx);
+  root = render();
+  expect(get(root, "harness-policy-machines-any").styles.bg).toBe(theme().hover);
+  expect(get(root, "harness-policy-machine-here").styles.bg).toBe(theme().hover);
+  expect(get(root, "harness-policy-machine-nuc").styles.bg).toBe(theme().accent);
+  expect(get(root, "harness-policy-default-machine-nuc").styles.bg).toBe(theme().accent);
+  expect(get(root, "harness-policy-default-machine-here").click).toBe(undefined);
+
+  setPolicyOutput(policyOutput({ revision: 5, source: "configured" }));
+  get(root, "harness-policy-save").click!({}, ctx.cx);
+  await settle();
+  expect(policyWrites()).toEqual([
+    showArgs(),
+    setArgs(undefined, { ...LEGACY_POLICY, machines: { enabled: ["nuc"], default: "nuc" } }, 4),
+    showArgs(),
+  ]);
+});
+
 test("a domain pane starts inherited: Inherit global is on, the other rows and Save are inert", async () => {
   setPolicyOutput(policyOutput({ revision: 7, domain: "alpha" }));
   const { render } = await mountDialog("alpha");
@@ -4475,7 +4544,11 @@ test("a domain pane starts inherited: Inherit global is on, the other rows and S
     "harness-policy-row-inherit",
     "harness-policy-row-enabled",
     "harness-policy-row-default",
+    "harness-policy-row-machines",
+    "harness-policy-row-default-machine",
   ]);
+  expect(get(root, "harness-policy-machines-any").click).toBe(undefined);
+  expect(get(root, "harness-policy-default-machine-nuc").click).toBe(undefined);
   expect(get(root, "harness-policy-inherit-toggle").styles.bg).toBe(theme().accent);
   expect(get(root, "harness-policy-enabled-pi").click).toBe(undefined);
   expect(get(root, "harness-policy-default-pi").click).toBe(undefined);

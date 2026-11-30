@@ -1547,6 +1547,14 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
             // selection alone, so the re-enable list is part of the signature too. An empty list
             // is left out so signatures saved before it existed still match.
             ...(policy.success.reenabled.length > 0 ? { reenabled: policy.success.reenabled } : {}),
+            // Legacy machines are left out for the same reason.
+            ...(policy.success.selection.machines.enabled === "any" &&
+            policy.success.selection.machines.default === null
+              ? {}
+              : { machines: policy.success.selection.machines }),
+            ...(policy.success.reenabledMachines.length > 0
+              ? { reenabledMachines: policy.success.reenabledMachines }
+              : {}),
           })
         : `error:${policy.failure.message}`;
       if (
@@ -1556,13 +1564,32 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       ) {
         if (Result.isSuccess(policy)) {
           const enabled = policy.success.selection.enabled.join(", ") || "none";
+          const machines = policy.success.selection.machines;
+          const reenabledMachines = policy.success.reenabledMachines;
           lines.push(
             watchEvent("harness-policy", {
               domain: options.domain,
               enabled,
               default: policy.success.selection.default ?? "none",
+              // Machine attributes appear once a machine policy exists anywhere in the effective
+              // selection or its re-enables, so a harness-only setup reads as before.
+              ...(machines.enabled === "any" &&
+              machines.default === null &&
+              reenabledMachines.length === 0
+                ? {}
+                : {
+                    machines:
+                      machines.enabled === "any" ? "any" : machines.enabled.join(", ") || "none",
+                    "default-machine": machines.default ?? "none",
+                  }),
               ...(policy.success.source === "domain"
                 ? { reenabled: policy.success.reenabled.join(", ") || "none" }
+                : {}),
+              ...(policy.success.source === "domain" && reenabledMachines.length > 0
+                ? {
+                    "reenabled-machines":
+                      reenabledMachines === "any" ? "any" : reenabledMachines.join(", "),
+                  }
                 : {}),
             }),
           );

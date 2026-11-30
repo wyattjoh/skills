@@ -79,6 +79,10 @@ import {
   policyDialogSpec,
   readDocument,
   seedHarnessPolicyDraft,
+  machineChoices,
+  machinesWithAny,
+  machinesWithDefault,
+  machinesWithToggle,
   overridingDomains,
   domainOverrides,
   rebaseHarnessPolicyDraft,
@@ -99,6 +103,7 @@ import type {
   HarnessPolicyState,
   HarnessSelection,
   HarnessPolicyDraft,
+  MachineSelection,
   HarnessPolicyDraftEntry,
   ItemGroup,
   ListedBacklog,
@@ -2163,6 +2168,7 @@ export default class Panel extends View {
       {
         ...draft,
         selection: {
+          ...draft.selection,
           enabled: (["pi", "claude"] as const).filter((entry) => enabled.has(entry)),
           default:
             draft.selection.default === harness && !enabled.has(harness)
@@ -2188,9 +2194,26 @@ export default class Panel extends View {
     )
       return;
     this.storePolicyDraft(
-      { ...draft, selection: { enabled: [...draft.selection.enabled], default: defaultHarness } },
+      { ...draft, selection: { ...draft.selection, default: defaultHarness } },
       cx,
     );
+  }
+
+  // The machine rows edit the same draft: Any machine, one machine's switch, the default machine.
+  editPolicyMachines(
+    domain: string | undefined,
+    change: (machines: MachineSelection, choices: string[]) => MachineSelection,
+    cx: Context,
+  ) {
+    const draft = this.editablePolicyDraft(domain);
+    const view = this.policyViewFor(domain);
+    if (draft === undefined || draft.inherit || view === undefined) return;
+    const machines = change(
+      draft.selection.machines,
+      machineChoices(view.machines, draft.selection.machines),
+    );
+    if (machines === draft.selection.machines) return;
+    this.storePolicyDraft({ ...draft, selection: { ...draft.selection, machines } }, cx);
   }
 
   // The Inherit global switch is part of the draft: off keeps the effective policy as the
@@ -2354,6 +2377,16 @@ export default class Panel extends View {
       toggle: (harness, cx) => this.toggleHarnessPolicy(domain, harness, cx),
       setDefault: (harness, cx) => this.setHarnessPolicyDefault(domain, harness, cx),
       setInherit: (inherit, cx) => this.setHarnessPolicyInherit(domain, inherit, cx),
+      setAnyMachine: (any, cx) =>
+        this.editPolicyMachines(
+          domain,
+          (machines, choices) => machinesWithAny(machines, any, choices),
+          cx,
+        ),
+      toggleMachine: (name, cx) =>
+        this.editPolicyMachines(domain, (machines) => machinesWithToggle(machines, name), cx),
+      setDefaultMachine: (name, cx) =>
+        this.editPolicyMachines(domain, (machines) => machinesWithDefault(machines, name), cx),
       reload: (cx) => this.reloadHarnessPolicy(domain, cx),
       save: (cx) => this.saveHarnessPolicy(domain, cx),
       cancel: (cx) => this.requestPolicyClose(cx),

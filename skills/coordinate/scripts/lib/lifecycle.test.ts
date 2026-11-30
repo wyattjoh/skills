@@ -1870,6 +1870,36 @@ describe("resume policy", () => {
     expect(fake.calls).toEqual([]);
     expect(existsSync(recordPath)).toBe(true);
   });
+
+  it("refuses a recorded machine the policy now disables", async () => {
+    const state = dir();
+    const cfg = await config(state);
+    await Effect.runPromise(
+      writeEnded(state, {
+        name: "fix-b",
+        domain: "app",
+        session: "s-2",
+        program: "pi",
+        cwd: state,
+        machine: "strix",
+        ended_at: "2026-11-17T00:00:00.000Z",
+      }),
+    );
+    await Effect.runPromise(
+      setHarnessPolicy(cfg, {
+        scope: "global",
+        domain: undefined,
+        selection: { machines: { enabled: [FAKE_CORE], default: null } },
+        expectedRevision: 0,
+        json: true,
+      }),
+    );
+    const fake = fakeProc(() => ok(""));
+    const error = await failureOf(resumeDelegate(cfg, "fix-b", undefined), fake.layer);
+    expect(messageOf(error)).toBe(
+      "cannot resume fix-b: its machine strix is disabled by global policy for app; enable it explicitly before resuming",
+    );
+  });
 });
 
 describe("endDelegate", () => {

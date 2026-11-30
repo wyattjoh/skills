@@ -11,6 +11,7 @@ import {
   tempDir,
   writeState,
 } from "./lib/fixture.ts";
+import { FAKE_CORE } from "./lib/proc.ts";
 import { keys } from "./lib/state-store.ts";
 
 const made: string[] = [];
@@ -1064,11 +1065,13 @@ eachBackend("coordinate CLI harness policy", () => {
     delete localEnv.HC_TERMINAL_ID;
     const legacy = JSON.parse(run(["harness-policy", "show", "--json"], localEnv).stdout);
     expect(legacy.revision).toBe(0);
+    const anyMachine = { enabled: "any", default: null };
     expect(legacy.global).toEqual({
       source: "legacy",
-      policy: { enabled: ["pi", "claude"], default: null },
+      policy: { enabled: ["pi", "claude"], default: null, machines: anyMachine },
       reenabledBy: [],
     });
+    expect(legacy.machines).toEqual({ local: FAKE_CORE, others: ["strix"] });
 
     const global = run(
       [
@@ -1105,9 +1108,10 @@ eachBackend("coordinate CLI harness policy", () => {
     expect(JSON.parse(domain.stdout).domain).toEqual({
       name: "app",
       mode: "replace",
-      override: { enabled: ["claude"], default: "claude" },
-      effective: { enabled: ["claude"], default: "claude" },
+      override: { enabled: ["claude"], default: "claude", machines: anyMachine },
+      effective: { enabled: ["claude"], default: "claude", machines: anyMachine },
       reenabled: [],
+      reenabledMachines: [],
     });
 
     const stale = run(
@@ -1133,6 +1137,53 @@ eachBackend("coordinate CLI harness policy", () => {
     expect(reset.exit).toBe(0);
     expect(JSON.parse(reset.stdout).domain.mode).toBe("inherit");
     expect(JSON.parse(reset.stdout).revision).toBe(3);
+
+    const machines = run(
+      [
+        "harness-policy",
+        "global-set",
+        "--machines",
+        "strix,local",
+        "--default-machine",
+        "strix",
+        "--expected-revision",
+        "3",
+        "--json",
+      ],
+      localEnv,
+    );
+    expect(machines.exit).toBe(0);
+    expect(JSON.parse(machines.stdout).global.policy).toEqual({
+      enabled: ["pi", "claude"],
+      default: null,
+      machines: { enabled: [FAKE_CORE, "strix"].toSorted(), default: "strix" },
+    });
+
+    const unknown = run(
+      [
+        "harness-policy",
+        "global-set",
+        "--machines",
+        "nowhere",
+        "--no-default-machine",
+        "--expected-revision",
+        "4",
+      ],
+      localEnv,
+    );
+    expect(unknown.exit).toBe(1);
+    expect(unknown.stderr).toBe(
+      `refused: unknown Herdr machine nowhere; known machines: ${[FAKE_CORE, "strix"].toSorted().join(", ")}\n`,
+    );
+
+    const lonely = run(
+      ["harness-policy", "global-set", "--default-machine", "strix", "--expected-revision", "4"],
+      localEnv,
+    );
+    expect(lonely.exit).toBe(1);
+    expect(lonely.stderr).toBe(
+      "refused: --default-machine and --no-default-machine need --machines\n",
+    );
   }, 30_000);
 });
 

@@ -7,6 +7,7 @@ import { resolveConfig } from "./config.ts";
 import {
   HarnessPolicyError,
   LEGACY_HARNESS_SELECTION,
+  LEGACY_MACHINE_SELECTION,
   harnessPolicyPath,
   requireRecordedHarnessEnabled,
   resetHarnessPolicy,
@@ -14,6 +15,9 @@ import {
   resolveHarnessForLaunch,
   setHarnessPolicy,
   showHarnessPolicy,
+  reenabledMachines,
+  requireRecordedMachineEnabled,
+  resolveMachineForLaunch,
   type HarnessSelection,
 } from "./harness-policy.ts";
 import { Refused } from "./fleet.ts";
@@ -39,6 +43,7 @@ const selection = (
 ): HarnessSelection => ({
   enabled,
   default: defaultHarness,
+  machines: LEGACY_MACHINE_SELECTION,
 });
 
 const readView = async (config: Awaited<ReturnType<typeof setup>>["config"], domain?: string) =>
@@ -52,9 +57,10 @@ describe("delegate harness policy store", () => {
     const { config, path } = await setup();
     const global = await readView(config);
     expect(global).toEqual({
-      schemaVersion: 1,
+      schemaVersion: 2,
       revision: 0,
       path,
+      machines: { local: null, others: [] },
       global: { source: "legacy", policy: LEGACY_HARNESS_SELECTION, reenabledBy: [] },
       domain: null,
     });
@@ -66,6 +72,7 @@ describe("delegate harness policy store", () => {
         override: null,
         effective: LEGACY_HARNESS_SELECTION,
         reenabled: [],
+        reenabledMachines: [],
       },
     });
   });
@@ -115,9 +122,10 @@ describe("delegate harness policy store", () => {
       }),
     );
     expect(await readView(config, "app")).toEqual({
-      schemaVersion: 1,
+      schemaVersion: 2,
       revision: 1,
       path,
+      machines: { local: null, others: [] },
       global: { source: "configured", policy: globalSelection, reenabledBy: [] },
       domain: {
         name: "app",
@@ -125,6 +133,7 @@ describe("delegate harness policy store", () => {
         override: null,
         effective: globalSelection,
         reenabled: [],
+        reenabledMachines: [],
       },
     });
 
@@ -146,8 +155,11 @@ describe("delegate harness policy store", () => {
       override,
       effective: override,
       reenabled: ["pi"],
+      reenabledMachines: [],
     });
-    expect(replaced.global.reenabledBy).toEqual([{ domain: "app", harnesses: ["pi"] }]);
+    expect(replaced.global.reenabledBy).toEqual([
+      { domain: "app", harnesses: ["pi"], machines: [] },
+    ]);
 
     await Effect.runPromise(resetHarnessPolicy(config, "app", 2, true));
     expect((await readView(config, "app")).domain).toEqual({
@@ -156,6 +168,7 @@ describe("delegate harness policy store", () => {
       override: null,
       effective: globalSelection,
       reenabled: [],
+      reenabledMachines: [],
     });
     expect((await readView(config)).revision).toBe(3);
     expect(statSync(path).mode & 0o777).toBe(0o600);
@@ -288,8 +301,31 @@ describe("delegate harness policy store", () => {
 
   it("refuses malformed, unsupported, or semantically invalid policy documents", async () => {
     const invalid = [
-      { schemaVersion: 2, revision: 1, domains: {} },
+      { schemaVersion: 3, revision: 1, domains: {} },
       { schemaVersion: 1, revision: 1, domains: {}, surprise: true },
+      {
+        schemaVersion: 1,
+        revision: 1,
+        global: { enabled: ["pi"], default: null, machines: { enabled: "any", default: null } },
+        domains: {},
+      },
+      { schemaVersion: 2, revision: 1, global: { enabled: ["pi"], default: null }, domains: {} },
+      {
+        schemaVersion: 2,
+        revision: 1,
+        global: {
+          enabled: ["pi"],
+          default: null,
+          machines: { enabled: ["nuc"], default: "studio" },
+        },
+        domains: {},
+      },
+      {
+        schemaVersion: 2,
+        revision: 1,
+        global: { enabled: ["pi"], default: null, machines: { enabled: ["a b"], default: null } },
+        domains: {},
+      },
       { schemaVersion: 1, revision: 1, global: { enabled: ["codex"], default: null }, domains: {} },
       {
         schemaVersion: 1,
@@ -333,5 +369,142 @@ describe("delegate harness policy store", () => {
     );
     expect(error instanceof HarnessPolicyError).toBe(true);
     expect(readFileSync(path, "utf8")).toBe(text);
+  });
+
+  it("reads a version 1 file as legacy machines and saves version 2 on the next write", async () => {
+    const { config, path } = await setup();
+    writeFileSync(
+      path,
+      JSON.stringify({
+        schemaVersion: 1,
+        revision: 4,
+        global: { enabled: ["pi"], default: "pi" },
+        domains: {},
+      }),
+    );
+    expect((await readView(config)).global.policy).toEqual(selection(["pi"], "pi"));
+    await Effect.runPromise(
+      setHarnessPolicy(config, {
+        scope: "global",
+        domain: undefined,
+        selection: { machines: { enabled: ["nuc", "core"], default: "nuc" } },
+        expectedRevision: 4,
+        json: true,
+      }),
+    );
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+      schemaVersion: 2,
+      revision: 5,
+      global: {
+        enabled: ["pi"],
+        default: "pi",
+        machines: { enabled: ["core", "nuc"], default: "nuc" },
+      },
+      domains: {},
+    });
+  });
+
+  it("keeps the part a set leaves out, starting a new domain replacement from global", async () => {
+    const { config } = await setup();
+    await Effect.runPromise(createDocument(config, "app"));
+    const machines = { enabled: ["nuc"], default: "nuc" };
+    await Effect.runPromise(
+      setHarnessPolicy(config, {
+        scope: "global",
+        domain: undefined,
+        selection: { enabled: ["claude"], default: "claude", machines },
+        expectedRevision: 0,
+        json: true,
+      }),
+    );
+    await Effect.runPromise(
+      setHarnessPolicy(config, {
+        scope: "domain",
+        domain: "app",
+        selection: { enabled: ["pi"], default: "pi" },
+        expectedRevision: 1,
+        json: true,
+      }),
+    );
+    expect((await readView(config, "app")).domain.override).toEqual({
+      enabled: ["pi"],
+      default: "pi",
+      machines,
+    });
+    const partial = await failureOf(
+      setHarnessPolicy(config, {
+        scope: "global",
+        domain: undefined,
+        selection: { enabled: ["pi"] },
+        expectedRevision: 2,
+        json: true,
+      }),
+    );
+    expect(partial instanceof Refused).toBe(true);
+    const empty = await failureOf(
+      setHarnessPolicy(config, {
+        scope: "global",
+        domain: undefined,
+        selection: {},
+        expectedRevision: 2,
+        json: true,
+      }),
+    );
+    expect(empty instanceof Refused).toBe(true);
+  });
+
+  it("places a launch by explicit machine, then the default when it applies, then the caller", async () => {
+    const { config } = await setup();
+    const launch = (requested: string | undefined, defaultApplies: boolean) =>
+      resolveMachineForLaunch(config, "app", {
+        requested,
+        caller: "core",
+        core: "core",
+        defaultApplies,
+      });
+    expect(await Effect.runPromise(launch(undefined, true))).toBe("core");
+    expect(await Effect.runPromise(launch("nuc", true))).toBe("nuc");
+
+    await Effect.runPromise(
+      setHarnessPolicy(config, {
+        scope: "global",
+        domain: undefined,
+        selection: { machines: { enabled: ["nuc", "studio"], default: "nuc" } },
+        expectedRevision: 0,
+        json: true,
+      }),
+    );
+    expect(await Effect.runPromise(launch(undefined, true))).toBe("nuc");
+    expect(await Effect.runPromise(launch("studio", true))).toBe("studio");
+    const here = await failureOf(launch(undefined, false));
+    expect(here instanceof Refused && here.message).toBe(
+      "machine core is disabled by global policy for app; enabled machines: nuc, studio; pass --machine with an enabled machine",
+    );
+    const named = await failureOf(launch("core", true));
+    expect(named instanceof Refused && named.message).toBe(
+      "machine core is disabled by global policy for app; enabled machines: nuc, studio",
+    );
+    await Effect.runPromise(requireRecordedMachineEnabled(config, "app", "nuc", "core", "fix"));
+    const resume = await failureOf(
+      requireRecordedMachineEnabled(config, "app", "core", "core", "fix"),
+    );
+    expect(resume instanceof Refused && resume.message).toBe(
+      "cannot resume fix: its machine core is disabled by global policy for app; enable it explicitly before resuming",
+    );
+  });
+
+  it("names the machines a replacement enables that global disables", () => {
+    expect(
+      reenabledMachines({ enabled: "any", default: null }, { enabled: ["nuc"], default: null }),
+    ).toBe("any");
+    expect(
+      reenabledMachines(
+        { enabled: ["nuc", "pi5"], default: null },
+        { enabled: ["nuc"], default: null },
+      ),
+    ).toEqual(["pi5"]);
+    expect(
+      reenabledMachines({ enabled: ["pi5"], default: null }, { enabled: "any", default: null }),
+    ).toEqual([]);
   });
 });

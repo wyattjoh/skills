@@ -39,8 +39,12 @@ import {
   resetHarnessPolicy,
   setHarnessPolicy,
   showHarnessPolicy,
+  canonicalMachineSelection,
+  knownMachines,
+  validMachineName,
   type DelegateHarness,
-  type HarnessSelection,
+  type HarnessSelectionInput,
+  type MachineSelection,
 } from "./lib/harness-policy.ts";
 import {
   answerDomain,
@@ -246,11 +250,11 @@ const parsePolicyRevision = (value: string): Effect.Effect<number, Refused> => {
   return Effect.succeed(Number(value));
 };
 
-const parseHarnessSelection = (
+const parseHarnessPair = (
   enabledInput: string,
   defaultInput: string | undefined,
   noDefault: boolean,
-): Effect.Effect<HarnessSelection, Refused> => {
+): Effect.Effect<{ enabled: DelegateHarness[]; default: DelegateHarness | null }, Refused> => {
   if ((defaultInput !== undefined) === noDefault)
     return Effect.fail(new Refused({ message: "pass exactly one of --default or --no-default" }));
   const values =
@@ -275,6 +279,104 @@ const parseHarnessSelection = (
   if (defaultHarness !== null && !enabled.includes(defaultHarness))
     return Effect.fail(new Refused({ message: "--default must also be listed in --enabled" }));
   return Effect.succeed({ enabled, default: defaultHarness });
+};
+
+const parseMachineSelection = (
+  machinesInput: string,
+  defaultInput: string | undefined,
+  noDefault: boolean,
+): Effect.Effect<MachineSelection, Refused> => {
+  if ((defaultInput !== undefined) === noDefault)
+    return Effect.fail(
+      new Refused({ message: "pass exactly one of --default-machine or --no-default-machine" }),
+    );
+  if (defaultInput !== undefined && !validMachineName(defaultInput))
+    return Effect.fail(new Refused({ message: `${defaultInput} is not a machine name` }));
+  if (machinesInput === "any")
+    return Effect.succeed({ enabled: "any", default: defaultInput ?? null });
+  const values =
+    machinesInput === "none" ? [] : machinesInput.split(",").map((value) => value.trim());
+  if (values.some((value) => !validMachineName(value)))
+    return Effect.fail(
+      new Refused({
+        message: "--machines must be any, none, or a comma-separated list of Herdr machine names",
+      }),
+    );
+  if (new Set(values).size !== values.length)
+    return Effect.fail(new Refused({ message: "--machines must not repeat a machine" }));
+  return Effect.succeed({ enabled: values, default: defaultInput ?? null });
+};
+
+type PolicySetFlags = {
+  enabled: Option.Option<string>;
+  defaultHarness: Option.Option<DelegateHarness>;
+  noDefault: boolean;
+  machines: Option.Option<string>;
+  defaultMachine: Option.Option<string>;
+  noDefaultMachine: boolean;
+};
+
+// A set replaces the harness pair, the machines, or both; a group left out keeps the scope's
+// current effective value. Machine names are canonicalized and checked against Herdr.
+const parsePolicySet = (flags: PolicySetFlags) =>
+  Effect.gen(function* () {
+    const enabled = Option.getOrUndefined(flags.enabled);
+    const defaultHarness = Option.getOrUndefined(flags.defaultHarness);
+    const machines = Option.getOrUndefined(flags.machines);
+    const defaultMachine = Option.getOrUndefined(flags.defaultMachine);
+    const harnessGiven = enabled !== undefined || defaultHarness !== undefined || flags.noDefault;
+    const machinesGiven =
+      machines !== undefined || defaultMachine !== undefined || flags.noDefaultMachine;
+    if (!harnessGiven && !machinesGiven)
+      return yield* new Refused({
+        message:
+          "pass --enabled with --default or --no-default, --machines with --default-machine or --no-default-machine, or both",
+      });
+    if (harnessGiven && enabled === undefined)
+      return yield* new Refused({ message: "--default and --no-default need --enabled" });
+    if (machinesGiven && machines === undefined)
+      return yield* new Refused({
+        message: "--default-machine and --no-default-machine need --machines",
+      });
+    const pair =
+      enabled === undefined
+        ? undefined
+        : yield* parseHarnessPair(enabled, defaultHarness, flags.noDefault);
+    const machineSelection =
+      machines === undefined
+        ? undefined
+        : yield* canonicalMachineSelection(
+            yield* parseMachineSelection(machines, defaultMachine, flags.noDefaultMachine),
+          );
+    return {
+      ...pair,
+      ...(machineSelection === undefined ? {} : { machines: machineSelection }),
+    } satisfies HarnessSelectionInput;
+  });
+
+const policySetFlags = {
+  enabled: optionalStringFlag(
+    "enabled",
+    "complete enabled harness set: pi, claude, pi,claude, or none (with --default or --no-default)",
+  ),
+  defaultHarness: optionalChoiceFlag(
+    "default",
+    DELEGATE_HARNESSES,
+    "default harness, which must also be enabled",
+  ),
+  noDefault: booleanFlag("no-default", "leave the default harness unset"),
+  machines: optionalStringFlag(
+    "machines",
+    "complete enabled machine set: any, none, or comma-separated Herdr machine names (with --default-machine or --no-default-machine)",
+  ),
+  defaultMachine: optionalStringFlag(
+    "default-machine",
+    "machine a --repo launch without --machine starts on, which must also be enabled",
+  ),
+  noDefaultMachine: booleanFlag(
+    "no-default-machine",
+    "launch on the coordinator's own machine when --machine is omitted",
+  ),
 };
 
 const repeatedStringFlag = (name: string, description: string) =>
@@ -1248,24 +1350,20 @@ const harnessPolicyShowCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      showHarnessPolicy(config, Option.getOrUndefined(options.domain), options.json),
+      Effect.flatMap(options.json ? knownMachines() : Effect.succeed(undefined), (machines) =>
+        showHarnessPolicy(config, Option.getOrUndefined(options.domain), options.json, machines),
+      ),
     ),
 ).pipe(
   Command.withDescription(
-    "show the global harness policy and, optionally, one domain's inherited or replacement policy",
+    "show the global harness and machine policy and, optionally, one domain's inherited or replacement policy; --json also lists the machines Herdr knows",
   ),
 );
 
 const harnessPolicyGlobalSetCommand = Command.make(
   "global-set",
   {
-    enabled: stringFlag("enabled", "complete enabled set: pi, claude, pi,claude, or none"),
-    defaultHarness: optionalChoiceFlag(
-      "default",
-      DELEGATE_HARNESSES,
-      "default harness, which must also be enabled",
-    ),
-    noDefault: booleanFlag("no-default", "leave the default unset"),
+    ...policySetFlags,
     expectedRevision: stringFlag(
       "expected-revision",
       "revision from the latest harness-policy show",
@@ -1276,11 +1374,7 @@ const harnessPolicyGlobalSetCommand = Command.make(
     execute((config) =>
       Effect.gen(function* () {
         const expectedRevision = yield* parsePolicyRevision(options.expectedRevision);
-        const selection = yield* parseHarnessSelection(
-          options.enabled,
-          Option.getOrUndefined(options.defaultHarness),
-          options.noDefault,
-        );
+        const selection = yield* parsePolicySet(options);
         return yield* setHarnessPolicy(config, {
           scope: "global",
           domain: undefined,
@@ -1290,19 +1384,17 @@ const harnessPolicyGlobalSetCommand = Command.make(
         });
       }),
     ),
-).pipe(Command.withDescription("replace the complete global harness policy"));
+).pipe(
+  Command.withDescription(
+    "replace the global harness selection, machine selection, or both; a part left out is kept",
+  ),
+);
 
 const harnessPolicyDomainSetCommand = Command.make(
   "domain-set",
   {
     domain: argument("domain", "existing domain to give a complete replacement policy"),
-    enabled: stringFlag("enabled", "complete enabled set: pi, claude, pi,claude, or none"),
-    defaultHarness: optionalChoiceFlag(
-      "default",
-      DELEGATE_HARNESSES,
-      "default harness, which must also be enabled",
-    ),
-    noDefault: booleanFlag("no-default", "leave the default unset"),
+    ...policySetFlags,
     expectedRevision: stringFlag(
       "expected-revision",
       "revision from the latest harness-policy show",
@@ -1313,11 +1405,7 @@ const harnessPolicyDomainSetCommand = Command.make(
     execute((config) =>
       Effect.gen(function* () {
         const expectedRevision = yield* parsePolicyRevision(options.expectedRevision);
-        const selection = yield* parseHarnessSelection(
-          options.enabled,
-          Option.getOrUndefined(options.defaultHarness),
-          options.noDefault,
-        );
+        const selection = yield* parsePolicySet(options);
         return yield* setHarnessPolicy(config, {
           scope: "domain",
           domain: options.domain,
@@ -1327,7 +1415,11 @@ const harnessPolicyDomainSetCommand = Command.make(
         });
       }),
     ),
-).pipe(Command.withDescription("replace one domain's complete harness policy"));
+).pipe(
+  Command.withDescription(
+    "give one domain a complete replacement policy; a part left out starts from its current effective value",
+  ),
+);
 
 const harnessPolicyDomainResetCommand = Command.make(
   "domain-reset",
@@ -1350,7 +1442,7 @@ const harnessPolicyDomainResetCommand = Command.make(
 
 const harnessPolicyCommand = Command.make("harness-policy").pipe(
   Command.withDescription(
-    "read and edit the local versioned delegate harness policy enforced for new launches, resumes and queued retries",
+    "read and edit the local versioned delegate harness and machine policy enforced for new launches, resumes and queued retries",
   ),
   Command.withSubcommands([
     harnessPolicyShowCommand,

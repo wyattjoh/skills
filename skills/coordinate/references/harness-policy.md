@@ -1,6 +1,6 @@
-# Delegate harness policy
+# Delegate harness and machine policy
 
-Coordinate stores the user's local delegate-harness choices in `<state_dir>/delegate-harness-policy.json`, where `state_dir` comes from `COORDINATE_CONFIG` or defaults to `~/.local/state/coordinate`. The file is shared by domains using that same state directory. It is not repository policy and does not sync by itself.
+Coordinate stores the user's local delegate-harness and machine choices in `<state_dir>/delegate-harness-policy.json`, where `state_dir` comes from `COORDINATE_CONFIG` or defaults to `~/.local/state/coordinate`. The file is shared by domains using that same state directory. It is not repository policy and does not sync by itself.
 
 ## Effective behavior
 
@@ -8,7 +8,16 @@ Only Pi and Claude are represented. A missing policy file preserves the legacy s
 
 Policy state is checked before launch side effects. Invalid policy files fail closed. A queued retry must pass the same authorized `--harness` explicitly, then rechecks current policy and capacity; a refused retry leaves its queue entry intact. `--over-budget` affects only the capacity limit and never bypasses harness policy.
 
-Resume uses the harness recorded for the ended session and refuses if that harness is currently disabled. It never substitutes the current default. Policy edits affect later launches and resumes only; they do not stop, relabel, or otherwise change running sessions. `coordinate start` and `coordinate status --resume` show effective policy. The existing watcher coalesces policy notifications and sends them only to domains whose effective enabled/default selection, or the list of harnesses their override enables that global disables, changed; a domain with an override gets a `reenabled` attribute on that event. The Backlog panel's header cog opens a settings window on the global defaults (on Domains) or the current domain (on a domain page), with an Inherit global switch per domain; Save writes the changes through the same `harness-policy` commands and revision checks. Its domain pane warns when an override enables a harness global disables and notes when an override only copies global (it will not follow later global changes), and its global pane names each domain whose override keeps a harness that global disables. There is no Codex adapter.
+Resume uses the harness and machine recorded for the ended session and refuses if either is currently disabled. It never substitutes the current default. Policy edits affect later launches and resumes only; they do not stop, relabel, or otherwise change running sessions. `coordinate start` and `coordinate status --resume` show effective policy. The existing watcher coalesces policy notifications and sends them only to domains whose effective enabled/default selection (harnesses and machines), or the list of harnesses or machines their override enables that global disables, changed; a domain with an override gets a `reenabled` attribute on that event. Once any machine policy applies, the event also carries `machines` and `default-machine`, and an override that re-enables machines adds `reenabled-machines`. The Backlog panel's header cog opens a settings window on the global defaults (on Domains) or the current domain (on a domain page), with an Inherit global switch per domain; Save writes the changes through the same `harness-policy` commands and revision checks. The machine rows (Enabled machines, with Any machine then each machine `show --json` lists, and Default machine) sit under the harness rows and follow the same Inherit global switch. Its domain pane warns when an override enables a harness or machine global disables and notes when an override only copies global (it will not follow later global changes), and its global pane names each domain whose override keeps a harness or machine that global disables. There is no Codex adapter.
+
+## Machines
+
+A selection's machines say where delegates may start: `any` machine (the legacy value) or a list of Herdr machine names, plus an optional default machine. Names are stored canonically: `local` and this host's hostname become this core's Herdr name, and a set refuses a name neither this core nor `hc machine ls` knows.
+
+- `--machine <name>` naming a disabled machine is refused, as is a launch on the coordinator's own machine when that machine is disabled.
+- A coordinator's `--repo` launch that gets its own space and omits `--machine` starts on the default machine when there is one, so [remote.md](remote.md) applies when the default is another machine. `--cwd`, `--worktree` and `--no-space` launches, and child reviews, ignore the default and start on the caller's machine.
+- A queued retry still needs the machine it was queued for; pass the same `--machine` when the default has changed since.
+- Coordinator spawns are not governed by machine policy.
 
 ## Models and harness quirks
 
@@ -21,9 +30,9 @@ These follow the delegate's harness, whichever harness the coordinator runs in.
 
 ## Policy document
 
-A saved file has `schemaVersion: 1`, a positive integer `revision`, a required `domains` object, and an optional `global` selection. A selection is the complete value `{ "enabled": ["pi", "claude"], "default": "pi" }`; the default is `null` or an enabled harness. The enabled list may be empty. Unknown fields, versions, harnesses, malformed selections, duplicate harnesses, and defaults outside the enabled set make the file invalid. Invalid state is reported as an error and is never replaced with legacy defaults.
+A saved file has `schemaVersion: 2`, a positive integer `revision`, a required `domains` object, and an optional `global` selection. A selection is the complete value `{ "enabled": ["pi", "claude"], "default": "pi", "machines": { "enabled": "any", "default": null } }`; the harness default is `null` or an enabled harness, and the machine default is `null` (the coordinator's own machine) or an enabled machine. Either enabled list may be empty. A version 1 file (selections without `machines`) still reads, with legacy machines, and the next write saves it as version 2; an older CLI then refuses the file rather than misreading it. Unknown fields, versions, harnesses, malformed selections or machine names, duplicates, and defaults outside the enabled set make the file invalid. Invalid state is reported as an error and is never replaced with legacy defaults.
 
-When `global` is absent, the effective global selection is the legacy Pi-and-Claude-enabled, no-default value. A domain omitted from `domains` inherits that global selection. An entry in `domains` replaces the whole selection; it does not merge with global values, so a domain override can enable a harness the global policy disables. Text views then print a warning naming the `coordinate harness-policy domain-reset <domain> --expected-revision <n>` command that restores inheritance, with one note per such domain on the global view and `global-set`. `coordinate harness-policy show --domain <domain>` reports the source, mode, effective value, file path, and revision; its JSON carries `domain.reenabled` (the harnesses the override enables that global disables, empty when none) and `global.reenabledBy` (each domain with a non-empty list).
+When `global` is absent, the effective global selection is the legacy Pi-and-Claude-enabled, no-default value. A domain omitted from `domains` inherits that global selection. An entry in `domains` replaces the whole selection, harnesses and machines together; it does not merge with global values, so a domain override can enable a harness or machine the global policy disables. Text views then print a warning naming the `coordinate harness-policy domain-reset <domain> --expected-revision <n>` command that restores inheritance, with one note per such domain on the global view and `global-set`. `coordinate harness-policy show --domain <domain>` reports the source, mode, effective value, file path, and revision; its JSON carries `domain.reenabled` and `domain.reenabledMachines` (the harnesses and machines the override enables that global disables, empty when none; `any` when the override allows every machine and global lists some), `global.reenabledBy` (each domain with either list non-empty), and `machines` (`{ local, others }`, the machines Herdr knows, for an editor; empty when Herdr could not be asked).
 
 ## Commands
 
@@ -34,10 +43,11 @@ coordinate harness-policy show --json
 coordinate harness-policy show --domain <domain> --json
 coordinate harness-policy global-set --enabled pi,claude --default pi --expected-revision <revision>
 coordinate harness-policy domain-set <domain> --enabled claude --default claude --expected-revision <revision>
+coordinate harness-policy global-set --machines nuc,studio --default-machine nuc --expected-revision <revision>
 coordinate harness-policy domain-reset <domain> --expected-revision <revision>
 ```
 
-Use `--enabled none --no-default` for an empty enabled set. Specify exactly one of `--default <pi|claude>` or `--no-default`. `global-set` and `domain-set` replace the complete selection for their scope. A domain replacement can be set only for an existing domain. `domain-reset` removes a replacement and restores inheritance; it can also clear an orphaned entry left by manual state editing.
+Use `--enabled none --no-default` for an empty enabled set. With `--enabled`, specify exactly one of `--default <pi|claude>` or `--no-default`; with `--machines any|none|<a,b>`, exactly one of `--default-machine <name>` or `--no-default-machine`. Give the harness group, the machine group, or both: a group left out keeps the scope's current effective value (for a new domain replacement, global's). A domain replacement can be set only for an existing domain. `domain-reset` removes a replacement and restores inheritance; it can also clear an orphaned entry left by manual state editing.
 
 The file revision increases on committed edits. Writers serialize through the state lock and compare `--expected-revision` while holding it. A stale revision is refused with the current revision and instructions to show again, preventing two CLI editors from silently overwriting one another. Read-only show reads the atomically replaced file. Use the CLI as the writer; direct file edits do not participate in locking or stale-write checks.
 

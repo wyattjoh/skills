@@ -33,6 +33,10 @@ import {
   overridingDomains,
   domainOverrides,
   harnessPolicyNotices,
+  machineChoices,
+  machinesWithAny,
+  machinesWithDefault,
+  machinesWithToggle,
   backlogIds,
   idLinkTarget,
   inlineMarkdown,
@@ -542,7 +546,13 @@ test("a finding acted on with the CLI's promote outcome is Promoted into that it
   ]);
 });
 
-const LEGACY: HarnessSelection = { enabled: ["pi", "claude"], default: null };
+const ANY_MACHINE: HarnessSelection["machines"] = { enabled: "any", default: null };
+const KNOWN_MACHINES: HarnessPolicyView["machines"] = { local: null, others: [] };
+const LEGACY: HarnessSelection = {
+  enabled: ["pi", "claude"],
+  default: null,
+  machines: ANY_MACHINE,
+};
 
 test("overridingDomains keeps the domains read as replace, in order, and drops failed reads", () => {
   const reads: [string, HarnessPolicyState][] = [
@@ -551,7 +561,8 @@ test("overridingDomains keeps the domains read as replace, in order, and drops f
       {
         kind: "loaded",
         view: {
-          schemaVersion: 1,
+          schemaVersion: 2,
+          machines: KNOWN_MACHINES,
           revision: 1,
           path: "/s/delegate-harness-policy.json",
           global: { source: "legacy", policy: LEGACY },
@@ -569,7 +580,8 @@ test("overridingDomains keeps the domains read as replace, in order, and drops f
       {
         kind: "loaded",
         view: {
-          schemaVersion: 1,
+          schemaVersion: 2,
+          machines: KNOWN_MACHINES,
           revision: 1,
           path: "/s/delegate-harness-policy.json",
           global: { source: "legacy", policy: LEGACY },
@@ -588,7 +600,8 @@ test("overridingDomains keeps the domains read as replace, in order, and drops f
       {
         kind: "loaded",
         view: {
-          schemaVersion: 1,
+          schemaVersion: 2,
+          machines: KNOWN_MACHINES,
           revision: 1,
           path: "/s/delegate-harness-policy.json",
           global: { source: "legacy", policy: LEGACY },
@@ -617,20 +630,29 @@ const domainDraft = (selection: HarnessSelection, inherit = false): HarnessPolic
 });
 
 test("harnessPolicyNotices warns on a re-enable, notes a frozen copy of global, and lists kept harnesses on global", () => {
-  const claudeOnly: HarnessSelection = { enabled: ["claude"], default: "claude" };
+  const claudeOnly: HarnessSelection = {
+    enabled: ["claude"],
+    default: "claude",
+    machines: ANY_MACHINE,
+  };
   const view: HarnessPolicyView = {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    machines: KNOWN_MACHINES,
     revision: 4,
     path: "/s/delegate-harness-policy.json",
     global: { source: "configured", policy: claudeOnly },
     domain: { name: "alpha", mode: "replace", override: LEGACY, effective: LEGACY },
   };
   expect(harnessPolicyNotices(view, domainDraft(LEGACY), [])).toEqual([
-    { kind: "reenabled", harnesses: ["pi"] },
+    { kind: "reenabled", harnesses: ["pi"], machines: [] },
   ]);
   expect(harnessPolicyNotices(view, domainDraft(claudeOnly), [])).toEqual([{ kind: "frozen" }]);
   expect(
-    harnessPolicyNotices(view, domainDraft({ enabled: ["claude"], default: null }), []),
+    harnessPolicyNotices(
+      view,
+      domainDraft({ enabled: ["claude"], default: null, machines: ANY_MACHINE }),
+      [],
+    ),
   ).toEqual([]);
   expect(harnessPolicyNotices(view, domainDraft(LEGACY, true), [])).toEqual([]);
 
@@ -645,7 +667,7 @@ test("harnessPolicyNotices warns on a re-enable, notes a frozen copy of global, 
       ["alpha", LEGACY],
       ["beta", claudeOnly],
     ]),
-  ).toEqual([{ kind: "kept", domain: "alpha", harnesses: ["pi"] }]);
+  ).toEqual([{ kind: "kept", domain: "alpha", harnesses: ["pi"], machines: [] }]);
   expect(
     harnessPolicyNotices({ ...view, domain: null }, { ...globalDraft, selection: LEGACY }, [
       ["alpha", LEGACY],
@@ -653,8 +675,51 @@ test("harnessPolicyNotices warns on a re-enable, notes a frozen copy of global, 
   ).toEqual([]);
 });
 
+test("machine notices name the machines an override keeps that global disables", () => {
+  const nucOnly: HarnessSelection = { ...LEGACY, machines: { enabled: ["nuc"], default: null } };
+  const view: HarnessPolicyView = {
+    schemaVersion: 2,
+    machines: KNOWN_MACHINES,
+    revision: 4,
+    path: "/s/delegate-harness-policy.json",
+    global: { source: "configured", policy: nucOnly },
+    domain: { name: "alpha", mode: "replace", override: LEGACY, effective: LEGACY },
+  };
+  expect(harnessPolicyNotices(view, domainDraft(LEGACY), [])).toEqual([
+    { kind: "reenabled", harnesses: [], machines: "any" },
+  ]);
+  const pi5 = { ...LEGACY, machines: { enabled: ["nuc", "pi5"], default: null } };
+  expect(
+    harnessPolicyNotices(
+      { ...view, domain: null },
+      { domain: undefined, revision: 4, inherit: false, selection: nucOnly },
+      [["alpha", pi5]],
+    ),
+  ).toEqual([{ kind: "kept", domain: "alpha", harnesses: [], machines: ["pi5"] }]);
+});
+
+test("machine draft edits keep the default enabled and list every offered machine", () => {
+  const any = { enabled: "any", default: "nuc" } as const;
+  expect(machinesWithAny(any, false, ["here", "nuc"])).toEqual({
+    enabled: ["here", "nuc"],
+    default: "nuc",
+  });
+  expect(machinesWithToggle({ enabled: ["here", "nuc"], default: "nuc" }, "nuc")).toEqual({
+    enabled: ["here"],
+    default: null,
+  });
+  expect(machinesWithDefault({ enabled: ["here"], default: null }, "nuc")).toEqual({
+    enabled: ["here"],
+    default: null,
+  });
+  expect(
+    machineChoices({ local: "here", others: ["nuc"] }, { enabled: ["gone"], default: null }),
+  ).toEqual(["here", "gone", "nuc"]);
+});
+
 const globalView = (revision: number, policy: HarnessSelection): HarnessPolicyView => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
+  machines: KNOWN_MACHINES,
   revision,
   path: "/s/delegate-harness-policy.json",
   global: { source: "configured", policy },
@@ -667,14 +732,14 @@ test("rebaseHarnessPolicyDraft carries a draft onto a newer revision only when i
     domain: undefined,
     revision: 2,
     inherit: false,
-    selection: { enabled: ["claude"], default: null },
+    selection: { enabled: ["claude"], default: null, machines: ANY_MACHINE },
   } satisfies HarnessPolicyDraft;
   const moved = globalView(3, LEGACY);
   expect(rebaseHarnessPolicyDraft({ base, draft }, moved)).toEqual({
     base: moved,
     draft: { ...draft, revision: 3 },
   });
-  const changed = globalView(3, { enabled: ["pi"], default: null });
+  const changed = globalView(3, { enabled: ["pi"], default: null, machines: ANY_MACHINE });
   expect(rebaseHarnessPolicyDraft({ base, draft }, changed)).toEqual({ base, draft });
 });
 

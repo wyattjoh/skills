@@ -539,6 +539,31 @@ describe("fleet delegate budget", () => {
     expect(child.calls.filter(({ argv }) => argv[1] === "run")).toEqual([]);
   });
 
+  it("refuses a launch on a machine the policy disables before running anything", async () => {
+    const state = dir();
+    const { cfg, path } = await withItem(state);
+    await Effect.runPromise(
+      setHarnessPolicy(cfg, {
+        scope: "global",
+        domain: undefined,
+        selection: { machines: { enabled: ["strix"], default: "strix" } },
+        expectedRevision: 0,
+        json: true,
+      }),
+    );
+    const before = readFileSync(path, "utf8");
+    const coordinator = fleet(COORDINATOR, []);
+    const error = await failureOf(
+      delegate(cfg, options({ cwd: state, item: "i1", harness: "pi" }), () => 3),
+      coordinator.layer,
+    );
+    expect(error instanceof Error ? error.message : String(error)).toBe(
+      `machine ${FAKE_CORE} is disabled by global policy for app; enabled machines: strix; pass --machine with an enabled machine`,
+    );
+    expect(coordinator.calls.filter(({ argv }) => argv[1] === "run")).toEqual([]);
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
   it("queues a full-pool launch with only item, machine and order metadata", async () => {
     const state = dir();
     const { cfg } = await withItem(state);

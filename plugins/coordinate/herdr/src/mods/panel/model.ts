@@ -964,15 +964,27 @@ export const policyDialogSpec = (domain: string | undefined) => ({
 
 export type DelegateHarness = "pi" | "claude";
 
+// The machines delegates may start on: every machine, or these Herdr names; the default a launch
+// without --machine uses (null: the coordinator's own machine).
+export type MachineSelection = {
+  enabled: "any" | string[];
+  default: string | null;
+};
+
 export type HarnessSelection = {
   enabled: DelegateHarness[];
   default: DelegateHarness | null;
+  machines: MachineSelection;
 };
 
+// The machines the CLI found through Herdr: this core and the others it knows.
+export type KnownMachines = { local: string | null; others: string[] };
+
 export type HarnessPolicyView = {
-  schemaVersion: 1;
+  schemaVersion: 2;
   revision: number;
   path: string;
+  machines: KnownMachines;
   global: {
     source: "legacy" | "configured";
     policy: HarnessSelection;
@@ -1027,14 +1039,36 @@ export const reenabledHarnesses = (
 ): DelegateHarness[] => override.enabled.filter((harness) => !global.enabled.includes(harness));
 
 /**
- * A note the policy pane shows under its rows: a domain override that enables a harness global
- * disables, an override that only copies global today and so stops following it, or (on the
- * global scope) a domain whose override keeps a harness this global disables.
+ * Machines an override enables that global disables: the names, or `any` when the override allows
+ * every machine and global lists some.
+ */
+export type MachineReenable = "any" | string[];
+
+/**
+ * The machines a domain override enables that the global selection disables.
+ * @param override The domain's own machines.
+ * @param global The global machines.
+ * @returns The re-enabled machines, `any`, or an empty list.
+ */
+export const reenabledMachines = (
+  override: MachineSelection,
+  global: MachineSelection,
+): MachineReenable => {
+  const allowed = global.enabled;
+  if (allowed === "any") return [];
+  if (override.enabled === "any") return "any";
+  return override.enabled.filter((machine) => !allowed.includes(machine));
+};
+
+/**
+ * A note the policy pane shows under its rows: a domain override that enables a harness or machine
+ * global disables, an override that only copies global today and so stops following it, or (on
+ * the global scope) a domain whose override keeps a harness or machine this global disables.
  */
 export type HarnessPolicyNotice =
-  | { kind: "reenabled"; harnesses: DelegateHarness[] }
+  | { kind: "reenabled"; harnesses: DelegateHarness[]; machines: MachineReenable }
   | { kind: "frozen" }
-  | { kind: "kept"; domain: string; harnesses: DelegateHarness[] };
+  | { kind: "kept"; domain: string; harnesses: DelegateHarness[]; machines: MachineReenable };
 
 /**
  * The notes for a scope's draft, measured against the global policy as read (for a domain) or
@@ -1052,11 +1086,16 @@ export const harnessPolicyNotices = (
   if (draft.domain === undefined)
     return overrides.flatMap(([domain, override]): HarnessPolicyNotice[] => {
       const harnesses = reenabledHarnesses(override, draft.selection);
-      return harnesses.length === 0 ? [] : [{ kind: "kept", domain, harnesses }];
+      const machines = reenabledMachines(override.machines, draft.selection.machines);
+      return harnesses.length === 0 && machines.length === 0
+        ? []
+        : [{ kind: "kept", domain, harnesses, machines }];
     });
   if (draft.inherit) return [];
   const harnesses = reenabledHarnesses(draft.selection, view.global.policy);
-  if (harnesses.length > 0) return [{ kind: "reenabled", harnesses }];
+  const machines = reenabledMachines(draft.selection.machines, view.global.policy.machines);
+  if (harnesses.length > 0 || machines.length > 0)
+    return [{ kind: "reenabled", harnesses, machines }];
   return sameHarnessSelection(draft.selection, view.global.policy) ? [{ kind: "frozen" }] : [];
 };
 
@@ -1083,7 +1122,7 @@ export const harnessPolicyShowCommand = (home: string, domain: string | undefine
  * Build a revision-checked complete replacement policy command.
  * @param home The user's home directory.
  * @param domain The domain to replace, or undefined to replace global defaults.
- * @param selection The complete enabled set and optional default.
+ * @param selection The complete enabled harnesses and machines, with their optional defaults.
  * @param revision The revision read before editing.
  * @returns The program and its arguments for exec.
  */
@@ -1099,6 +1138,15 @@ export const harnessPolicySetCommand = (
     "--enabled",
     selection.enabled.length === 0 ? "none" : selection.enabled.join(","),
     ...(selection.default === null ? ["--no-default"] : ["--default", selection.default]),
+    "--machines",
+    selection.machines.enabled === "any"
+      ? "any"
+      : selection.machines.enabled.length === 0
+        ? "none"
+        : selection.machines.enabled.join(","),
+    ...(selection.machines.default === null
+      ? ["--no-default-machine"]
+      : ["--default-machine", selection.machines.default]),
     "--expected-revision",
     String(revision),
     "--json",
@@ -1179,7 +1227,14 @@ export const seedHarnessPolicyDraft = (
     domain,
     revision: view.revision,
     inherit: domain !== undefined && view.domain?.mode === "inherit",
-    selection: { enabled: [...source.enabled], default: source.default },
+    selection: {
+      enabled: [...source.enabled],
+      default: source.default,
+      machines: {
+        enabled: source.machines.enabled === "any" ? "any" : [...source.machines.enabled],
+        default: source.machines.default,
+      },
+    },
   };
 };
 
@@ -1229,11 +1284,62 @@ const selectionOf = (value: unknown): HarnessSelection | undefined => {
   const defaultHarness = value.default;
   if (defaultHarness !== null && (!harnessOf(defaultHarness) || !enabled.includes(defaultHarness)))
     return undefined;
-  return { enabled, default: defaultHarness };
+  const machines = machinesOf(value.machines);
+  if (machines === undefined) return undefined;
+  return { enabled, default: defaultHarness, machines };
+};
+
+// Copy-then-sort, not toSorted: the mod's lib lacks ES2023.
+const sortedNames = (names: readonly string[]): string[] =>
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts a fresh copy; see above.
+  [...names].sort();
+
+const machineNameOf = (value: unknown): value is string =>
+  typeof value === "string" && /^[^\s,/]+$/.test(value);
+
+const machinesOf = (value: unknown): MachineSelection | undefined => {
+  if (!isRecord(value)) return undefined;
+  const listed = value.enabled;
+  let enabled: MachineSelection["enabled"];
+  if (listed === "any") enabled = "any";
+  else if (
+    Array.isArray(listed) &&
+    listed.every(machineNameOf) &&
+    new Set(listed).size === listed.length
+  )
+    enabled = sortedNames(listed as string[]);
+  else return undefined;
+  const defaultMachine = value.default;
+  if (defaultMachine !== null && !machineNameOf(defaultMachine)) return undefined;
+  if (defaultMachine !== null && enabled !== "any" && !enabled.includes(defaultMachine))
+    return undefined;
+  return { enabled, default: defaultMachine };
+};
+
+const knownMachinesOf = (value: unknown): KnownMachines | undefined => {
+  if (!isRecord(value)) return undefined;
+  if (value.local !== null && !machineNameOf(value.local)) return undefined;
+  if (!Array.isArray(value.others) || !value.others.every(machineNameOf)) return undefined;
+  return { local: value.local, others: [...value.others] };
 };
 
 /**
- * Whether two complete selections have the same enabled order and default.
+ * Whether two machine selections allow the same machines with the same default.
+ * @param left First selection.
+ * @param right Second selection.
+ * @returns Whether they match.
+ */
+export const sameMachineSelection = (left: MachineSelection, right: MachineSelection): boolean => {
+  if (left.default !== right.default) return false;
+  if (left.enabled === "any" || right.enabled === "any") return left.enabled === right.enabled;
+  const others = right.enabled;
+  return (
+    left.enabled.length === others.length && left.enabled.every((name) => others.includes(name))
+  );
+};
+
+/**
+ * Whether two complete selections have the same enabled harnesses, default and machines.
  * @param left First selection.
  * @param right Second selection.
  * @returns Whether they match.
@@ -1241,7 +1347,78 @@ const selectionOf = (value: unknown): HarnessSelection | undefined => {
 export const sameHarnessSelection = (left: HarnessSelection, right: HarnessSelection): boolean =>
   left.default === right.default &&
   left.enabled.length === right.enabled.length &&
-  left.enabled.every((harness) => right.enabled.includes(harness));
+  left.enabled.every((harness) => right.enabled.includes(harness)) &&
+  sameMachineSelection(left.machines, right.machines);
+
+/**
+ * The machines the policy pane offers for a selection: every machine the CLI knows, then any the
+ * selection names that Herdr no longer lists, so they can still be turned off.
+ * @param known The machines the CLI found.
+ * @param selection The machines shown.
+ * @returns Machine names, this core first, then the rest sorted.
+ */
+export const machineChoices = (known: KnownMachines, selection: MachineSelection): string[] => {
+  const listed = [
+    ...known.others,
+    ...(selection.enabled === "any" ? [] : selection.enabled),
+    ...(selection.default === null ? [] : [selection.default]),
+  ].filter((name) => name !== known.local);
+  return [...(known.local === null ? [] : [known.local]), ...new Set(sortedNames(listed))];
+};
+
+/**
+ * Turn Any machine on or off. Off starts from every machine offered, so turning it off alone
+ * changes only whether machines Herdr learns later are allowed.
+ * @param machines The machines being edited.
+ * @param any Whether every machine is allowed.
+ * @param choices The machines the pane offers.
+ * @returns The edited machines.
+ */
+export const machinesWithAny = (
+  machines: MachineSelection,
+  any: boolean,
+  choices: readonly string[],
+): MachineSelection => {
+  if (any) return { enabled: "any", default: machines.default };
+  if (machines.enabled !== "any") return machines;
+  const enabled = sortedNames(choices);
+  return {
+    enabled,
+    default:
+      machines.default !== null && enabled.includes(machines.default) ? machines.default : null,
+  };
+};
+
+/**
+ * Turn one listed machine on or off, dropping it as the default when it is turned off.
+ * @param machines The machines being edited; Any machine leaves them unchanged.
+ * @param name The machine.
+ * @returns The edited machines.
+ */
+export const machinesWithToggle = (machines: MachineSelection, name: string): MachineSelection => {
+  if (machines.enabled === "any") return machines;
+  const on = machines.enabled.includes(name);
+  return {
+    enabled: on
+      ? machines.enabled.filter((entry) => entry !== name)
+      : sortedNames([...machines.enabled, name]),
+    default: on && machines.default === name ? null : machines.default,
+  };
+};
+
+/**
+ * Choose the default machine; only an enabled machine, or null for the coordinator's own.
+ * @param machines The machines being edited.
+ * @param name The default, or null.
+ * @returns The edited machines, unchanged when the machine is not enabled.
+ */
+export const machinesWithDefault = (
+  machines: MachineSelection,
+  name: string | null,
+): MachineSelection =>
+  name !== null && machines.enabled !== "any" && !machines.enabled.includes(name)
+    ? machines
+    : { enabled: machines.enabled, default: name };
 
 /**
  * Parse and validate the canonical JSON view printed by `coordinate harness-policy show`.
@@ -1255,7 +1432,9 @@ export const harnessPolicyOutput = (
 ): HarnessPolicyView | undefined => {
   try {
     const parsed: unknown = JSON.parse(text);
-    if (!isRecord(parsed) || parsed.schemaVersion !== 1) return undefined;
+    if (!isRecord(parsed) || parsed.schemaVersion !== 2) return undefined;
+    const machines = knownMachinesOf(parsed.machines);
+    if (machines === undefined) return undefined;
     if (!Number.isSafeInteger(parsed.revision) || (parsed.revision as number) < 0) return undefined;
     if (typeof parsed.path !== "string" || parsed.path === "") return undefined;
     if (!isRecord(parsed.global)) return undefined;
@@ -1266,9 +1445,10 @@ export const harnessPolicyOutput = (
     if (parsed.domain === null) {
       if (domain !== undefined) return undefined;
       return {
-        schemaVersion: 1,
+        schemaVersion: 2,
         revision: parsed.revision as number,
         path: parsed.path,
+        machines,
         global: { source: parsed.global.source, policy: globalPolicy },
         domain: null,
       };
@@ -1284,9 +1464,10 @@ export const harnessPolicyOutput = (
     const expectedEffective = override ?? globalPolicy;
     if (!sameHarnessSelection(effective, expectedEffective)) return undefined;
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       revision: parsed.revision as number,
       path: parsed.path,
+      machines,
       global: { source: parsed.global.source, policy: globalPolicy },
       domain: {
         name: domain,

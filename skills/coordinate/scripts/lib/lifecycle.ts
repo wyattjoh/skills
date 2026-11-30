@@ -99,7 +99,9 @@ import { Proc } from "./proc.ts";
 import {
   harnessPolicyStatus,
   requireRecordedHarnessEnabled,
+  requireRecordedMachineEnabled,
   resolveHarnessForLaunch,
+  resolveMachineForLaunch,
 } from "./harness-policy.ts";
 
 const loginShell = (): string => {
@@ -725,9 +727,24 @@ export const delegate = Effect.fn("delegate")(function* (
 
   const core = yield* localMachine();
   // `--machine` naming this machine (`local`, its hostname or its Herdr name) is a local launch.
-  const requested =
-    options.machine === undefined ? undefined : canonicalMachine(options.machine, core);
-  const remote = requested !== undefined && requested !== core ? requested : undefined;
+  // Without it, the policy's default machine places a coordinator's `--repo` launch in its own
+  // space; any other launch can only start on the caller's machine. Either way the machine must be
+  // one the domain's policy enables.
+  const callerMachine = machineOfAddress(caller.address, core);
+  const resolved = yield* resolveMachineForLaunch(config, domain, {
+    requested: options.machine === undefined ? undefined : canonicalMachine(options.machine, core),
+    caller: callerMachine,
+    core,
+    defaultApplies:
+      coordinator !== undefined &&
+      options.repo !== undefined &&
+      options.worktree === undefined &&
+      options.space,
+  });
+  const remote =
+    resolved !== core && (options.machine !== undefined || resolved !== callerMachine)
+      ? resolved
+      : undefined;
   if (remote !== undefined) {
     if (options.repo === undefined)
       return yield* new Refused({
@@ -746,7 +763,7 @@ export const delegate = Effect.fn("delegate")(function* (
         message: `unknown Herdr machine ${remote}; known machines: ${known.length > 0 ? known.join(", ") : "(none)"}`,
       });
   }
-  const targetMachine = remote ?? machineOfAddress(caller.address, core);
+  const targetMachine = remote ?? callerMachine;
   const perform = Effect.gen(function* () {
     const queue = options.retryQueued ? yield* readCapacityQueue(config, domain) : undefined;
     const queued = queue?.entries.find((entry) => entry.item === options.item);
@@ -1445,6 +1462,7 @@ export const resumeDelegate = Effect.fn("resumeDelegate")(function* (
   yield* requireRecordedHarnessEnabled(config, record.domain, harness, name);
   const core = yield* localMachine();
   const machine = record.machine ? canonicalMachine(record.machine, core) : core;
+  yield* requireRecordedMachineEnabled(config, record.domain, machine, core, name);
   // A delegate that ran on another machine resumes there, in its worktree on that machine.
   const away = machine === core ? undefined : machine;
   if (away === undefined ? !existsSync(record.cwd) : !(yield* remoteFolderExists(away, record.cwd)))

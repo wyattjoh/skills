@@ -2,6 +2,8 @@ import { Effect, Result, Schema } from "effect";
 import { documentExists } from "./backlog-doc.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./fleet.ts";
+import { canonicalMachine, localMachine } from "./delegate-capacity.ts";
+import * as hc from "./herdr.ts";
 import { stateStore } from "./state.ts";
 import { filesPath } from "./state-files.ts";
 import {
@@ -25,11 +27,33 @@ export const DELEGATE_HARNESSES = ["pi", "claude"] as const;
 export type DelegateHarness = (typeof DELEGATE_HARNESSES)[number];
 
 /**
- * The complete set of harnesses enabled for a policy scope, and its optional default.
+ * The Herdr machines delegates may start on for a policy scope: every machine (`any`) or a list
+ * of Herdr machine names, and the default a launch without `--machine` uses (null: the
+ * coordinator's own machine).
+ */
+export type MachineSelection = {
+  enabled: "any" | string[];
+  default: string | null;
+};
+
+/**
+ * The complete set of harnesses enabled for a policy scope, its optional default, and the
+ * machines delegates may start on.
  */
 export type HarnessSelection = {
   enabled: DelegateHarness[];
   default: DelegateHarness | null;
+  machines: MachineSelection;
+};
+
+/**
+ * A replacement for one scope: the harness pair, the machines, or both. An omitted part keeps the
+ * scope's current effective value.
+ */
+export type HarnessSelectionInput = {
+  enabled?: DelegateHarness[];
+  default?: DelegateHarness | null;
+  machines?: MachineSelection;
 };
 
 /**
@@ -41,10 +65,11 @@ export class HarnessPolicyError extends Schema.TaggedError<HarnessPolicyError>()
 ) {}
 
 /**
- * A versioned policy file. An omitted global value preserves the legacy behavior.
+ * A versioned policy file. An omitted global value preserves the legacy behavior. Version 1 files
+ * carry no machines (legacy machines); every write saves version 2.
  */
 export type HarnessPolicyDocument = {
-  schemaVersion: 1;
+  schemaVersion: 2;
   revision: number;
   global: HarnessSelection | undefined;
   domains: Record<string, HarnessSelection>;
@@ -62,23 +87,44 @@ export type EffectiveHarnessPolicy = {
    * Harnesses the domain replacement enables that the global selection disables.
    */
   reenabled: DelegateHarness[];
+  /**
+   * Machines the domain replacement enables that the global selection disables.
+   */
+  reenabledMachines: MachineReenable;
 };
 
 /**
- * A domain whose replacement keeps harnesses enabled that the global selection disables.
+ * Machines a replacement enables that global disables: the names, or `any` when the replacement
+ * allows every machine and global lists some.
+ */
+export type MachineReenable = "any" | string[];
+
+/**
+ * A domain whose replacement keeps harnesses or machines enabled that the global selection disables.
  */
 export type HarnessReenable = {
   domain: string;
   harnesses: DelegateHarness[];
+  machines: MachineReenable;
+};
+
+/**
+ * The machines `show` knows: this core's Herdr name and the others `hc machine ls` lists, for an
+ * editor's choices. Empty when Herdr could not be asked.
+ */
+export type KnownMachines = {
+  local: string | null;
+  others: string[];
 };
 
 /**
  * The value displayed for a domain, including whether it inherits or replaces the global policy.
  */
 export type HarnessPolicyView = {
-  schemaVersion: 1;
+  schemaVersion: 2;
   revision: number;
   path: string;
+  machines: KnownMachines;
   global: {
     source: "legacy" | "configured";
     policy: HarnessSelection;
@@ -96,11 +142,22 @@ export type HarnessPolicyView = {
      * Harnesses the replacement enables that global disables; empty when inheriting.
      */
     reenabled: DelegateHarness[];
+    /**
+     * Machines the replacement enables that global disables; empty when inheriting.
+     */
+    reenabledMachines: MachineReenable;
   } | null;
 };
 
 const DOMAIN_NAME = /^[a-z0-9][a-z0-9._-]*$/;
+// A Herdr machine name as the policy stores it: no whitespace, comma or slash.
+const MACHINE_NAME = /^[^\s,/]+$/;
 const HARNESS_ORDER = DELEGATE_HARNESSES;
+
+/**
+ * Without a machine policy every machine is allowed and a launch starts on the coordinator's own.
+ */
+export const LEGACY_MACHINE_SELECTION: MachineSelection = { enabled: "any", default: null };
 
 /**
  * The legacy CLI accepts explicit Pi or Claude choices and has no implicit harness default.
@@ -108,7 +165,15 @@ const HARNESS_ORDER = DELEGATE_HARNESSES;
 export const LEGACY_HARNESS_SELECTION: HarnessSelection = {
   enabled: ["pi", "claude"],
   default: null,
+  machines: LEGACY_MACHINE_SELECTION,
 };
+
+/**
+ * Whether a string can be stored as a machine name.
+ * @param name Candidate name.
+ * @returns True when it has no whitespace, comma or slash.
+ */
+export const validMachineName = (name: string): boolean => MACHINE_NAME.test(name);
 
 /**
  * The versioned policy document in Coordinate's configured state directory.
@@ -142,9 +207,39 @@ const hasOnlyKeys = (value: Record<string, unknown>, keys: readonly string[]): b
 const canonicalEnabled = (values: readonly DelegateHarness[]): DelegateHarness[] =>
   HARNESS_ORDER.filter((harness) => values.includes(harness));
 
-const validateSelection = (value: unknown, context: string): HarnessSelection => {
+const validateMachines = (value: unknown, context: string): MachineSelection => {
   if (!isRecord(value)) throw new Error(`${context} must be an object`);
   if (!hasOnlyKeys(value, ["enabled", "default"])) throw new Error(`${context} has unknown fields`);
+  let enabled: MachineSelection["enabled"];
+  if (value.enabled === "any") enabled = "any";
+  else if (Array.isArray(value.enabled)) {
+    const names: string[] = [];
+    for (const candidate of value.enabled) {
+      if (typeof candidate !== "string" || !validMachineName(candidate))
+        throw new Error(`${context}.enabled contains an invalid machine name`);
+      names.push(candidate);
+    }
+    if (new Set(names).size !== names.length)
+      throw new Error(`${context}.enabled contains duplicate machines`);
+    enabled = names.toSorted();
+  } else throw new Error(`${context}.enabled must be "any" or an array of machine names`);
+  const defaultMachine = value.default;
+  if (
+    defaultMachine !== null &&
+    (typeof defaultMachine !== "string" || !validMachineName(defaultMachine))
+  )
+    throw new Error(`${context}.default must be a machine name or null`);
+  if (defaultMachine !== null && enabled !== "any" && !enabled.includes(defaultMachine))
+    throw new Error(`${context}.default must also be enabled`);
+  return { enabled, default: defaultMachine };
+};
+
+const validateSelection = (value: unknown, context: string, version: 1 | 2): HarnessSelection => {
+  if (!isRecord(value)) throw new Error(`${context} must be an object`);
+  if (
+    !hasOnlyKeys(value, version === 1 ? ["enabled", "default"] : ["enabled", "default", "machines"])
+  )
+    throw new Error(`${context} has unknown fields`);
   if (!Array.isArray(value.enabled)) throw new Error(`${context}.enabled must be an array`);
   const enabled: DelegateHarness[] = [];
   for (const candidate of value.enabled) {
@@ -163,9 +258,15 @@ const validateSelection = (value: unknown, context: string): HarnessSelection =>
     throw new Error(`${context}.default must be pi, claude or null`);
   if (defaultHarness !== null && !enabled.includes(defaultHarness as DelegateHarness))
     throw new Error(`${context}.default must also be enabled`);
+  if (version === 2 && !Object.hasOwn(value, "machines"))
+    throw new Error(`${context}.machines is required`);
   return {
     enabled: canonicalEnabled(enabled),
     default: defaultHarness as DelegateHarness | null,
+    machines:
+      version === 1
+        ? LEGACY_MACHINE_SELECTION
+        : validateMachines(value.machines, `${context}.machines`),
   };
 };
 
@@ -173,8 +274,9 @@ const validateDocument = (value: unknown): HarnessPolicyDocument => {
   if (!isRecord(value)) throw new Error("must be a JSON object");
   if (!hasOnlyKeys(value, ["schemaVersion", "revision", "global", "domains"]))
     throw new Error("contains unknown fields");
-  if (value.schemaVersion !== 1)
+  if (value.schemaVersion !== 1 && value.schemaVersion !== 2)
     throw new Error(`unsupported schemaVersion ${String(value.schemaVersion)}`);
+  const version = value.schemaVersion;
   if (!Number.isSafeInteger(value.revision) || (value.revision as number) < 1)
     throw new Error("revision must be a positive safe integer");
   if (!isRecord(value.domains)) throw new Error("domains must be an object");
@@ -182,17 +284,17 @@ const validateDocument = (value: unknown): HarnessPolicyDocument => {
   const domains: Record<string, HarnessSelection> = {};
   for (const [domain, selection] of Object.entries(value.domains)) {
     if (!DOMAIN_NAME.test(domain)) throw new Error(`invalid domain name ${domain}`);
-    domains[domain] = validateSelection(selection, `domains.${domain}`);
+    domains[domain] = validateSelection(selection, `domains.${domain}`, version);
   }
 
   const global = Object.hasOwn(value, "global")
-    ? validateSelection(value.global, "global")
+    ? validateSelection(value.global, "global", version)
     : undefined;
-  return { schemaVersion: 1, revision: value.revision as number, global, domains };
+  return { schemaVersion: 2, revision: value.revision as number, global, domains };
 };
 
 const missingDocument = (): HarnessPolicyDocument => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   revision: 0,
   global: undefined,
   domains: {},
@@ -274,6 +376,26 @@ export const reenabledHarnesses = (
   global: HarnessSelection,
 ): DelegateHarness[] => override.enabled.filter((harness) => !global.enabled.includes(harness));
 
+/**
+ * The machines a domain replacement enables that the global selection disables.
+ * @param override The domain's replacement machines.
+ * @param global The effective global machines.
+ * @returns The re-enabled machine names, `any` when the replacement allows every machine and
+ * global lists some, or an empty list.
+ */
+export const reenabledMachines = (
+  override: MachineSelection,
+  global: MachineSelection,
+): MachineReenable => {
+  const allowed = global.enabled;
+  if (allowed === "any") return [];
+  if (override.enabled === "any") return "any";
+  return override.enabled.filter((machine) => !allowed.includes(machine));
+};
+
+const machineReenableText = (machines: MachineReenable): string =>
+  machines === "any" ? "any machine" : machines.join(", ");
+
 const reenabledByOf = (state: HarnessPolicyDocument): HarnessReenable[] => {
   const globalPolicy = state.global ?? LEGACY_HARNESS_SELECTION;
   return Object.entries(state.domains)
@@ -281,8 +403,9 @@ const reenabledByOf = (state: HarnessPolicyDocument): HarnessReenable[] => {
     .map(([domain, override]) => ({
       domain,
       harnesses: reenabledHarnesses(override, globalPolicy),
+      machines: reenabledMachines(override.machines, globalPolicy.machines),
     }))
-    .filter((entry) => entry.harnesses.length > 0);
+    .filter((entry) => entry.harnesses.length > 0 || entry.machines.length > 0);
 };
 
 const policyOf = (state: HarnessPolicyDocument, domain: string): EffectiveHarnessPolicy => {
@@ -295,21 +418,29 @@ const policyOf = (state: HarnessPolicyDocument, domain: string): EffectiveHarnes
       domainPolicy === undefined ? (state.global === undefined ? "legacy" : "global") : "domain",
     selection: domainPolicy ?? globalPolicy,
     reenabled: domainPolicy === undefined ? [] : reenabledHarnesses(domainPolicy, globalPolicy),
+    reenabledMachines:
+      domainPolicy === undefined
+        ? []
+        : reenabledMachines(domainPolicy.machines, globalPolicy.machines),
   };
 };
+
+const NO_KNOWN_MACHINES: KnownMachines = { local: null, others: [] };
 
 const viewOf = (
   config: Config,
   state: HarnessPolicyDocument,
   domain: string | undefined,
+  machines: KnownMachines = NO_KNOWN_MACHINES,
 ): HarnessPolicyView => {
   const globalPolicy = state.global ?? LEGACY_HARNESS_SELECTION;
   const effective = domain === undefined ? undefined : policyOf(state, domain);
   const domainPolicy = effective?.source === "domain" ? effective.selection : undefined;
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     revision: state.revision,
     path: policyLocation(config),
+    machines,
     global: {
       source: state.global === undefined ? "legacy" : "configured",
       policy: globalPolicy,
@@ -324,12 +455,26 @@ const viewOf = (
             override: domainPolicy ?? null,
             effective: effective?.selection ?? globalPolicy,
             reenabled: effective?.reenabled ?? [],
+            reenabledMachines: effective?.reenabledMachines ?? [],
           },
   };
 };
 
+const machinesText = (machines: MachineSelection): string =>
+  `machines ${machines.enabled === "any" ? "any" : machines.enabled.length > 0 ? machines.enabled.join(", ") : "none"}; default machine ${machines.default ?? "this machine"}`;
+
+const legacyMachines = (machines: MachineSelection): boolean =>
+  machines.enabled === "any" && machines.default === null;
+
+// Legacy machines (any machine, launch here) are left out, as before machine policy existed.
 const selectionText = (selection: HarnessSelection): string =>
-  `enabled ${selection.enabled.length > 0 ? selection.enabled.join(", ") : "none"}; default ${selection.default ?? "none"}`;
+  `enabled ${selection.enabled.length > 0 ? selection.enabled.join(", ") : "none"}; default ${selection.default ?? "none"}${legacyMachines(selection.machines) ? "" : `; ${machinesText(selection.machines)}`}`;
+
+const reenableText = (harnesses: DelegateHarness[], machines: MachineReenable): string =>
+  [
+    ...(harnesses.length > 0 ? [harnesses.join(", ")] : []),
+    ...(machines.length > 0 ? [machineReenableText(machines)] : []),
+  ].join(" and ");
 
 const resetCommand = (domain: string, revision: number): string =>
   `coordinate harness-policy domain-reset ${domain} --expected-revision ${revision}`;
@@ -345,15 +490,15 @@ const renderView = (view: HarnessPolicyView, json: boolean): string[] => {
       `domain ${view.domain.name} (${view.domain.mode}): ${selectionText(view.domain.effective)}`,
     );
     if (view.domain.override) lines.push(`  replacement: ${selectionText(view.domain.override)}`);
-    if (view.domain.reenabled.length > 0)
+    if (view.domain.reenabled.length > 0 || view.domain.reenabledMachines.length > 0)
       lines.push(
-        `  warning: domain override enables ${view.domain.reenabled.join(", ")}, which global policy disables; reset with ${resetCommand(view.domain.name, view.revision)}`,
+        `  warning: domain override enables ${reenableText(view.domain.reenabled, view.domain.reenabledMachines)}, which global policy disables; reset with ${resetCommand(view.domain.name, view.revision)}`,
       );
     return lines;
   }
   for (const entry of view.global.reenabledBy)
     lines.push(
-      `note: ${entry.domain} keeps ${entry.harnesses.join(", ")} via its replacement; reset with ${resetCommand(entry.domain, view.revision)}`,
+      `note: ${entry.domain} keeps ${reenableText(entry.harnesses, entry.machines)} via its replacement; reset with ${resetCommand(entry.domain, view.revision)}`,
     );
   return lines;
 };
@@ -382,7 +527,7 @@ const checkExpectedRevision = (
 };
 
 const documentValue = (state: HarnessPolicyDocument) => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   revision: state.revision,
   ...(state.global === undefined ? {} : { global: state.global }),
   domains: state.domains,
@@ -408,10 +553,11 @@ export const showHarnessPolicy = Effect.fn("showHarnessPolicy")(function* (
   config: Config,
   domain: string | undefined,
   json: boolean,
+  machines: KnownMachines = NO_KNOWN_MACHINES,
 ) {
   if (domain !== undefined) yield* validateDomainArgument(domain);
   const state = yield* readDocument(config);
-  return renderView(viewOf(config, state, domain), json);
+  return renderView(viewOf(config, state, domain, machines), json);
 });
 
 /**
@@ -482,6 +628,112 @@ export const requireRecordedHarnessEnabled = Effect.fn("requireRecordedHarnessEn
 });
 
 /**
+ * The machines an editor can choose: this core and the others Herdr knows. Best effort: when Herdr
+ * cannot be asked, nothing is known and the editor offers no machines.
+ * @returns This core's name and the other machines' names.
+ */
+export const knownMachines = Effect.fn("knownMachines")(function* () {
+  const local = yield* localMachine().pipe(Effect.catch(() => Effect.succeed(null)));
+  const others = yield* hc.machineNames().pipe(Effect.catch(() => Effect.succeed([])));
+  return {
+    local,
+    others: others.filter((name) => name !== local).toSorted(),
+  } satisfies KnownMachines;
+});
+
+/**
+ * Store a machine selection under canonical Herdr names, refusing a name Herdr does not know:
+ * `local` and this host's hostname become this core's name.
+ * @param machines The selection as typed.
+ * @returns The canonical selection.
+ */
+export const canonicalMachineSelection = Effect.fn("canonicalMachineSelection")(function* (
+  machines: MachineSelection,
+) {
+  const core = yield* localMachine();
+  const known = new Set([core, ...(yield* hc.machineNames())]);
+  const canonical = (name: string) =>
+    Effect.gen(function* () {
+      const machine = canonicalMachine(name, core);
+      if (!known.has(machine))
+        return yield* new Refused({
+          message: `unknown Herdr machine ${name}; known machines: ${[...known].toSorted().join(", ")}`,
+        });
+      return machine;
+    });
+  const enabled =
+    machines.enabled === "any"
+      ? ("any" as const)
+      : yield* Effect.forEach(machines.enabled, canonical);
+  const defaultMachine = machines.default === null ? null : yield* canonical(machines.default);
+  return { enabled, default: defaultMachine } satisfies MachineSelection;
+});
+
+const machineAllowed = (machines: MachineSelection, machine: string, core: string): boolean =>
+  machines.enabled === "any" ||
+  machines.enabled.some((name) => canonicalMachine(name, core) === machine);
+
+const enabledMachinesText = (machines: MachineSelection): string =>
+  machines.enabled === "any" ? "any" : machines.enabled.join(", ") || "none";
+
+/**
+ * Resolve the machine a new launch starts on: the explicit `--machine`, else the policy's default
+ * machine when it applies to this launch, else the caller's own machine, refusing a machine the
+ * effective policy disables.
+ * @param config Coordinate configuration.
+ * @param domain Domain whose policy applies.
+ * @param input The canonical requested machine, the caller's machine, this core's name, and
+ * whether the default machine may place this launch.
+ * @returns The authorized machine's canonical Herdr name.
+ */
+export const resolveMachineForLaunch = Effect.fn("resolveMachineForLaunch")(function* (
+  config: Config,
+  domain: string,
+  input: {
+    requested: string | undefined;
+    caller: string;
+    core: string;
+    defaultApplies: boolean;
+  },
+) {
+  const effective = yield* resolveEffectiveHarnessPolicy(config, domain);
+  const machines = effective.selection.machines;
+  const fallback =
+    input.defaultApplies && machines.default !== null
+      ? canonicalMachine(machines.default, input.core)
+      : input.caller;
+  const machine = input.requested ?? fallback;
+  if (!machineAllowed(machines, machine, input.core))
+    return yield* new Refused({
+      message: `machine ${machine} is disabled by ${effective.source} policy for ${domain}; enabled machines: ${enabledMachinesText(machines)}${input.requested === undefined ? "; pass --machine with an enabled machine" : ""}`,
+    });
+  return machine;
+});
+
+/**
+ * Require a recorded resume machine to remain enabled.
+ * @param config Coordinate configuration.
+ * @param domain Domain whose policy applies.
+ * @param machine Canonical machine recorded for the ended session.
+ * @param core This core's Herdr name.
+ * @param name Delegate name, for the refusal message.
+ * @returns Nothing when the recorded machine is enabled.
+ */
+export const requireRecordedMachineEnabled = Effect.fn("requireRecordedMachineEnabled")(function* (
+  config: Config,
+  domain: string,
+  machine: string,
+  core: string,
+  name: string,
+) {
+  const effective = yield* resolveEffectiveHarnessPolicy(config, domain);
+  if (!machineAllowed(effective.selection.machines, machine, core))
+    return yield* new Refused({
+      message: `cannot resume ${name}: its machine ${machine} is disabled by ${effective.source} policy for ${domain}; enable it explicitly before resuming`,
+    });
+});
+
+/**
  * Render startup or resume status for the effective policy, reporting malformed state without hiding status.
  * @param config Coordinate configuration.
  * @param domain Domain whose policy to show.
@@ -508,7 +760,7 @@ export const setHarnessPolicy = Effect.fn("setHarnessPolicy")(function* (
   input: {
     scope: "global" | "domain";
     domain: string | undefined;
-    selection: HarnessSelection;
+    selection: HarnessSelectionInput;
     expectedRevision: number;
     json: boolean;
   },
@@ -520,17 +772,40 @@ export const setHarnessPolicy = Effect.fn("setHarnessPolicy")(function* (
   } else if (input.domain !== undefined) {
     return yield* new Refused({ message: "global scope does not accept a domain name" });
   }
-  let selection: HarnessSelection;
-  try {
-    selection = validateSelection(input.selection, "policy");
-  } catch (cause) {
+  const { enabled, default: defaultHarness, machines } = input.selection;
+  if ((enabled === undefined) !== (defaultHarness === undefined))
     return yield* new Refused({
-      message: `invalid harness policy: ${cause instanceof Error ? cause.message : String(cause)}`,
+      message: "invalid harness policy: give the enabled harnesses and the default together",
     });
-  }
+  if (enabled === undefined && machines === undefined)
+    return yield* new Refused({
+      message: "invalid harness policy: give the harnesses, the machines, or both",
+    });
+  const complete = (base: HarnessSelection) =>
+    Effect.try({
+      try: () =>
+        validateSelection(
+          {
+            enabled: enabled ?? base.enabled,
+            default: defaultHarness === undefined ? base.default : defaultHarness,
+            machines: machines ?? base.machines,
+          },
+          "policy",
+          2,
+        ),
+      catch: (cause) =>
+        new Refused({
+          message: `invalid harness policy: ${cause instanceof Error ? cause.message : String(cause)}`,
+        }),
+    });
   const state = yield* changePolicy(config, (current) =>
     Effect.gen(function* () {
       yield* checkExpectedRevision(current, input.expectedRevision);
+      const selection = yield* complete(
+        input.scope === "domain"
+          ? policyOf(current, input.domain ?? "").selection
+          : (current.global ?? LEGACY_HARNESS_SELECTION),
+      );
       if (input.scope === "domain") {
         const domain = input.domain ?? "";
         if (!(yield* documentExists(config, domain)))

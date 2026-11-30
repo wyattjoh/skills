@@ -572,6 +572,22 @@ describe("watch", () => {
     expect(JSON.parse(readFileSync(join(state, "watch", "stable.json"), "utf8")).nextEventId).toBe(
       1,
     );
+
+    await Effect.runPromise(
+      setHarnessPolicy(config, {
+        scope: "global",
+        domain: undefined,
+        selection: { machines: { enabled: ["nuc"], default: "nuc" } },
+        expectedRevision: 4,
+        json: true,
+      }),
+    );
+    expect(await arm("app")).toEqual([
+      '<event kind="harness-policy" domain="app" enabled="pi, claude" default="claude" machines="nuc" default-machine="nuc"/>',
+    ]);
+    expect(await arm("stable")).toEqual([
+      '<event kind="harness-policy" domain="stable" enabled="claude" default="none" machines="any" default-machine="none" reenabled="none" reenabled-machines="any"/>',
+    ]);
   });
 
   it("notifies a domain whose replacement keeps a harness a global edit disables", async () => {
