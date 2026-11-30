@@ -15,11 +15,15 @@ import { Proc } from "./proc.ts";
 // Pulling a remote delegate's files and branch to this machine. Remotes never reach the machine, and Herdr
 // reads text only, so each artifact is built on the remote in a temporary folder, base64 encoded
 // there in fixed-width lines, read back in line chunks (under hc's 8 MB read cap), checked against
-// its sha256, and decoded here. Besides git, the remote needs only tar, gzip, base64, fold, mktemp
-// and sha256sum or shasum, which Linux and macOS both ship.
+// its sha256, and decoded here. Besides git, the remote needs only tar, gzip, base64, fold, split,
+// mktemp and sha256sum or shasum, which Linux and macOS both ship.
 
 // Base64 lines of 76 characters plus a newline: 80 000 of them stay well under 8 MB.
 const CHUNK_LINES = 80_000;
+/**
+ * Remote shell command that splits base64 artifacts into chunks below Herdr's read cap.
+ */
+export const artifactSplitCommand = `split -l ${CHUNK_LINES} -a 6 "$tmp/artifact.b64" "$tmp/chunk-"`;
 export const scratchTarCommand = 'COPYFILE_DISABLE=1 tar --no-xattrs -czf "$artifact" .scratch';
 
 const ioError = (command: string) => (cause: unknown) =>
@@ -75,6 +79,8 @@ const pullArtifact = Effect.fn("pullArtifact")(function* (
 ) || { rm -rf "$tmp"; exit 4; }`,
       'if [ -f "$artifact" ]; then',
       '  base64 < "$artifact" | fold -w 76 > "$tmp/artifact.b64"',
+      `  ${artifactSplitCommand}`,
+      '  for chunk in "$tmp"/chunk-*; do echo "chunk ${chunk##*/}"; done',
       '  echo "lines $(wc -l < "$tmp/artifact.b64" | tr -d " ")"',
       '  echo "sha $({ sha256sum "$artifact" 2>/dev/null || shasum -a 256 "$artifact"; } | cut -d " " -f 1)"',
       'else rm -rf "$tmp"; fi',
@@ -87,6 +93,7 @@ const pullArtifact = Effect.fn("pullArtifact")(function* (
   const tmp = value("tmp") ?? "";
   const count = Number(value("lines"));
   const sha = value("sha");
+  const chunks = lines.flatMap((line) => (line.startsWith("chunk ") ? [line.slice(6)] : []));
   if (sha === undefined || !Number.isSafeInteger(count)) {
     yield* hc.execOn(machine, `rm -rf ${word(tmp)}`, 30).pipe(Effect.ignore);
     return { lines, file: undefined, localDir: undefined };
@@ -102,7 +109,7 @@ const pullArtifact = Effect.fn("pullArtifact")(function* (
       try: () => artifactWriter(file, sha),
       catch: ioError("fetch"),
     });
-    for (let offset = 1; offset <= count; offset += CHUNK_LINES) {
+    for (const name of chunks) {
       const chunk = yield* hc.herdr(
         [
           "hc",
@@ -110,9 +117,9 @@ const pullArtifact = Effect.fn("pullArtifact")(function* (
           "read",
           "--on",
           machine,
-          `${tmp}/artifact.b64`,
+          `${tmp}/${name}`,
           "--offset",
-          String(offset),
+          "1",
           "--limit",
           String(CHUNK_LINES),
         ],

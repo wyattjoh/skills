@@ -1,16 +1,54 @@
 import { describe, expect, it } from "bun:test";
-import { createReadStream, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createReadStream, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { resolveConfig } from "./config.ts";
 import { failureOf, tempDir } from "./fixture.ts";
 import { fakeProc } from "./proc.ts";
-import { artifactWriter, copyBackSettled, scratchTarCommand } from "./remote-fetch.ts";
+import { shellWord } from "./git-env.ts";
+import {
+  artifactSplitCommand,
+  artifactWriter,
+  copyBackSettled,
+  copyScratch,
+  scratchTarCommand,
+} from "./remote-fetch.ts";
 
-describe("scratchTarCommand", () => {
+describe("remote artifact commands", () => {
   it("writes a tar without macOS extended attributes for cross-platform extraction", () => {
     expect(scratchTarCommand).toBe('COPYFILE_DISABLE=1 tar --no-xattrs -czf "$artifact" .scratch');
+  });
+
+  it("splits artifacts into 80,000-line chunks for bounded reads", () => {
+    const state = tempDir();
+    try {
+      const input = Array.from({ length: 80_001 }, (_, index) => String(index)).join("\n");
+      writeFileSync(join(state, "artifact.b64"), `${input}\n`);
+      const script = `tmp=${shellWord(state)}\n${artifactSplitCommand}`;
+      const result = spawnSync("/bin/sh", ["-c", script], {
+        env: process.env,
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(0);
+      const chunks = readdirSync(state)
+        .filter((name) => name.startsWith("chunk-"))
+        .toSorted();
+      expect(chunks.length).toBe(2);
+      const first = readFileSync(join(state, chunks[0] ?? ""), "utf8")
+        .split("\n")
+        .filter(Boolean);
+      const second = readFileSync(join(state, chunks[1] ?? ""), "utf8")
+        .split("\n")
+        .filter(Boolean);
+      expect(first.length).toBe(80_000);
+      expect(first[0]).toBe("0");
+      expect(first.at(-1)).toBe("79999");
+      expect(second).toEqual(["80000"]);
+    } finally {
+      rmSync(state, { recursive: true, force: true });
+    }
   });
 });
 
@@ -33,6 +71,30 @@ describe("artifactWriter", () => {
       expect(actual.digest("hex")).toBe(digest);
     } finally {
       rmSync(state, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("copyScratch", () => {
+  it("treats a missing remote .scratch as nothing to copy", async () => {
+    const repo = tempDir();
+    try {
+      const fake = fakeProc((argv) =>
+        argv[1] === "exec"
+          ? { exitCode: 0, stdout: "tmp /tmp/remote\nempty\n", stderr: "" }
+          : { exitCode: 0, stdout: "", stderr: "" },
+      );
+      const lines = await Effect.runPromise(
+        copyScratch(repo, { name: "fix-a", machine: "strix", worktree: "/w/fix-a" }).pipe(
+          Effect.provide(fake.layer),
+        ),
+      );
+      expect(lines).toEqual(["no .scratch copied: /w/fix-a on strix has none"]);
+      expect(fake.calls.length).toBe(2);
+      expect(fake.calls[0]?.argv.at(-1)).toContain("if [ -d .scratch ]; then");
+      expect(fake.calls[0]?.argv.at(-1)).toContain("else echo empty; fi");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
     }
   });
 });

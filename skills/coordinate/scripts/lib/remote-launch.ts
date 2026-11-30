@@ -38,11 +38,11 @@ export const spoken = (items: readonly string[]): string =>
   items.length < 3 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
 
 // What copy-back, fetch and the process scan run on a remote, besides git and sha256sum or shasum.
-const BASE_TOOLS = ["tar", "gzip", "base64", "fold", "mktemp", "ps", "bun"] as const;
+const BASE_TOOLS = ["tar", "gzip", "base64", "fold", "split", "mktemp", "ps", "bun"] as const;
 
 /**
  * Confirm the harness, git and the base tools copy-back, fetch and the process scan need (tar,
- * gzip, base64, fold, mktemp, sha256sum or shasum, ps, bun, and an OS-appropriate process scan) are on the machine, and
+ * gzip, base64, fold, split, mktemp, sha256sum or shasum, ps, bun, and an OS-appropriate process scan) are on the machine, and
  * the checkout is a Git repository there. A missing piece refuses the launch; an unreachable
  * machine fails the check.
  * @param machine Herdr machine name.

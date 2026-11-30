@@ -169,7 +169,18 @@ const machineWith = (
   });
 };
 
-const BASE_TOOLS = ["tar", "gzip", "base64", "fold", "mktemp", "shasum", "ps", "ls", "bun"];
+const BASE_TOOLS = [
+  "tar",
+  "gzip",
+  "base64",
+  "fold",
+  "split",
+  "mktemp",
+  "shasum",
+  "ps",
+  "ls",
+  "bun",
+];
 // Preflight mirrors the local host's supported process-scan requirements.
 const linuxRequirement = existsSync("/proc/self")
   ? ""
@@ -323,7 +334,7 @@ describe("preflightRemote", () => {
       const fake = machineWith(dir, ["claude", "git", "uname"], { os: "Linux" });
       const failure = await failureOf(preflightRemote("strix", "claude", dir), fake.layer);
       expect(failure === "no failure" ? failure : failure.message).toBe(
-        `strix lacks tar, gzip, base64, fold, mktemp, ps, bun, and sha256sum or shasum on its login PATH${linuxRequirement}; setting up strix belongs to strix's own domain, so file it there`,
+        `strix lacks tar, gzip, base64, fold, split, mktemp, ps, bun, and sha256sum or shasum on its login PATH${linuxRequirement}; setting up strix belongs to strix's own domain, so file it there`,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
