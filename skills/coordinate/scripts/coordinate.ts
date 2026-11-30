@@ -637,7 +637,7 @@ const delegateCommand = Command.make(
     cwd: optionalStringFlag("cwd", "folder for work with no repo (no worktree is made)"),
     base: optionalStringFlag(
       "base",
-      "base for the new branch (default: the main checkout's branch)",
+      "base for the new branch (default: local default branch, origin default, main, or master)",
     ),
     harness: optionalChoiceFlag(
       "harness",

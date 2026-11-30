@@ -95,47 +95,74 @@ const BASE_TOOLS = ["tar", "gzip", "base64", "fold", "mktemp", "shasum", "ps", "
 // The remote process scan reads Linux /proc; this test machine may have none.
 const noProc = existsSync("/proc/self") ? "" : ", and Linux /proc, which the process scan reads";
 
+const makeRemoteWorktree = (checkout: string) => {
+  const fake = fakeProc((argv) => {
+    const script = argv.at(-1) ?? "";
+    const result = Bun.spawnSync(["/bin/sh", "-c", script], {
+      env: cleanGitEnv(process.env),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return {
+      exitCode: result.exitCode,
+      stdout: result.stdout.toString(),
+      stderr: result.stderr.toString(),
+    };
+  });
+  return Effect.runPromise(
+    remoteWorktree("strix", {
+      checkout,
+      name: "fix-a",
+      branch: "wyattjoh/fix-a",
+      base: undefined,
+    }).pipe(Effect.provide(fake.layer)),
+  );
+};
+
 describe("remoteWorktree", () => {
-  it("uses the remote checkout's default branch instead of its checked-out branch", async () => {
+  it("prefers a local default branch that is ahead of origin", async () => {
     const repo = initRepo();
     try {
+      const remoteSha = g(repo, "rev-parse", "HEAD");
       commitFile(repo, "default.txt", "default\n");
       const defaultSha = g(repo, "rev-parse", "HEAD");
-      g(repo, "branch", "stable");
-      g(repo, "update-ref", "refs/remotes/origin/stable", defaultSha);
-      g(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/stable");
+      g(repo, "update-ref", "refs/remotes/origin/main", remoteSha);
+      g(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
       g(repo, "switch", "-c", "feature");
       commitFile(repo, "feature.txt", "feature\n");
 
-      const fake = fakeProc((argv) => {
-        const script = argv.at(-1) ?? "";
-        const result = Bun.spawnSync(["/bin/sh", "-c", script], {
-          env: cleanGitEnv(process.env),
-          stdout: "pipe",
-          stderr: "pipe",
-        });
-        return {
-          exitCode: result.exitCode,
-          stdout: result.stdout.toString(),
-          stderr: result.stderr.toString(),
-        };
-      });
-      const made = await Effect.runPromise(
-        remoteWorktree("strix", {
-          checkout: repo,
-          name: "fix-a",
-          branch: "wyattjoh/fix-a",
-          base: undefined,
-        }).pipe(Effect.provide(fake.layer)),
-      );
-
+      const made = await makeRemoteWorktree(repo);
       expect(made).toEqual({
         cwd: join(repo, ".claude", "worktrees", "fix-a"),
         baseSha: defaultSha,
-        base: "origin/stable",
+        base: "main",
         excluded: true,
       });
       expect(g(made.cwd, "rev-parse", "HEAD")).toBe(defaultSha);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to the origin default ref before main when its local branch is missing", async () => {
+    const repo = initRepo();
+    try {
+      const mainSha = g(repo, "rev-parse", "HEAD");
+      commitFile(repo, "origin-default.txt", "origin default\n");
+      const remoteSha = g(repo, "rev-parse", "HEAD");
+      g(repo, "switch", "-c", "feature");
+      g(repo, "update-ref", "refs/heads/main", mainSha);
+      g(repo, "update-ref", "refs/remotes/origin/stable", remoteSha);
+      g(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/stable");
+
+      const made = await makeRemoteWorktree(repo);
+      expect(made).toEqual({
+        cwd: join(repo, ".claude", "worktrees", "fix-a"),
+        baseSha: remoteSha,
+        base: "origin/stable",
+        excluded: true,
+      });
+      expect(g(made.cwd, "rev-parse", "HEAD")).toBe(remoteSha);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

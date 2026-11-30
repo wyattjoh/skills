@@ -943,21 +943,35 @@ export const delegate = Effect.fn("delegate")(function* (
       if (yield* refExists(repo, `refs/heads/${branch}`))
         return yield* new Refused({ message: `branch ${branch} already exists in ${repo}` });
       let base = options.base;
+      let baseRef = base;
       if (base === undefined) {
         const remoteHead = yield* gitTry(repo, [
           "symbolic-ref",
           "--short",
           "refs/remotes/origin/HEAD",
         ]);
-        if (remoteHead && (yield* refExists(repo, remoteHead))) base = remoteHead;
-        else if (yield* refExists(repo, "refs/heads/main")) base = "main";
-        else if (yield* refExists(repo, "refs/heads/master")) base = "master";
+        const defaultBranch = remoteHead?.startsWith("origin/")
+          ? remoteHead.slice("origin/".length)
+          : undefined;
+        if (defaultBranch && (yield* refExists(repo, `refs/heads/${defaultBranch}`))) {
+          base = defaultBranch;
+          baseRef = `refs/heads/${defaultBranch}`;
+        } else if (remoteHead && (yield* refExists(repo, `refs/remotes/${remoteHead}`))) {
+          base = remoteHead;
+          baseRef = `refs/remotes/${remoteHead}`;
+        } else if (yield* refExists(repo, "refs/heads/main")) {
+          base = "main";
+          baseRef = "refs/heads/main";
+        } else if (yield* refExists(repo, "refs/heads/master")) {
+          base = "master";
+          baseRef = "refs/heads/master";
+        }
       }
-      if (base === undefined)
+      if (base === undefined || baseRef === undefined)
         return yield* new Refused({
           message: `cannot determine the default branch in ${repo}; pass --base`,
         });
-      baseSha = yield* gitTry(repo, ["rev-parse", "--verify", `${base}^{commit}`]);
+      baseSha = yield* gitTry(repo, ["rev-parse", "--verify", `${baseRef}^{commit}`]);
       if (!baseSha) return yield* new Refused({ message: `${base} is not a commit in ${repo}` });
       yield* gitOk(repo, ["worktree", "add", cwd, "-b", branch, baseSha]);
       lines.push(`worktree ${cwd} on ${branch} from ${base}`);

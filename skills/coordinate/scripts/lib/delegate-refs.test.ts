@@ -454,19 +454,43 @@ const declaredRepo = (commands: string[]) => {
 };
 
 describe("delegate --repo worktree setup", () => {
-  it("bases a new worktree on the default branch, not the checked-out branch", async () => {
+  it("prefers a local default branch that is ahead of origin", async () => {
     const { cfg } = await started();
     const repo = initRepo();
     dirs.push(repo);
+    const remoteSha = g(repo, "rev-parse", "HEAD");
     commitFile(repo, "default.txt", "default\n");
     const defaultSha = g(repo, "rev-parse", "HEAD");
+    g(repo, "update-ref", "refs/remotes/origin/main", remoteSha);
+    g(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
     g(repo, "switch", "-c", "feature");
     commitFile(repo, "feature.txt", "feature\n");
     const world = setupWorld();
-    await runWith(delegate(cfg, options({ repo, item: "i1" })), world.layer);
+    const lines = await runWith(delegate(cfg, options({ repo, item: "i1" })), world.layer);
 
     const worktree = join(repo, ".claude", "worktrees", "fix-a");
     expect(g(worktree, "rev-parse", "HEAD")).toBe(defaultSha);
+    expect(lines).toContain(`worktree ${worktree} on wyattjoh/fix-a from main`);
+    expect(g(repo, "branch", "--show-current")).toBe("feature");
+  });
+
+  it("falls back to the origin default ref before main when its local branch is missing", async () => {
+    const { cfg } = await started();
+    const repo = initRepo();
+    dirs.push(repo);
+    const mainSha = g(repo, "rev-parse", "HEAD");
+    commitFile(repo, "origin-default.txt", "origin default\n");
+    const remoteSha = g(repo, "rev-parse", "HEAD");
+    g(repo, "switch", "-c", "feature");
+    g(repo, "update-ref", "refs/heads/main", mainSha);
+    g(repo, "update-ref", "refs/remotes/origin/stable", remoteSha);
+    g(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/stable");
+    const world = setupWorld();
+    const lines = await runWith(delegate(cfg, options({ repo, item: "i1" })), world.layer);
+
+    const worktree = join(repo, ".claude", "worktrees", "fix-a");
+    expect(g(worktree, "rev-parse", "HEAD")).toBe(remoteSha);
+    expect(lines).toContain(`worktree ${worktree} on wyattjoh/fix-a from origin/stable`);
     expect(g(repo, "branch", "--show-current")).toBe("feature");
   });
 

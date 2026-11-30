@@ -104,15 +104,33 @@ export const remoteWorktree = Effect.fn("remoteWorktree")(function* (
     input.base === undefined
       ? [
           'base="$(git symbolic-ref --short --quiet refs/remotes/origin/HEAD 2>/dev/null || true)"',
-          'if [ -z "$base" ] || ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then',
-          "  base=",
+          'base_ref="$base"',
+          'case "$base" in',
+          "  origin/*)",
+          '    branch="${base#origin/}"',
+          '    if git rev-parse --verify --quiet "refs/heads/$branch^{commit}" >/dev/null; then',
+          "      base=$branch",
+          '      base_ref="refs/heads/$branch"',
+          '    elif git rev-parse --verify --quiet "refs/remotes/$base^{commit}" >/dev/null; then',
+          '      base_ref="refs/remotes/$base"',
+          "    else",
+          "      base=",
+          "      base_ref=",
+          "    fi",
+          "    ;;",
+          "esac",
+          'if [ -z "$base" ]; then',
           "  for candidate in main master; do",
-          '    if git rev-parse --verify --quiet "$candidate^{commit}" >/dev/null; then base=$candidate; break; fi',
+          '    if git rev-parse --verify --quiet "refs/heads/$candidate^{commit}" >/dev/null; then',
+          "      base=$candidate",
+          '      base_ref="refs/heads/$candidate"',
+          "      break",
+          "    fi",
           "  done",
           "fi",
           '[ -n "$base" ] || { echo no-default; exit 0; }',
         ].join("\n")
-      : `base=${word(input.base)}`;
+      : `base=${word(input.base)}\nbase_ref=$base`;
   const out = yield* hc.execOn(
     machine,
     [
@@ -122,7 +140,7 @@ export const remoteWorktree = Effect.fn("remoteWorktree")(function* (
       `if git show-ref --verify --quiet ${word(`refs/heads/${input.branch}`)}; then echo branch-exists; exit 0; fi`,
       base,
       '[ -n "$base" ] || { echo no-default; exit 0; }',
-      'sha=$(git rev-parse --verify --quiet "$base^{commit}") || { echo "no-base $base"; exit 0; }',
+      'sha=$(git rev-parse --verify --quiet "$base_ref^{commit}") || { echo "no-base $base"; exit 0; }',
       `git worktree add -q ${word(cwd)} -b ${word(input.branch)} "$sha" >&2 || exit 4`,
       'echo "made $sha $base"',
       `if ! git -C ${word(cwd)} check-ignore -q .scratch/BRIEF.md; then`,
