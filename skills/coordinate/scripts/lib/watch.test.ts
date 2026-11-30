@@ -2712,6 +2712,92 @@ describe("watch coordinator lease", () => {
   });
 });
 
+describe("watch waiting indicator", () => {
+  it("sets the current waiting ask count and clears it when the asks are answered", async () => {
+    const { config } = await dueDomain();
+    await runWith(
+      itemUpdate(
+        config,
+        "app",
+        update("i1", {
+          status: "waiting-user",
+          ask: "Which login provider?",
+          options: ["A", "B"],
+        }),
+      ),
+    );
+    await runWith(
+      itemUpdate(
+        config,
+        "app",
+        update("i2", {
+          status: "waiting-user",
+          ask: "Ship behind a flag?",
+          options: ["Yes", "No"],
+        }),
+      ),
+    );
+
+    const labels: Record<string, string> = {
+      "fleet.role": "coordinator",
+      "fleet.domain": "app",
+    };
+    const writes: string[] = [];
+    const fake = fakeProc((argv) => {
+      if (argv[1] === "ls") return ok('{"terminals":[]}');
+      if (argv[1] === "get" && argv[2] === "t9")
+        return ok(JSON.stringify({ address: "t9", state: "live", labels }));
+      if (argv[1] === "label" && argv[2] === "t9") {
+        const assignment = argv[3] ?? "";
+        const separator = assignment.indexOf("=");
+        const key = assignment.slice(0, separator);
+        const value = assignment.slice(separator + 1);
+        labels[key] = value;
+        writes.push(value);
+        return ok("{}");
+      }
+      return ok("");
+    });
+    const tick = () =>
+      runWith(
+        watch(config, {
+          domain: "app",
+          intervalMs: 0,
+          forgeIntervalMs: 60_000,
+          maxMs: 0,
+          owner: "t9",
+          replace: false,
+          deliver: false,
+          today: () => "2026-11-10",
+          follow: false,
+          emit: () => undefined,
+        }),
+        fake.layer,
+      );
+
+    await tick();
+    expect(writes).toEqual(['{"text":"Waiting","count":2,"color":"purple"}']);
+    await tick();
+    expect(writes).toEqual(['{"text":"Waiting","count":2,"color":"purple"}']);
+
+    await runWith(itemUpdate(config, "app", update("i1", { answer: "A" })));
+    await tick();
+    expect(writes).toEqual([
+      '{"text":"Waiting","count":2,"color":"purple"}',
+      '{"text":"Waiting","count":1,"color":"purple"}',
+    ]);
+
+    await runWith(itemUpdate(config, "app", update("i2", { answer: "No" })));
+    await tick();
+    expect(writes).toEqual([
+      '{"text":"Waiting","count":2,"color":"purple"}',
+      '{"text":"Waiting","count":1,"color":"purple"}',
+      "",
+    ]);
+    expect(labels["finbar.indicator.coordinate-waiting"]).toBe("");
+  });
+});
+
 describe("watch --role manager", () => {
   const managerDomain = async () => {
     const state = tempDir();

@@ -1501,12 +1501,12 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
 
     const ownerState = () =>
       Effect.gen(function* () {
-        if (!options.owner) return "live" as const;
+        if (!options.owner) return { state: "live" as const, terminal: undefined };
         const result = yield* hc.get(options.owner).pipe(Effect.result);
-        if (Result.isFailure(result)) return "unknown" as const;
-        return result.success === undefined || !result.success.live
-          ? ("gone" as const)
-          : ("live" as const);
+        if (Result.isFailure(result)) return { state: "unknown" as const, terminal: undefined };
+        if (result.success === undefined || !result.success.live)
+          return { state: "gone" as const, terminal: undefined };
+        return { state: "live" as const, terminal: result.success };
       });
 
     for (;;) {
@@ -2021,7 +2021,26 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       homeMessage = homeDown?.message ?? "";
 
       const owner = yield* ownerState();
-      const ownerGone = owner === "gone";
+      if (
+        Option.isSome(document) &&
+        owner.terminal !== undefined &&
+        owner.terminal.labels[L.role] === "coordinator" &&
+        owner.terminal.labels[L.domain] === options.domain
+      ) {
+        const count = document.value.backlog.items.filter(
+          (item) => item.status === "waiting-user" && item.ask !== null,
+        ).length;
+        const value =
+          count === 0 ? "" : JSON.stringify({ text: "Waiting", count, color: "purple" });
+        const current = owner.terminal.labels["finbar.indicator.coordinate-waiting"] ?? "";
+        if (current !== value)
+          yield* hc
+            .label(options.owner ?? "", {
+              "finbar.indicator.coordinate-waiting": value,
+            })
+            .pipe(Effect.ignore);
+      }
+      const ownerGone = owner.state === "gone";
       const ownerNotice = ownerGone
         ? `owner gone: ${options.owner} no longer runs; nothing will read these events`
         : undefined;
@@ -2056,7 +2075,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
 
       const items = Option.isSome(document) ? document.value.backlog.items : [];
       lastTick = clock();
-      viewOwnerState = owner;
+      viewOwnerState = owner.state;
       if (ownerGone && options.deliver) {
         lastDelivery =
           state.outbox.length > 0 ? "error: owner gone; events remain queued" : "owner gone";
@@ -2064,7 +2083,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         renderView(items);
         return [];
       }
-      if (owner === "unknown" && options.deliver) {
+      if (owner.state === "unknown" && options.deliver) {
         const retryMs = Math.min(
           options.intervalMs * 2 ** Math.max(0, failures),
           MAX_RETRY_DELAY_MS,
