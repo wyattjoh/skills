@@ -4,7 +4,9 @@ The brief is what a delegate reads first and the contract you verify against. Wr
 
 Fill every required heading. Include Child review only when the user requested it. Quote the user where they decided something, so the delegate neither asks again nor widens it. For a Tasks MCP-backed implementation or review brief, including Child review, give the Spec or Task UUID directly, or export the Spec and its tickets to the delegate's `.scratch/spec.md` before launch and point to that file. Do not make delegates infer the Spec from another report.
 
-When writing a real brief, replace `<absolute coordinate skill path>` with the actual absolute path to the installed coordinate skill, so the notification works even when `coordinate` is not on PATH.
+When writing a real brief, replace `<absolute coordinate skill path>` with the actual absolute path to the installed coordinate skill, so the notification works even when `coordinate` is not on PATH. For PR drafts, follow the repo's template: map /pr Summary to its equivalent (such as What), and add Evidence and Merge Danger only where the template has no equivalent.
+
+For work on a PR head, launch on that head or fetch the PR head and fast-forward a clean branch with `git merge --ff-only origin/<head>`, rather than prescribing `git reset --hard`. For paginated GitHub API JSON, use `gh api --paginate --slurp` so the output is one JSON document; its pages form an array.
 
 ```markdown
 # Brief: <task in a few words>
@@ -40,7 +42,7 @@ A version bump means the version this repo publishes; updating a dependency pin 
 The final verification is the run that gates your commit; red tests while you develop are not attempts.
 A lock timeout or a model usage-limit error is not a failed attempt: wait and retry.
 When the repo has one gate script, name only it: in wyattjoh/skills that is `bun run verify`, which runs the same checks as its pre-push hook and CI.
-List only fast checks (format, lint, typecheck, unit tests, bundle). Name native or machine-heavy gates as "coordinator runs at landing"; the coordinator runs each once before landing. Add task-specific stop points, including choices the user still has to make.
+List only fast checks (format, lint, typecheck, unit tests, bundle). Name native or machine-heavy gates as "coordinator runs at landing"; the coordinator runs each once before landing. When a suite needs a private `TMPDIR`, place it outside every git checkout (for example `/tmp/<item>-tmp`) and allow and report that folder as an exception to the worktree-only boundary. Add task-specific stop points, including choices the user still has to make.
 
 ## Follow-up rounds
 
@@ -50,7 +52,7 @@ When a round is independent of the delegate's live session and its `REPORT.md` i
 
 After committing and passing checks, write `<absolute child brief path>`: review
 `git diff <review base>...<delegate branch>` against <requirements>; read-only, writes only to
-its own `.scratch/`, no source edits, commits or remote writes. Require a report with findings, checks
+its own `.scratch/`, no source edits, commits or remote writes. File every defect outside the PR as a finding using the Boundary's finding command, not an open question; reserve questions for decisions needed from the coordinator. Require a report with findings, checks
 (command, log, exit status), and a ready / needs changes verdict.
 
 From your own terminal, run `coordinate delegate <child name> --domain <domain> --task "<review task>" --repo <absolute repo path> --base <delegate branch> --harness <pi|claude> [--model <verified-model>] --brief <absolute child brief path>`. Omit `--model` by default. Never pass a specific model until its availability is verified for the chosen harness; for pi, verify an explicit model ID with `pi --list-models`. An ordinary pi launch omits both `--model` and `--provider` so pi keeps its default `auto` model. Pass an explicit model only for a concrete reason after that check.
@@ -64,7 +66,7 @@ Include the child's name, terminal address and session id, rounds, final verdict
 
 ## Report
 
-Whenever you stop, write `<absolute report path>` with:
+Whenever you stop, write `<absolute report path>` with a file-writing tool, not nested template literals. Check `git status --short --ignored`, and account in the report for every entry outside `.scratch/`, including ignored files, plus any other side effects. Include:
 
 - status: done, waiting on the user's yes, or stopped on a question
 - what changed: files and commits
