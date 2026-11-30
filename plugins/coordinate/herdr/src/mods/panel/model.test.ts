@@ -18,6 +18,7 @@ import {
   chosenAnswer,
   delegateLabel,
   delegateLine,
+  attentionForDomain,
   delegateUrgency,
   draftFor,
   findingStatusLabel,
@@ -27,6 +28,7 @@ import {
   promotedItemId,
   mergeEnded,
   outboxOutput,
+  unreachableOutput,
   outboxShowCommand,
   queueOutput,
   queueShowCommand,
@@ -285,6 +287,56 @@ test("mergeEnded keeps known records, lays each lookup over them and drops a van
 
 const live = (status: "working" | "idle" | "blocked" | "done" | "error" | "unknown") =>
   ({ kind: "live", status }) as const;
+
+test("attentionForDomain counts open asks, queued launches, and deduplicated done/idle delegates", () => {
+  let backlog = emptyBacklog("alpha", null);
+  for (const title of ["Question", "Finished", "Closed"]) {
+    const added = addItem(backlog, { title, now: "2026-11-23T00:00:00.000Z" });
+    if (!added.ok) throw new Error(added.reason);
+    backlog = added.backlog;
+  }
+  backlog = {
+    ...backlog,
+    items: backlog.items.map((item) =>
+      item.id === "i1"
+        ? {
+            ...item,
+            status: "waiting-user" as const,
+            ask: {
+              question: "Which option?",
+              context: null,
+              options: ["A"],
+              rec: "A",
+              recReason: null,
+              discuss: null,
+            },
+          }
+        : item.id === "i3"
+          ? { ...item, status: "done" as const }
+          : item,
+    ),
+  };
+  const join = {
+    byItem: new Map([
+      ["i1", [row("question", live("idle"))]],
+      ["i2", [row("finished", live("done"))]],
+      ["i3", [row("closed", live("done"))]],
+    ]),
+    unfiled: [row("finished", live("idle"), "terminal")],
+  };
+  expect(
+    attentionForDomain(
+      "alpha",
+      backlog,
+      [{ item: "i1", machine: "local", order: 1, position: 1 }],
+      join,
+      ["nuc", "nuc"],
+    ),
+  ).toEqual({
+    domain: "alpha",
+    counts: { asks: 1, delegates: 2, queued: 1, unreachable: 1 },
+  });
+});
 
 test("delegateUrgency ranks asking, failed, working, resting, gone, then ended", () => {
   const states: DelegateState[] = [
@@ -790,6 +842,22 @@ test("queueOutput accepts the CLI's queue JSON for the asked domain and rejects 
       "not json",
     ].map((text) => queueOutput(text, "alpha")),
   ).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+});
+
+test("unreachableOutput accepts only a domain's string machine names and removes duplicates", () => {
+  expect(
+    unreachableOutput(
+      JSON.stringify({ domain: "alpha", events: [], unreachable: ["nuc", "nuc"] }),
+      "alpha",
+    ),
+  ).toEqual(["nuc"]);
+  expect(
+    [
+      JSON.stringify({ domain: "beta", unreachable: ["nuc"] }),
+      JSON.stringify({ domain: "alpha", unreachable: ["nuc", 1] }),
+      "not json",
+    ].map((text) => unreachableOutput(text, "alpha")),
+  ).toEqual([undefined, undefined, undefined]);
 });
 
 test("outboxOutput keeps each event's attrs, string and list fields, and text", () => {

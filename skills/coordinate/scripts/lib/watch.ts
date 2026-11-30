@@ -832,7 +832,8 @@ const readState = (path: string) =>
  * lock is taken and nothing is written, so a missing or unreadable state file shows no events.
  * @param config Coordinate config.
  * @param domain Domain name.
- * @param json Print `{ domain, events }` as JSON, each event's kind, attributes, fields and text.
+ * @param json Print `{ domain, events, unreachable }` as JSON; unreachable names machines hosting
+ * delegates that the latest successful watcher check found disconnected.
  * @returns Output lines.
  */
 export const showOutbox = Effect.fn("showOutbox")(function* (
@@ -849,7 +850,7 @@ export const showOutbox = Effect.fn("showOutbox")(function* (
     fields,
     text,
   }));
-  if (json) return [JSON.stringify({ domain, events })];
+  if (json) return [JSON.stringify({ domain, events, unreachable: state?.unreachable ?? [] })];
   if (events.length === 0) return [`no undelivered watcher events in ${domain}`];
   return events.map((event) => `e${event.id} ${eventSummary(event)}`);
 });

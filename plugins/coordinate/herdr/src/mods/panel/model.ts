@@ -13,6 +13,8 @@ import {
   questionOf,
   validateBacklog,
 } from "../../lib/store.ts";
+import { attentionSummary } from "../../lib/attention.ts";
+import type { AttentionCounts, DomainAttention } from "../../lib/attention.ts";
 import type {
   Ask,
   Backlog,
@@ -547,6 +549,43 @@ export const countDomain = (backlog: Backlog, agents = 0): DomainCounts => {
 export type DomainSummary =
   | { domain: string; kind: "loaded"; counts: DomainCounts }
   | { domain: string; kind: "invalid" | "unreadable"; reason: string };
+
+/**
+ * Count a readable domain's open asks, its live done/idle delegates without an open ask, and its
+ * queued launches. Delegate keys are deduplicated across item refs and unfiled terminals.
+ */
+export const attentionForDomain = (
+  domain: string,
+  backlog: Backlog,
+  queued: readonly QueuedEntry[],
+  delegates: DelegateJoin,
+  unreachableMachines: readonly string[] = [],
+): DomainAttention => {
+  const keys = new Set<string>();
+  for (const item of backlog.items) {
+    if (item.ask !== null) continue;
+    for (const row of delegates.byItem.get(item.id) ?? [])
+      if (row.state.kind === "live" && (row.state.status === "done" || row.state.status === "idle"))
+        keys.add(row.key);
+  }
+  for (const row of delegates.unfiled)
+    if (row.state.kind === "live" && (row.state.status === "done" || row.state.status === "idle"))
+      keys.add(row.key);
+  return {
+    domain,
+    counts: {
+      asks: backlog.items.filter(
+        (item) => item.ask !== null && item.status !== "done" && item.status !== "dismissed",
+      ).length,
+      delegates: keys.size,
+      queued: queued.length,
+      unreachable: new Set(unreachableMachines).size,
+    },
+  };
+};
+
+export { attentionSummary };
+export type { AttentionCounts, DomainAttention };
 
 /**
  * Summarize a listed domain from its document's state. A document that vanished after the
@@ -2507,6 +2546,21 @@ export const outboxOutput = (text: string, domain: string): OutboxEvent[] | unde
     });
   }
   return parsed;
+};
+
+export const unreachableOutput = (text: string, domain: string): string[] | undefined => {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!isRecord(parsed) || parsed.domain !== domain) return undefined;
+    const unreachable = parsed.unreachable;
+    return unreachable === undefined
+      ? []
+      : Array.isArray(unreachable) && unreachable.every((name) => typeof name === "string")
+        ? [...new Set(unreachable)]
+        : undefined;
+  } catch {
+    return undefined;
+  }
 };
 
 const isStrings = (value: unknown): value is string[] =>

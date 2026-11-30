@@ -25,19 +25,22 @@ beforeEach(async () => {
 
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
-test("copies the coordinate-panel mod and preserves existing key bindings", async () => {
+test("copies every Coordinate mod and preserves existing key bindings", async () => {
   const live = JSON.stringify({
     global: { "cmd-q": "app.quit", "cmd-alt-b": "layout.toggle:sidebar" },
     terminal: { "cmd-c": "terminal.copy" },
   });
   await Bun.write(join(home, "keys.json"), live);
 
-  expect(await installStage(stage, home, { replace: false, backups })).toEqual([
-    "coordinate-panel",
-  ]);
+  expect(await installStage(stage, home, { replace: false, backups })).toEqual(
+    MODS.map((mod) => mod.name),
+  );
 
   expect(await Bun.file(join(home, "mods/coordinate-panel/main.js")).text()).toBe(
     "// coordinate-panel build\n",
+  );
+  expect(await Bun.file(join(home, "mods/coordinate-status/main.js")).text()).toBe(
+    "// coordinate-status build\n",
   );
   expect(await Bun.file(join(home, "keys.json")).text()).toBe(live);
 });

@@ -1809,7 +1809,7 @@ eachBackend("coordinate CLI read-only queue and outbox views", () => {
     ].map((result) => [result.exit, result.stdout]);
     expect(empty).toEqual([
       [0, '{"domain":"app","entries":[]}\n'],
-      [0, '{"domain":"app","events":[]}\n'],
+      [0, '{"domain":"app","events":[],"unreachable":[]}\n'],
       [0, "no items queued for capacity in app\n"],
       [0, "no undelivered watcher events in app\n"],
     ]);
@@ -1842,6 +1842,7 @@ eachBackend("coordinate CLI read-only queue and outbox views", () => {
         { id: "5", line: "an old line" },
       ],
       nextEventId: 6,
+      unreachable: ["box"],
     });
     writeFileSync(join(state, "watch", "app.json"), watchState);
 
@@ -1873,6 +1874,7 @@ eachBackend("coordinate CLI read-only queue and outbox views", () => {
         },
         { id: "5", kind: "legacy", attrs: {}, fields: {}, text: "an old line" },
       ],
+      unreachable: ["box"],
     });
     expect(run(["watch", "outbox", "--domain", "app"]).stdout).toBe(
       "e4 settled fix t9 Fix it a b: verify the report\ne5 legacy: an old line\n",

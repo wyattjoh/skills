@@ -54,6 +54,9 @@ import {
   endedDate,
   endedPath,
   groupItems,
+  attentionForDomain,
+  attentionSummary,
+  unreachableOutput,
   DEFAULT_ITEM_ORDER,
   harnessPolicyFailure,
   harnessPolicyOutput,
@@ -259,11 +262,14 @@ export default class Panel extends View {
   // backlog load. A failed or invalid read leaves the domain with none.
   queues = new Map<string, QueuedEntry[]>();
   outboxes = new Map<string, OutboxEvent[]>();
+  unreachableMachines = new Map<string, string[]>();
   // Each domain's wiki pages, read with the queue and outbox, and the body of each page opened,
   // keyed by domain and name, read when it opens; a failed read leaves no body.
   wikis = new Map<string, WikiPage[]>();
   wikiBodies = new Map<string, string>();
   watchDataGeneration = 0;
+  attentionGeneration = 0;
+  attentionDomains: string[] = [];
   wikiBodyGeneration = 0;
   ended: EndedRecords = new Map();
   endedFor: string | undefined;
@@ -373,6 +379,7 @@ export default class Panel extends View {
     this.answerFlowSpeedMenuFocus = cx.focus_handle();
     if (checking()) return;
     this.load(cx);
+    this.refreshAttention(cx);
     cx.timer.every(FOLLOW_MS, (tick) => this.follow(tick));
     cx.timer.every(REFRESH_MS, (tick) => this.refresh(tick));
   }
@@ -406,6 +413,7 @@ export default class Panel extends View {
   refresh(cx: AsyncContext) {
     if (this.policyDialog === undefined) {
       this.load(cx, true);
+      this.refreshAttention(cx);
       return;
     }
     if (this.stateDir === undefined) return;
@@ -579,6 +587,8 @@ export default class Panel extends View {
         this.dirtyDocs.clear();
         this.queues.clear();
         this.outboxes.clear();
+        this.unreachableMachines.clear();
+        this.attentionDomains = [];
         this.wikis.clear();
         this.wikiBodies.clear();
         this.coordinators.clear();
@@ -617,17 +627,70 @@ export default class Panel extends View {
 
   // Read the domain's capacity queue, watcher outbox and wiki pages through the CLI, side by
   // side. A newer load, a moved state folder or another domain on screen drops the result.
+  refreshAttention(cx: Context) {
+    const generation = ++this.attentionGeneration;
+    cx.spawn(async (task) => {
+      const { stateDir, backend } = await this.readConfig();
+      if ((this.stateDir !== undefined && this.stateDir !== stateDir) || this.backend !== backend) {
+        this.docs.clear();
+        this.rawDocs.clear();
+        this.queues.clear();
+        this.outboxes.clear();
+        this.unreachableMachines.clear();
+      }
+      this.stateDir = stateDir;
+      this.backend = backend;
+      const listing = await this.list(stateDir, true, this.generation);
+      if (
+        generation !== this.attentionGeneration ||
+        (this.stateDir !== undefined && this.stateDir !== stateDir)
+      )
+        return;
+      if (listing.kind !== "loaded") {
+        this.attentionDomains = [];
+        this.unreachableMachines.clear();
+        task.notify();
+        return;
+      }
+      const domains = listing.domains
+        .filter((row) => row.kind === "loaded")
+        .map((row) => row.domain);
+      this.attentionDomains = domains;
+      const snapshots = await Promise.all(
+        domains.map(async (domain) => {
+          const [queue, outbox] = await Promise.all([
+            this.readCli(queueShowCommand(home(), domain), (text) => queueOutput(text, domain)),
+            this.readOutbox(domain),
+          ]);
+          return [domain, queue, outbox] as const;
+        }),
+      );
+      if (
+        generation !== this.attentionGeneration ||
+        (this.stateDir !== undefined && this.stateDir !== stateDir)
+      )
+        return;
+      for (const [domain, queue, outbox] of snapshots) {
+        this.queues.set(domain, queue);
+        this.outboxes.set(domain, outbox.events);
+        this.unreachableMachines.set(domain, outbox.unreachable);
+      }
+      task.notify();
+    });
+  }
+
   loadWatchData(stateDir: string, domain: string, cx: Context) {
     const generation = ++this.watchDataGeneration;
     cx.spawn(async (task) => {
       const [queue, outbox, wiki] = await Promise.all([
         this.readCli(queueShowCommand(home(), domain), (text) => queueOutput(text, domain)),
-        this.readCli(outboxShowCommand(home(), domain), (text) => outboxOutput(text, domain)),
+        this.readOutbox(domain),
         this.readCli(wikiListCommand(home(), domain), (text) => wikiListOutput(text, domain)),
       ]);
       if (generation !== this.watchDataGeneration || this.stateDir !== stateDir) return;
       this.queues.set(domain, queue);
-      this.outboxes.set(domain, outbox);
+      this.outboxes.set(domain, outbox.events);
+      this.unreachableMachines.set(domain, outbox.unreachable);
       this.wikis.set(domain, wiki);
       if (this.target() === domain) task.notify();
     });
@@ -649,6 +712,22 @@ export default class Panel extends View {
       else this.wikiBodies.set(key, body);
       task.notify();
     });
+  }
+
+  // One read-only outbox snapshot provides both pending events and unavailable machines.
+  async readOutbox(domain: string): Promise<{ events: OutboxEvent[]; unreachable: string[] }> {
+    try {
+      const { command, args } = outboxShowCommand(home(), domain);
+      const ran = await exec(command, args);
+      if (ran.code !== 0) return { events: [], unreachable: [] };
+      const events = outboxOutput(ran.stdout, domain);
+      const unreachable = unreachableOutput(ran.stdout, domain);
+      return events === undefined || unreachable === undefined
+        ? { events: [], unreachable: [] }
+        : { events, unreachable };
+    } catch {
+      return { events: [], unreachable: [] };
+    }
   }
 
   // One read-only CLI call whose JSON lists records; any failure reads as an empty list.
@@ -2619,6 +2698,24 @@ export default class Panel extends View {
         if (current !== undefined) this.openDomain(current, cx);
       },
       isActive: (name) => this.isActive(name),
+      attention: attentionSummary(
+        this.attentionDomains.flatMap((name) => {
+          const state = this.docs.get(name);
+          return state?.kind === "loaded"
+            ? [
+                attentionForDomain(
+                  name,
+                  state.backlog,
+                  this.queues.get(name) ?? [],
+                  joinDelegates(state.backlog, terminals(), this.ended, name),
+                  this.unreachableMachines.get(name) ?? [],
+                ),
+              ]
+            : [];
+        }),
+        new Set(this.attentionDomains.flatMap((name) => this.unreachableMachines.get(name) ?? []))
+          .size,
+      ),
     });
   }
 }

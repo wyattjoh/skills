@@ -376,6 +376,7 @@ const mount = async (preservePolicyReads = false) => {
     };
   };
   const view = new Panel();
+  view.refreshAttention = () => {};
   view.init(undefined, ctx.cx as never);
   await settle();
   if (!preservePolicyReads)
@@ -552,6 +553,32 @@ test("hides the Waiting on you card when no items have open asks", async () => {
     "item-i7",
     "item-i8",
   ]);
+});
+
+test("attention strip shows nonzero fleet counts and per-domain details on hover", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withAsk()));
+  const { view, render } = await mount();
+  host.terminals.push({
+    address: "nuc/t2",
+    state: "live",
+    status: "idle",
+    labels: { "fleet.domain": "alpha" },
+  });
+  view.attentionDomains = ["alpha"];
+  view.queues.set("alpha", [{ item: "i1", machine: "nuc", order: 1, position: 1 }]);
+  view.unreachableMachines.set("alpha", ["nuc"]);
+  const strip = get(render(), "attention-strip");
+
+  expect(ids(strip, "attention-")).toEqual([
+    "attention-strip",
+    "attention-asks",
+    "attention-delegates",
+    "attention-queued",
+    "attention-unreachable",
+  ]);
+  expect(text(strip)).toBe("2 asks 1 done/idle 1 queued 1 unreachable");
+  expect(strip.styles.tooltip).toBe("alpha: 2 asks, 1 done/idle, 1 queued, 1 unavailable machine");
 });
 
 test("Waiting on you rows use a pulsing accent bar", async () => {
