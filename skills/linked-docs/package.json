@@ -10,6 +10,6 @@
   },
   "dependencies": {
     "effect": "4.1.5",
-    "marked": "^18.2.1"
+    "marked": "^18.3.0"
   }
 }
