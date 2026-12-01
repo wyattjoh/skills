@@ -367,12 +367,12 @@ eachBackend("coordinate CLI asks", () => {
       "--expected-ask",
       expectedAsk,
       "--answer",
-      "No",
+      "Drop",
       "--domain",
       "app",
     ]);
     expect(answered.exit).toBe(0);
-    expect(answered.stdout).toContain("answered a3 on f2: No");
+    expect(answered.stdout).toContain("answered a3 on f2: Drop");
     const backlog = JSON.parse(run(["backlog", "show", "--json", "--domain", "app"]).stdout) as {
       items: { asks?: { id: string }[]; ask: unknown; status: string }[];
       findings: { asks?: { id: string }[]; answered?: { id: string; answer?: string }[] }[];
@@ -382,7 +382,7 @@ eachBackend("coordinate CLI asks", () => {
       status: "waiting-user",
     });
     expect(backlog.findings[0]?.asks).toEqual([]);
-    expect(backlog.findings[0]?.answered).toMatchObject([{ id: "a3", answer: "No" }]);
+    expect(backlog.findings[0]?.answered).toMatchObject([{ id: "a3", answer: "Drop" }]);
   }, 30_000);
 });
 

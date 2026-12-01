@@ -552,9 +552,12 @@ describe("coordinate MCP stdio server", () => {
         })
       ).length > 0,
     ).toBe(true);
-    const answered = structured(await call("item_answer", { id, answer: "yes", askId: ask.id }));
+    expect(await failure("item_answer", { id, answer: "Drop\nnow", askId: ask.id })).toBe(
+      "answer must be one line",
+    );
+    const answered = structured(await call("item_answer", { id, answer: "Drop", askId: ask.id }));
     expect((answered.answered as Array<{ answer: string }>).map(({ answer }) => answer)).toEqual([
-      "yes",
+      "Drop",
     ]);
   });
 });

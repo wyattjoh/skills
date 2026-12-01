@@ -143,4 +143,34 @@ describe("multiple open asks", () => {
     expect(hasMatchingOpenAsk(answered.backlog, "First question?")).toBe(false);
     expect(hasMatchingOpenAsk(answered.backlog, "Second question?")).toBe(true);
   });
+
+  it("accepts an answer containing r or n and refuses a two-line answer", () => {
+    const initial = addFinding(emptyBacklog("test", null), {
+      kind: "issue",
+      title: "finding",
+      detail: "detail",
+      path: undefined,
+      from: undefined,
+      source: undefined,
+      now: "2026-11-30",
+    });
+    if (!initial.ok) throw new Error(initial.reason);
+    const asked = addAskToFinding(initial.backlog, askInput("f1", "Keep it?"));
+    if (!asked.ok) throw new Error(asked.reason);
+    const twoLines = answerFinding(asked.backlog, {
+      id: "f1",
+      askId: "a1",
+      answer: "Drop\nnow",
+      now: "2026-11-30T00:00:00.000Z",
+    });
+    expect(twoLines).toEqual({ ok: false, reason: "answer must be one line" });
+    const answered = answerFinding(asked.backlog, {
+      id: "f1",
+      askId: "a1",
+      answer: "Drop",
+      now: "2026-11-30T00:00:00.000Z",
+    });
+    if (!answered.ok) throw new Error(answered.reason);
+    expect(answered.value.answered?.[0]?.answer).toBe("Drop");
+  });
 });

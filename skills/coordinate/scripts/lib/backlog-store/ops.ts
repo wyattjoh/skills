@@ -329,7 +329,7 @@ export const answerFinding = (
   }
   const answer = input.answer.trim();
   if (!answer) return { ok: false, reason: "answer is empty" };
-  if (/[\\r\\n]/.test(answer)) return { ok: false, reason: "answer must be one line" };
+  if (/[\r\n]/.test(answer)) return { ok: false, reason: "answer must be one line" };
   const updated: Finding = {
     ...finding,
     asks: asks.filter((entry) => entry.id !== ask.id),
