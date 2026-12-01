@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { type AttachOptions, attachDelegate, detachDelegate } from "./attach.ts";
-import { itemAdd, itemClose, recordDelegate } from "./backlog-doc.ts";
+import { itemAdd, itemClose, itemUpdate, recordDelegate } from "./backlog-doc.ts";
 import { fileDelegate } from "./backlog-store/ops.ts";
 import { resolveConfig } from "./config.ts";
 import {
@@ -20,7 +20,7 @@ import {
 } from "./fixture.ts";
 import { HerdrError } from "./herdr.ts";
 import { keys } from "./state-store.ts";
-import { endDelegate, start } from "./lifecycle.ts";
+import { endDelegate, resumeDelegate, start } from "./lifecycle.ts";
 import { FAKE_CORE, fakeProc, ok, type RunOutput } from "./proc.ts";
 
 const dirs: string[] = [];
@@ -355,6 +355,87 @@ describe("item attach", () => {
         await failureOf(attachDelegate(cfg, options({ target: "manual" }), ENV), fake.layer),
       ),
     ).toBe("manual is already filed under i1");
+  });
+
+  it("reports the existing filing after an ended waiting-user session resumes", async () => {
+    const { state, cfg } = await started();
+    const labels = {
+      "fleet.domain": "app",
+      "fleet.session": SESSION,
+      "fleet.harness": "claude",
+      "fleet.task": "manual",
+      "fleet.worktree": state,
+    };
+    await runWith(
+      recordDelegate(cfg, "app", {
+        id: "i1",
+        ref: {
+          name: "manual",
+          session: SESSION,
+          branch: null,
+          worktree: state,
+          brief: "",
+          report: "",
+        },
+      }),
+    );
+    await runWith(
+      itemUpdate(cfg, "app", {
+        id: "i1",
+        status: "waiting-user",
+        outcome: undefined,
+        decided: [],
+        touch: [],
+        untouch: [],
+        due: undefined,
+        ask: "Proceed?",
+        context: undefined,
+        options: [],
+        rec: undefined,
+        why: undefined,
+        answer: undefined,
+        json: false,
+        now: NOW,
+      }),
+    );
+    const terminal = handStarted(state, { name: "manual", labels });
+    const ending = gitAndFake((argv) => {
+      if (argv[0] !== "hc" || argv[1] === "kill" || argv[1] === "rm" || argv[1] === "server")
+        return ok("{}");
+      return answers(terminal)(argv);
+    });
+    await runWith(endDelegate(cfg, "manual", false), ending.layer);
+
+    const resumed = handStarted(state, {
+      address: "t5",
+      name: "manual",
+      status: { state: "idle" },
+      labels,
+    });
+    const resumeFake = fakeProc((argv) => {
+      if (argv[1] === "ls") return ok('{"terminals":[]}');
+      if (argv[1] === "run") return ok('{"address":"t5"}');
+      if (argv[1] === "get" && argv[2] === "t1")
+        return ok(JSON.stringify({ address: "t1", state: "live", labels: COORDINATOR }));
+      if (argv[1] === "get" && argv[2] === "t5") return ok(JSON.stringify(resumed));
+      return ok("{}");
+    });
+    const saved = process.env.HC_TERMINAL_ID;
+    process.env.HC_TERMINAL_ID = "t1";
+    try {
+      expect((await runWith(resumeDelegate(cfg, "manual", undefined), resumeFake.layer))[0]).toBe(
+        `resumed manual in t5 (resume 1 of session ${SESSION})`,
+      );
+    } finally {
+      if (saved === undefined) delete process.env.HC_TERMINAL_ID;
+      else process.env.HC_TERMINAL_ID = saved;
+    }
+
+    const failure = await failureOf(
+      attachDelegate(cfg, options({ target: "manual" }), ENV),
+      fakeProc(answers(resumed)).layer,
+    );
+    expect(messageOf(failure)).toBe("manual is already filed under i1");
   });
 
   it("refuses a closed or missing item before looking at the terminal", async () => {
