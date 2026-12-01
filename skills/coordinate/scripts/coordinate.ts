@@ -1472,7 +1472,7 @@ const harnessPolicyModelsCommand = Command.make(
   },
   (options) =>
     execute(() =>
-      Effect.map(readHarnessModelCatalog(options.cwd), (catalog) =>
+      Effect.map(readHarnessModelCatalog(Option.getOrUndefined(options.cwd)), (catalog) =>
         renderHarnessModelCatalog(catalog, options.json),
       ),
     ),
