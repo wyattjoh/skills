@@ -4,9 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "mcp": "bun scripts/mcp-server.ts",
     "test": "bun test"
   },
   "dependencies": {
-    "effect": "4.1.5"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "effect": "4.1.5",
+    "zod": "4.6.7"
   }
 }
