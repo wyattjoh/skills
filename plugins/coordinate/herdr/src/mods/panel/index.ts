@@ -149,7 +149,7 @@ import {
 } from "../../lib/store.ts";
 import type { Ask, Backlog, Finding, Item, ItemStatus } from "../../lib/store.ts";
 import { harnessPolicyDialog } from "./policy-dialog.ts";
-import type { HarnessPolicyEditorModel } from "./policy-dialog.ts";
+import type { HarnessPolicyEditorModel, HarnessPolicyPage } from "./policy-dialog.ts";
 import { panel } from "./view.ts";
 import type {
   AnswerFlowModel,
@@ -313,6 +313,7 @@ export default class Panel extends View {
   policyOverrideSelections: [string, HarnessSelection][] = [];
   policyOverridesGeneration = 0;
   policyDomainMenuOpen = false;
+  policyPage: HarnessPolicyPage = "harnesses";
   // The edit in progress, and the way out it is waiting on a Discard confirm for.
   // Keyed by scope ("" for global): switching scope keeps each one.
   harnessPolicyDrafts = new Map<string, HarnessPolicyDraftEntry>();
@@ -2715,6 +2716,15 @@ export default class Panel extends View {
     cx.notify();
   }
 
+  setPolicyPage(page: HarnessPolicyPage, cx: Context) {
+    if (this.policyDialog === undefined || this.policyPage === page) return;
+    this.policyPage = page;
+    this.policyDomainMenuOpen = false;
+    this.policyModelMenu = undefined;
+    this.policyDialogFocus?.focus();
+    cx.notify();
+  }
+
   setPolicyDomainMenuOpen(open: boolean, cx: Context) {
     if (this.policyDialog === undefined || this.policyDomainMenuOpen === open) return;
     this.policyDomainMenuOpen = open;
@@ -2770,6 +2780,8 @@ export default class Panel extends View {
     const inScope = this.policyScope === (domain ?? "") && this.policyStateDir === this.stateDir;
     const draft = inScope ? this.currentPolicyDraft(domain) : undefined;
     return {
+      page: this.policyPage,
+      setPage: (page, cx) => this.setPolicyPage(page, cx),
       scope: domain === undefined ? "global" : "domain",
       domain,
       domains: this.policyDomains,

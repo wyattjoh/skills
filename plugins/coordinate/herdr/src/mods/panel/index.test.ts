@@ -4628,13 +4628,11 @@ test("the Global pane lists enabled harnesses as switches and the default as a s
   setPolicyOutput(policyOutput({ revision: 4 }));
   const { render } = await mountDialog(undefined);
   const root = render();
-  expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESS Global");
+  expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESSES Global");
   expect(text(get(root, "harness-policy-source"))).toBe("Legacy defaults");
   expect(ids(root, "harness-policy-row-")).toEqual([
     "harness-policy-row-enabled",
     "harness-policy-row-default",
-    "harness-policy-row-machines",
-    "harness-policy-row-default-machine",
   ]);
   expect(ids(root, "harness-policy-inherit")).toEqual([]);
   expect(text(get(root, "harness-policy-row-enabled"))).toBe(
@@ -4693,6 +4691,7 @@ test("Save writes the exact selection with the revision it was read at, then sho
 test("manages roles and per-harness model mappings through the revision-checked CLI", async () => {
   setPolicyOutput(policyOutput({ revision: 4 }));
   const { ctx, view, render } = await mountDialog(undefined);
+  get(render(), "harness-policy-nav-agents").click!({}, ctx.cx);
   let root = render();
   expect(ids(root, "harness-policy-role-").filter((id) => !id.includes("-models"))).toContain(
     "harness-policy-role-implementer",
@@ -4797,6 +4796,7 @@ test("turning Inherit global on previews the global policy the domain will use",
 test("the machine rows edit Any machine, each known machine and the default, and Save sends them", async () => {
   setPolicyOutput(policyOutput({ revision: 4 }));
   const { ctx, render } = await mountDialog(undefined);
+  get(render(), "harness-policy-nav-machines").click!({}, ctx.cx);
   let root = render();
   expect(text(get(root, "harness-policy-row-machines"))).toBe(
     "Enabled machines Herdr machines delegates may start on. A disabled machine is refused, including on resume. Any machine here nuc",
@@ -4829,17 +4829,15 @@ test("a domain pane starts inherited: Inherit global is on, the other rows and S
   setPolicyOutput(policyOutput({ revision: 7, domain: "alpha" }));
   const { render } = await mountDialog("alpha");
   const root = render();
-  expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESS alpha");
+  expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESSES alpha");
   expect(text(get(root, "harness-policy-source"))).toBe("Inherits legacy defaults");
   expect(ids(root, "harness-policy-row-")).toEqual([
     "harness-policy-row-inherit",
     "harness-policy-row-enabled",
     "harness-policy-row-default",
-    "harness-policy-row-machines",
-    "harness-policy-row-default-machine",
   ]);
-  expect(get(root, "harness-policy-machines-any").click).toBe(undefined);
-  expect(get(root, "harness-policy-default-machine-nuc").click).toBe(undefined);
+  expect(ids(root, "harness-policy-machines")).toEqual([]);
+  expect(ids(root, "harness-policy-default-machine")).toEqual([]);
   expect(get(root, "harness-policy-inherit-toggle").styles.bg).toBe(theme().accent);
   expect(get(root, "harness-policy-enabled-pi").click).toBe(undefined);
   expect(get(root, "harness-policy-default-pi").click).toBe(undefined);
@@ -4911,9 +4909,19 @@ test("a refused save shows the CLI's message inline, keeps the draft and offers 
   setPolicyOutput("", 1, "refused: policy default must be enabled");
   get(render(), "harness-policy-save").click!({}, ctx.cx);
   await settle();
-  const root = render();
+  let root = render();
   expect(text(get(root, "harness-policy-failure"))).toBe("refused: policy default must be enabled");
   expect(text(get(root, "harness-policy-reload"))).toBe("Reload policy");
+  for (const nav of ["harness-policy-nav-agents", "harness-policy-nav-machines"]) {
+    get(root, nav).click!({}, ctx.cx);
+    root = render();
+    expect(text(get(root, "harness-policy-failure"))).toBe(
+      "refused: policy default must be enabled",
+    );
+    expect(get(root, "harness-policy-reload").click).toBeDefined();
+  }
+  get(root, "harness-policy-nav-harness").click!({}, ctx.cx);
+  root = render();
   expect(get(root, "harness-policy-enabled-pi").styles.bg).toBe(theme().hover);
   expect(view.policyDirty(undefined)).toBe(true);
   expect(get(root, "harness-policy-save").click).toBeDefined();
@@ -5146,7 +5154,7 @@ test("after Save on a domain, switching to another scope goes at once without as
   await settle();
   expect(ids(render(), "harness-policy-confirm")).toEqual([]);
   expect(view.policyDialog?.domain).toBe("beta");
-  expect(text(get(render(), "harness-policy-pane-head"))).toBe("HARNESS beta");
+  expect(text(get(render(), "harness-policy-pane-head"))).toBe("HARNESSES beta");
 });
 
 test("switching scope with nothing changed goes at once", async () => {
@@ -5188,17 +5196,20 @@ test("the dialog reloads when the state-directory watcher sees the policy file",
   expect(get(root, "harness-policy-default-claude").styles.bg).toBe(theme().accent);
 });
 
-test("the sidebar has the title and one Harness section, and the pane's scope dropdown lists Global then every domain", async () => {
+test("the sidebar has navigation for each policy page, and the scope dropdown lists Global then every domain", async () => {
   host.files.set(DOC, JSON.stringify(emptyBacklog("alpha", null)));
   host.files.set(`${STATE}/backlogs/beta.json`, JSON.stringify(emptyBacklog("beta", null)));
   // The fake host answers every exec alike, so the listing is read before any policy output is set.
   const { ctx, render, view } = await mountDialog(undefined);
   expect(view.policyDomains).toEqual(["alpha", "beta"]);
   let root = render();
-  expect(text(get(root, "harness-policy-nav"))).toBe("Backlog Harness");
+  expect(text(get(root, "harness-policy-nav"))).toBe(
+    "Backlog Harnesses Agents and models Machines",
+  );
+  await settle();
   expect(get(root, "harness-policy-nav").styles.w).toBe(190);
   expect(get(root, "harness-policy-nav-harness").styles.bg).toBe(theme().raised);
-  expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESS Global");
+  expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESSES Global");
   expect(ids(root, "harness-policy-scope-")).toEqual(["harness-policy-scope-trigger"]);
   get(root, "harness-policy-scope-trigger").click!({}, ctx.cx);
   root = render();
@@ -5217,13 +5228,72 @@ test("the sidebar has the title and one Harness section, and the pane's scope dr
   await settle();
   root = render();
   expect(ids(root, "harness-policy-scope-")).toEqual(["harness-policy-scope-trigger"]);
-  expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESS beta");
+  expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESSES beta");
   expect(policyWrites().at(-1)).toEqual(showArgs("beta"));
   get(root, "harness-policy-scope-trigger").click!({}, ctx.cx);
   setPolicyOutput(policyOutput({ revision: 1 }));
   get(render(), "harness-policy-scope-global").click!({}, ctx.cx);
   await settle();
-  expect(text(get(render(), "harness-policy-pane-head"))).toBe("HARNESS Global");
+  expect(text(get(render(), "harness-policy-pane-head"))).toBe("HARNESSES Global");
+});
+
+test("each policy page raises its sidebar entry, isolates content, and keeps the scope menu available", async () => {
+  host.files.set(DOC, JSON.stringify(emptyBacklog("alpha", null)));
+  host.files.set(`${STATE}/backlogs/beta.json`, JSON.stringify(emptyBacklog("beta", null)));
+  setPolicyOutput(policyOutput({ revision: 2 }));
+  const { ctx, render } = await mountDialog(undefined);
+  await settle();
+  const pages = [
+    {
+      nav: "harness-policy-nav-harness",
+      heading: "HARNESSES Global",
+      content: "harness-policy-row-enabled",
+      other: ["harness-policy-row-machines", "harness-policy-role-heading"],
+    },
+    {
+      nav: "harness-policy-nav-agents",
+      heading: "AGENTS AND MODELS Global",
+      content: "harness-policy-role-heading",
+      other: ["harness-policy-row-enabled", "harness-policy-row-machines"],
+    },
+    {
+      nav: "harness-policy-nav-machines",
+      heading: "MACHINES Global",
+      content: "harness-policy-row-machines",
+      other: ["harness-policy-row-enabled", "harness-policy-role-heading"],
+    },
+  ] as const;
+
+  expect(ids(render(), "harness-policy-nav-")).toEqual(pages.map(({ nav }) => nav));
+  for (const page of pages) {
+    get(render(), page.nav).click!({}, ctx.cx);
+    let root = render();
+    expect(get(root, page.nav).styles.bg).toBe(theme().raised);
+    expect(text(get(root, "harness-policy-pane-head"))).toBe(page.heading);
+    expect(ids(root, page.content)).toEqual([page.content]);
+    for (const other of page.other) expect(ids(root, other)).toEqual([]);
+
+    get(root, "harness-policy-scope-trigger").click!({}, ctx.cx);
+    root = render();
+    expect(ids(root, "harness-policy-scope-global")).toEqual([
+      "harness-policy-scope-global",
+      "harness-policy-scope-global-icon",
+    ]);
+    get(root, "harness-policy-scope-backdrop").click!({}, ctx.cx);
+  }
+
+  get(render(), "harness-policy-nav-harness").click!({}, ctx.cx);
+  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  for (const nav of [
+    "harness-policy-nav-harness",
+    "harness-policy-nav-agents",
+    "harness-policy-nav-machines",
+  ]) {
+    get(render(), nav).click!({}, ctx.cx);
+    dismissals.Cancel(render, ctx);
+    expect(ids(render(), "harness-policy-confirm")).toContain("harness-policy-confirm");
+    get(render(), "harness-policy-keep-editing").click!({}, ctx.cx);
+  }
 });
 
 test("a domain override that enables a harness global disables shows a warning", async () => {
@@ -5237,13 +5307,17 @@ test("a domain override that enables a harness global disables shows a warning",
       override: LEGACY_POLICY,
     }),
   );
-  const { render } = await mountDialog("alpha");
+  const { ctx, render } = await mountDialog("alpha");
   const root = render();
   expect(ids(root, "harness-policy-notice-")).toEqual(["harness-policy-notice-reenabled"]);
   expect(text(get(root, "harness-policy-notice-reenabled"))).toBe(
     "This override enables Pi, which the global policy disables. Turn on Inherit global to follow it.",
   );
   expect(get(root, "harness-policy-notice-reenabled").styles.text_color).toBe(theme().blocked);
+  for (const nav of ["harness-policy-nav-agents", "harness-policy-nav-machines"]) {
+    get(render(), nav).click!({}, ctx.cx);
+    expect(ids(render(), "harness-policy-notice-")).toEqual(["harness-policy-notice-reenabled"]);
+  }
 });
 
 test("turning Inherit global off on a copy of global notes that the override stops following it", async () => {
@@ -5530,7 +5604,7 @@ test("the opener's spec round-trips through props() into the dialog copy", async
   const root = dialog.render();
   expect(ids(root, "harness-policy-dialog")).toEqual(["harness-policy-dialog"]);
   expect(ids(root, "toolbar")).toEqual([]);
-  expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESS alpha");
+  expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESSES alpha");
   expect(text(get(root, "harness-policy-source"))).toBe("Inherits legacy defaults");
 });
 

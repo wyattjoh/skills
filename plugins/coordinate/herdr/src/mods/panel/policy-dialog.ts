@@ -28,7 +28,12 @@ import type {
  * Controls edit a draft; nothing is written until Save, and every way out with unsaved changes
  * asks first.
  */
+/** A section in the harness policy settings window. */
+export type HarnessPolicyPage = "harnesses" | "agents" | "machines";
+
 export type HarnessPolicyEditorModel = {
+  page: HarnessPolicyPage;
+  setPage: (page: HarnessPolicyPage, cx: Context) => void;
   scope: "global" | "domain";
   domain: string | undefined;
   domains: string[];
@@ -538,7 +543,14 @@ const confirmLayer = (t: Theme, model: HarnessPolicyEditorModel): Element =>
     );
 
 // A sidebar entry: an icon and a label, raised when it is the one shown.
-const navEntry = (t: Theme, id: string, icon: string, label: string, on: boolean): Element =>
+const navEntry = (
+  t: Theme,
+  id: string,
+  icon: string,
+  label: string,
+  on: boolean,
+  click: (cx: Context) => void,
+): Element =>
   h_flex()
     .id(id)
     .gap(SETTINGS.entryGap)
@@ -547,6 +559,7 @@ const navEntry = (t: Theme, id: string, icon: string, label: string, on: boolean
     .items_center()
     .rounded(SETTINGS.entryRadius)
     .cursor_pointer()
+    .on_click((_event, cx) => click(cx))
     .bg(on ? (t.raised ?? t.selected) : CLEAR)
     .hover((style) => style.bg(t.raised ?? t.selected))
     .child(
@@ -663,8 +676,14 @@ const scopeMenu = (t: Theme, model: HarnessPolicyEditorModel): Element[] => [
     ),
 ];
 
-// The sidebar: the title and its one section, Harness.
-const sidebar = (t: Theme): Element =>
+const PAGE_LABELS: Record<HarnessPolicyPage, string> = {
+  harnesses: "Harnesses",
+  agents: "Agents and models",
+  machines: "Machines",
+};
+
+// The sidebar keeps the current page raised.
+const sidebar = (t: Theme, model: HarnessPolicyEditorModel): Element =>
   v_flex()
     .id("harness-policy-nav")
     .flex_none()
@@ -684,7 +703,24 @@ const sidebar = (t: Theme): Element =>
         .text_color(t.foreground)
         .child("Backlog"),
     )
-    .child(navEntry(t, "harness-policy-nav-harness", HERDR_ICONS.terminal, "Harness", true));
+    .children(
+      (
+        [
+          ["harnesses", "harness", HERDR_ICONS.terminal],
+          ["agents", "agents", HERDR_ICONS.gitBranch],
+          ["machines", "machines", HERDR_ICONS.square],
+        ] as const
+      ).map(([page, id, icon]) =>
+        navEntry(
+          t,
+          `harness-policy-nav-${id}`,
+          icon,
+          PAGE_LABELS[page],
+          model.page === page,
+          (cx) => model.setPage(page, cx),
+        ),
+      ),
+    );
 
 const harnessList = (harnesses: readonly DelegateHarness[]): string =>
   harnesses.map((harness) => HARNESS_LABELS[harness]).join(" and ");
@@ -802,184 +838,189 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
       ),
     );
   const editable = canEdit && !inheriting;
-  rows.push(
-    row(
-      t,
-      "harness-policy-row-enabled",
-      "Enabled harnesses",
-      "Harnesses delegates may be launched with. A disabled harness is refused, including on resume.",
-      h_flex()
-        .id("harness-policy-enabled")
-        .flex_none()
-        .gap(18)
-        .items_center()
-        .children([
-          ...(["pi", "claude"] as const).map((harness) =>
+  if (model.page === "harnesses")
+    rows.push(
+      row(
+        t,
+        "harness-policy-row-enabled",
+        "Enabled harnesses",
+        "Harnesses delegates may be launched with. A disabled harness is refused, including on resume.",
+        h_flex()
+          .id("harness-policy-enabled")
+          .flex_none()
+          .gap(18)
+          .items_center()
+          .children([
+            ...(["pi", "claude"] as const).map((harness) =>
+              harnessSwitch(
+                t,
+                `harness-policy-enabled-${harness}`,
+                HARNESS_LABELS[harness],
+                selection.enabled.includes(harness),
+                editable ? (cx) => model.toggle(harness, cx) : undefined,
+                undefined,
+              ),
+            ),
             harnessSwitch(
               t,
-              `harness-policy-enabled-${harness}`,
-              HARNESS_LABELS[harness],
-              selection.enabled.includes(harness),
-              editable ? (cx) => model.toggle(harness, cx) : undefined,
+              "harness-policy-enabled-codex",
+              "Codex",
+              false,
               undefined,
+              "Unavailable",
             ),
-          ),
-          harnessSwitch(
-            t,
-            "harness-policy-enabled-codex",
-            "Codex",
-            false,
-            undefined,
-            "Unavailable",
-          ),
-        ]),
-    ),
-    row(
-      t,
-      "harness-policy-row-default",
-      "Default harness",
-      "Used when a delegate is launched without naming a harness. Only enabled harnesses can be the default.",
-      h_flex()
-        .id("harness-policy-default")
-        .flex_none()
-        .gap(SETTINGS.segmentGap)
-        .children([
-          segment(
-            t,
-            "harness-policy-default-none",
-            "No default",
-            selection.default === null,
-            editable && selection.default !== null ? (cx) => model.setDefault(null, cx) : undefined,
-          ),
-          ...(["pi", "claude"] as const).map((harness) =>
+          ]),
+      ),
+      row(
+        t,
+        "harness-policy-row-default",
+        "Default harness",
+        "Used when a delegate is launched without naming a harness. Only enabled harnesses can be the default.",
+        h_flex()
+          .id("harness-policy-default")
+          .flex_none()
+          .gap(SETTINGS.segmentGap)
+          .children([
             segment(
               t,
-              `harness-policy-default-${harness}`,
-              HARNESS_LABELS[harness],
-              selection.default === harness,
-              editable && selection.enabled.includes(harness) && selection.default !== harness
-                ? (cx) => model.setDefault(harness, cx)
+              "harness-policy-default-none",
+              "No default",
+              selection.default === null,
+              editable && selection.default !== null
+                ? (cx) => model.setDefault(null, cx)
                 : undefined,
             ),
-          ),
-        ]),
-    ),
-  );
+            ...(["pi", "claude"] as const).map((harness) =>
+              segment(
+                t,
+                `harness-policy-default-${harness}`,
+                HARNESS_LABELS[harness],
+                selection.default === harness,
+                editable && selection.enabled.includes(harness) && selection.default !== harness
+                  ? (cx) => model.setDefault(harness, cx)
+                  : undefined,
+              ),
+            ),
+          ]),
+      ),
+    );
   const machines = selection.machines;
   const choices = machineChoices(view.machines, machines);
   const anyMachine = machines.enabled === "any";
   const machineOn = (name: string) => machines.enabled === "any" || machines.enabled.includes(name);
-  rows.push(
-    row(
-      t,
-      "harness-policy-row-machines",
-      "Enabled machines",
-      "Herdr machines delegates may start on. A disabled machine is refused, including on resume.",
-      v_flex()
-        .id("harness-policy-machines")
-        .flex_none()
-        .gap(8)
-        .items_end()
-        .children([
-          harnessSwitch(
-            t,
-            "harness-policy-machines-any",
-            "Any machine",
-            anyMachine,
-            editable ? (cx) => model.setAnyMachine(!anyMachine, cx) : undefined,
-            undefined,
-          ),
-          ...choices.map((name) =>
+  if (model.page === "machines")
+    rows.push(
+      row(
+        t,
+        "harness-policy-row-machines",
+        "Enabled machines",
+        "Herdr machines delegates may start on. A disabled machine is refused, including on resume.",
+        v_flex()
+          .id("harness-policy-machines")
+          .flex_none()
+          .gap(8)
+          .items_end()
+          .children([
             harnessSwitch(
               t,
-              `harness-policy-machine-${name}`,
-              name,
-              machineOn(name),
-              editable && !anyMachine ? (cx) => model.toggleMachine(name, cx) : undefined,
+              "harness-policy-machines-any",
+              "Any machine",
+              anyMachine,
+              editable ? (cx) => model.setAnyMachine(!anyMachine, cx) : undefined,
               undefined,
             ),
-          ),
-        ]),
-    ),
-    row(
-      t,
-      "harness-policy-row-default-machine",
-      "Default machine",
-      "Where a delegate with its own worktree starts when no machine is named. Only enabled machines can be the default.",
-      v_flex()
-        .id("harness-policy-default-machine")
-        .flex_none()
-        .gap(SETTINGS.segmentGap)
-        .items_end()
-        .children([
-          segment(
-            t,
-            "harness-policy-default-machine-none",
-            "Coordinator's machine",
-            machines.default === null,
-            editable && machines.default !== null
-              ? (cx) => model.setDefaultMachine(null, cx)
-              : undefined,
-          ),
-          ...choices.map((name) =>
+            ...choices.map((name) =>
+              harnessSwitch(
+                t,
+                `harness-policy-machine-${name}`,
+                name,
+                machineOn(name),
+                editable && !anyMachine ? (cx) => model.toggleMachine(name, cx) : undefined,
+                undefined,
+              ),
+            ),
+          ]),
+      ),
+      row(
+        t,
+        "harness-policy-row-default-machine",
+        "Default machine",
+        "Where a delegate with its own worktree starts when no machine is named. Only enabled machines can be the default.",
+        v_flex()
+          .id("harness-policy-default-machine")
+          .flex_none()
+          .gap(SETTINGS.segmentGap)
+          .items_end()
+          .children([
             segment(
               t,
-              `harness-policy-default-machine-${name}`,
-              name,
-              machines.default === name,
-              editable && machineOn(name) && machines.default !== name
-                ? (cx) => model.setDefaultMachine(name, cx)
+              "harness-policy-default-machine-none",
+              "Coordinator's machine",
+              machines.default === null,
+              editable && machines.default !== null
+                ? (cx) => model.setDefaultMachine(null, cx)
                 : undefined,
             ),
-          ),
-        ]),
-    ),
-  );
-  rows.push(
-    heading(t, "harness-policy-role-heading", "Role models"),
-    div()
-      .id("harness-policy-role-about")
-      .pb(SETTINGS.rowPaddingY)
-      .text_size(SETTINGS.rowAbout)
-      .line_height(SETTINGS.rowAboutLine)
-      .text_color(t.dim)
-      .child("Choose each role's model per harness. An unset model uses that harness's default."),
-    ...selection.roles.map((role) => roleCard(t, model, role, editable)),
-    h_flex()
-      .id("harness-policy-role-editor")
-      .gap(SETTINGS.footerGap)
-      .items_center()
-      .py(SETTINGS.rowPaddingY)
-      .child(policyInput(t, "harness-policy-role-name-input", model.roleNameInput))
-      .child(
-        settingsAction(
-          t,
-          "harness-policy-role-name-submit",
-          model.renamingRole === undefined ? "Add role" : "Save name",
-          editable ? (cx) => model.commitRoleName(cx) : undefined,
-        ),
-      )
-      .when(model.renamingRole !== undefined, (el) =>
-        el.child(
+            ...choices.map((name) =>
+              segment(
+                t,
+                `harness-policy-default-machine-${name}`,
+                name,
+                machines.default === name,
+                editable && machineOn(name) && machines.default !== name
+                  ? (cx) => model.setDefaultMachine(name, cx)
+                  : undefined,
+              ),
+            ),
+          ]),
+      ),
+    );
+  if (model.page === "agents")
+    rows.push(
+      heading(t, "harness-policy-role-heading", "Role models"),
+      div()
+        .id("harness-policy-role-about")
+        .pb(SETTINGS.rowPaddingY)
+        .text_size(SETTINGS.rowAbout)
+        .line_height(SETTINGS.rowAboutLine)
+        .text_color(t.dim)
+        .child("Choose each role's model per harness. An unset model uses that harness's default."),
+      ...selection.roles.map((role) => roleCard(t, model, role, editable)),
+      h_flex()
+        .id("harness-policy-role-editor")
+        .gap(SETTINGS.footerGap)
+        .items_center()
+        .py(SETTINGS.rowPaddingY)
+        .child(policyInput(t, "harness-policy-role-name-input", model.roleNameInput))
+        .child(
           settingsAction(
             t,
-            "harness-policy-role-name-cancel",
-            "Cancel",
-            editable ? (cx) => model.cancelRoleName(cx) : undefined,
+            "harness-policy-role-name-submit",
+            model.renamingRole === undefined ? "Add role" : "Save name",
+            editable ? (cx) => model.commitRoleName(cx) : undefined,
+          ),
+        )
+        .when(model.renamingRole !== undefined, (el) =>
+          el.child(
+            settingsAction(
+              t,
+              "harness-policy-role-name-cancel",
+              "Cancel",
+              editable ? (cx) => model.cancelRoleName(cx) : undefined,
+            ),
           ),
         ),
-      ),
-    ...(model.roleError === undefined
-      ? []
-      : [
-          div()
-            .id("harness-policy-role-error")
-            .pb(SETTINGS.rowPaddingY)
-            .text_size(SETTINGS.rowAbout)
-            .text_color(t.blocked)
-            .child(model.roleError),
-        ]),
-  );
+      ...(model.roleError === undefined
+        ? []
+        : [
+            div()
+              .id("harness-policy-role-error")
+              .pb(SETTINGS.rowPaddingY)
+              .text_size(SETTINGS.rowAbout)
+              .text_color(t.blocked)
+              .child(model.roleError),
+          ]),
+    );
   rows.push(
     ...harnessPolicyNotices(view, draft, model.overrideSelections).map((notice) =>
       noticeRow(t, notice),
@@ -1028,7 +1069,7 @@ const settingsWindow = (t: Theme, model: HarnessPolicyEditorModel): Element =>
       else if (model.domainMenuOpen) model.setDomainMenuOpen(false, cx);
       else model.cancel(cx);
     })
-    .child(sidebar(t))
+    .child(sidebar(t, model))
     .child(
       v_flex()
         .id("harness-policy-pane-column")
@@ -1051,7 +1092,7 @@ const settingsWindow = (t: Theme, model: HarnessPolicyEditorModel): Element =>
                 .child(
                   div()
                     .flex_1()
-                    .child(heading(t, "harness-policy-title", "Harness")),
+                    .child(heading(t, "harness-policy-title", PAGE_LABELS[model.page])),
                 )
                 .child(scopeTrigger(t, model)),
             )
