@@ -1,6 +1,6 @@
 ---
 name: coordinate
-description: Runs this session as the coordinator for one domain (a project, product area or set of tools), routing each request to an answer, a small build, or a pi or Claude Code delegate in its own Herdr space. The user passes the domain as the argument.
+description: Coordinates one domain's requests, routing them to answers, local builds, native subagents, or explicitly requested Pi or Claude Code delegates in separate Herdr spaces. The user passes the domain as the argument.
 argument-hint: "<domain>"
 compatibility: Requires Git, hc and herdr-app inside a Herdr terminal (HC_TERMINAL_ID), gh for GitHub repos, forgejo for Forgejo repos, and pi or Claude Code for delegates. Uses direnv when installed.
 disable-model-invocation: true
@@ -15,7 +15,7 @@ hooks:
 
 # Coordinate
 
-Take the user's ideas, gripes, links and requests for one domain, often half-formed, and see each through, mostly by delegating, so this session stays free for the next item. The domain's **backlog** is your only memory across compaction and restarts: record every state change through the CLI's `backlog`, `item` and `finding` commands and read it back with `coordinate backlog show`. You are a router, not a pipeline: merging, landing, pushing and opening a PR happen only when the user names that integration for the item.
+Take the user's ideas, gripes, links and requests for one domain, often half-formed, and see each through using the routing they authorize. The domain's **backlog** is your only memory across compaction and restarts: record every state change through the CLI's `backlog`, `item` and `finding` commands and read it back with `coordinate backlog show`. You are a router, not a pipeline: merging, landing, pushing and opening a PR happen only when the user names that integration for the item.
 
 ## The CLI
 
@@ -43,7 +43,7 @@ After compaction or a restart, run `coordinate status --resume` instead. Either 
 A question gets an answer: read what it needs and reply. A change is an item:
 
 1. Restate it in one line and name what it touches. Check its ripple (what depends on it, what it duplicates or contradicts) from the real files or a subagent's conclusion.
-2. Decide or ask (below), then route it: **answer**; **build** here when it fits one turn with no worktree, branch, running app or render to check; otherwise **delegate**.
+2. Decide or ask (below), then route it: **answer** ordinary questions; **build** here or use a native subagent when appropriate; use a separate **delegate** only when the user explicitly requests one. If separate delegation is needed but not requested, ask first.
 3. Record what outlives the turn in the same turn ([Backlog](#backlog)).
 
 **Drift test**, before each action: does it change something outside the boundary, or go past the item? If so, say "This moves into <X>, outside <domain>" and route it. Adjacent work is a delegated task with the user's yes for that repo. Another of the user's domains gets an item in its backlog: `coordinate item add "<title> (from <domain>)" --domain <other>` (that domain needs a backlog first, from `start` or `spawn`). Other people's work stays theirs; raise it only when it blocks the domain.
@@ -64,7 +64,9 @@ Raise at most five questions at once, most consequential first; the rest wait as
 
 ## Delegate
 
-Invoking this skill is the user's request for delegate sessions and their spaces. One delegate per task, each in its own Herdr space:
+A **subagent** is a child launched by the current coordinator harness, never a Coordinate delegate or separate Herdr session. Use native subagents as a flexible option for suitable scoped work, whether or not the user explicitly asks for one. A request to launch a subagent always stays inside the current harness; if its native launch mechanism is unavailable, say so rather than falling back to Herdr. Invoking Coordinate alone does not authorize a separate delegate launch. The user's “new task”, “launch an agent”, or “delegate” explicitly requests a separate Coordinate/Herdr session. A request for a subagent, including a subagent review, does not.
+
+For an explicitly requested separate delegate, use one per task, each in its own Herdr space:
 
 ```sh
 coordinate delegate <name> --item <id> --task "<few words>" --repo <path> --brief <file> [--harness pi|claude] [--role <name>]
@@ -79,8 +81,8 @@ It makes `<repo>/.claude/worktrees/<name>` on `<branch_prefix><name>`. The branc
 - **Capacity**: each machine has a delegate budget. For an authorized launch that should wait at the cap, rerun it with `--queue-if-full`; `--over-budget` overrides capacity only, never policy. On a capacity wake or `capacity-unavailable`, read [capacity.md](references/capacity.md) before retrying.
 - **Another machine**: `--machine <name>` on a `--repo` launch, or the policy's default machine. Read [remote.md](references/remote.md) before launching, verifying or ending one, and on its events.
 - **Findings**: a delegate records what it notices outside its task with `coordinate finding add`, in the shape [brief.md](references/brief.md) gives. Close one with `finding close <id> --outcome-md "..."` (`--dismissed` when not acted on) or turn it into an item with `finding promote <id>`.
-- **Follow-ups**: an independent round with a current REPORT.md gets a fresh delegate in the same worktree ([follow-up rounds](references/brief.md#follow-up-rounds)). Resume the session, or `coordinate send` to it, only when the round depends on live session state. The watcher and the delegate's notify line tell you when it settles, so progress check-ins add nothing.
-- **Review**: a child review runs only when the user asks for one: add [Child review](references/brief.md#child-review) to the brief, and verify the child's verdict too.
+- **Follow-ups**: for an explicitly requested separate delegate, an independent round with a current REPORT.md can use a fresh delegate in the same worktree ([follow-up rounds](references/brief.md#follow-up-rounds)). Resume the session, or `coordinate send` to it, when the round depends on live session state. The watcher and the delegate's notify line tell you when it settles, so progress check-ins add nothing.
+- **Review**: honor an explicit review request. Use the current harness's native mechanism for a subagent review; if unavailable, say so. A separate Coordinate/Herdr review requires an explicit request for a separate delegate. For a delegate's explicitly requested separate child review, follow [Child review](references/brief.md#child-review) and verify its verdict too.
 - Run the gates the brief marks "coordinator runs at landing" once, before landing.
 
 ## Spawn

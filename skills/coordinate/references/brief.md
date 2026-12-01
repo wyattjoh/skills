@@ -2,7 +2,7 @@
 
 The brief is what a delegate reads first and the contract you verify against. Write it anywhere (your own `.scratch/` is fine) and pass it with `--brief`. `coordinate delegate` copies it to `<worktree>/.scratch/BRIEF.md` (for a `--cwd` start, `<cwd>/.scratch/<name>/BRIEF.md`), and `<absolute report path>` below is `REPORT.md` beside that copy. The worktree is always `<repo>/.claude/worktrees/<name>`, so you can write its absolute paths before it exists. Leave out what launch already handles: the repo's declared worktree setup has run before the delegate starts (output in `.scratch/setup.log`), and wiki pages covering the delegate's repo are listed in `WIKI.md` beside the brief ([wiki.md](wiki.md#at-launch)).
 
-Fill every required heading; add Child review only when the user requested it. Quote the user where they decided something, so the delegate neither asks again nor widens it. Replace `<absolute coordinate skill path>` with the installed skill's absolute path, so the notify works without `coordinate` on PATH.
+Fill every required heading. A review request alone authorizes a review, not a separate session: use a native subagent in the current harness when available, and say so if unavailable. Add the separate-delegate Child review section only when the user explicitly requests a separate Coordinate/Herdr review. Quote the user where they decided something, so the delegate neither asks again nor widens it. Replace `<absolute coordinate skill path>` with the installed skill's absolute path, so the notify works without `coordinate` on PATH.
 
 Give the delegate its sources directly:
 
@@ -44,7 +44,7 @@ Read first: <repo guides, the plan or spec, by absolute path>.
 ## Boundary
 
 Change only <files, apps or areas>, and write only inside this worktree. Every uncommitted change in
-this worktree is yours, including your sub-agents' changes. Anything else is a question for the
+this worktree is yours, including changes from any child agents your harness launches. Anything else is a question for the
 coordinator, not a change. Record an issue or opportunity you notice outside this task with
 `coordinate finding add "<title>" --kind issue|opportunity --from <item id> --detail-file <path>`
 (or `--detail-md "<detail>"` for short text). The detail is Markdown with all four sections **What** (the
@@ -73,6 +73,8 @@ boundary. Add task-specific stop points, including choices the user still has to
 When a round is independent of the delegate's live session and its `REPORT.md` is current, start a fresh agent in the same worktree and hand it the report plus a new brief: `coordinate delegate <new name> --item <id> --worktree <worktree> --harness pi|claude --brief <new brief>`. This records the new session, branch, worktree, brief and report on the item; setup is not rerun. The worktree must be a linked worktree with no live delegate in it. Resume the existing session or use `coordinate send` when the round depends on live state.
 
 ## Child review
+
+This procedure is only for a separate Coordinate/Herdr child-review session explicitly requested by the user. A request for review without a separate-session request uses a native subagent in the current harness instead.
 
 After committing and passing checks, write `<absolute child brief path>`: review
 `git diff <review base>...<delegate branch>` against <requirements>; read-only, writing only to its own

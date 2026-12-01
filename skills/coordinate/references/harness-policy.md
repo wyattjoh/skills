@@ -18,7 +18,7 @@ Only Pi and Claude are supported. With no policy file, both are enabled with no 
 A selection's machines say where delegates may start: `any` (the default) or a list of Herdr machine names, plus an optional default machine. `local` and this host's name are stored as this core's Herdr name, and a name neither this core nor `hc machine ls` knows is refused.
 
 - `--machine <name>` naming a disabled machine is refused, as is a launch on the coordinator's own machine when it is disabled.
-- A coordinator's `--repo` launch with its own space and no `--machine` starts on the default machine when there is one, so [remote.md](remote.md) applies when that is another machine. `--cwd`, `--worktree` and `--no-space` launches, and child reviews, start on the caller's machine.
+- A coordinator's `--repo` launch with its own space and no `--machine` starts on the default machine when there is one, so [remote.md](remote.md) applies when that is another machine. `--cwd`, `--worktree` and `--no-space` launches, and Coordinate child-review delegates, start on the caller's machine.
 - Coordinator spawns are not governed by machine policy.
 
 ## Models and harness quirks

@@ -3,7 +3,7 @@
 ## Budgets
 
 - Each machine's budget is keyed by its Herdr machine name. The config key `local` and this host's OS hostname also resolve to this core; when several keys name it, its Herdr name wins, then the hostname, then `local`.
-- Child reviews count against the budget but are never refused by it. Delegates on other machines count only against their own machine.
+- Coordinate child-review delegates count against the budget but are never refused by it. Delegates on other machines count only against their own machine.
 - A launch counted against a machine the Herdr listing does not show connected is refused (exit 1) rather than treated as idle, and the watcher reports `capacity-unavailable` for it instead of a wake: tell the user that machine is unreachable.
 
 ## Queue
