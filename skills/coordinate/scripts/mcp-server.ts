@@ -7,6 +7,8 @@ import {
   askPrompt,
   backlogView,
   findingAdd,
+  findingAnswer,
+  findingAsk,
   findingClose,
   findingPromote,
   focusSet,
@@ -50,6 +52,7 @@ const idInput = (kind: string) =>
     .describe(
       `The ${kind}'s id, such as ${kind === "item" ? "i3" : kind === "finding" ? "f2" : "i3 or f2"}.`,
     );
+const isFinding = (id: string): boolean => id.startsWith("f");
 const markdownLine = (what: string) => z.string().min(1).describe(what);
 
 const backlogShowInput = z.object({
@@ -101,7 +104,7 @@ const itemUpdateInput = z.object({
     .describe(
       "New status. waiting-user needs an ask (use item_ask), delegated needs a delegate; close with item_close.",
     ),
-  decisions: z
+  decisionsMarkdown: z
     .array(z.string())
     .optional()
     .describe("Decisions to append, as Markdown, each dated today."),
@@ -126,13 +129,13 @@ const optionInput = z.object({
     .min(1)
     .refine((label) => !label.includes(" :: "), 'The label cannot contain " :: ".')
     .describe("The answer choice, one plain line."),
-  detail: z.string().optional().describe("What picking this option means, as Markdown."),
+  detailMarkdown: z.string().optional().describe("What picking this option means, as Markdown."),
 });
 const itemAskInput = z.object({
   domain: domainInput,
-  id: idInput("item"),
-  question: markdownLine("The question for the user, as one line of inline Markdown."),
-  context: z.string().optional().describe("Why the ask is asked, as Markdown."),
+  id: idInput("record"),
+  questionMarkdown: markdownLine("The question for the user, as one line of inline Markdown."),
+  contextMarkdown: z.string().optional().describe("Why the ask is asked, as Markdown."),
   options: z
     .array(optionInput)
     .optional()
@@ -141,14 +144,14 @@ const itemAskInput = z.object({
     .string()
     .optional()
     .describe("The recommended option's label; it must be one of the options."),
-  why: z
+  whyMarkdown: z
     .string()
     .optional()
     .describe("Why that option is recommended, as Markdown (needs recommendation)."),
 });
 const itemAnswerInput = z.object({
   domain: domainInput,
-  id: idInput("item"),
+  id: idInput("record"),
   answer: z
     .string()
     .optional()
@@ -159,8 +162,11 @@ const itemAnswerInput = z.object({
     .string()
     .optional()
     .describe("The user's free-text answer as one line of inline Markdown, not an option label."),
-  note: z.string().optional().describe("A note attached to the answer, as Markdown."),
-  askId: z.string().optional().describe("The specific open ask to answer, such as a3."),
+  noteMarkdown: z.string().optional().describe("A note attached to the answer, as Markdown."),
+  askId: z
+    .string()
+    .optional()
+    .describe("The specific open ask to answer, such as a3; required for a finding."),
   expectedAsk: z
     .string()
     .optional()
@@ -195,11 +201,11 @@ const findingPromoteInput = z.object({
 });
 const backlogFocusInput = z.object({
   domain: domainInput,
-  markdown: z
+  focusMarkdown: z
     .string()
     .optional()
     .describe(
-      "One line of inline Markdown on what the domain is doing now. Pass exactly one of markdown or clear.",
+      "One line of inline Markdown on what the domain is doing now. Pass exactly one of focusMarkdown or clear.",
     ),
   clear: z.boolean().optional().describe("Clear the focus line."),
 });
@@ -334,9 +340,9 @@ const createCoordinateMcpServer = (): McpServer => {
       inputSchema: itemUpdateInput,
       annotations: write,
     },
-    async ({ domain, id, status, decisions, touch, untouch, blockedBy, unblock, due }) => {
+    async ({ domain, id, status, decisionsMarkdown, touch, untouch, blockedBy, unblock, due }) => {
       const listsEmpty =
-        none(decisions) && none(touch) && none(untouch) && none(blockedBy) && none(unblock);
+        none(decisionsMarkdown) && none(touch) && none(untouch) && none(blockedBy) && none(unblock);
       if (status === undefined && listsEmpty && due === undefined)
         throw new Refused({ message: "pass at least one item update field" });
       const statusOnly = status !== undefined && listsEmpty && due === undefined;
@@ -351,7 +357,7 @@ const createCoordinateMcpServer = (): McpServer => {
                   status,
                   outcome: undefined,
                   decided: [],
-                  decidedMarkdown: decisions ?? [],
+                  decidedMarkdown: decisionsMarkdown ?? [],
                   touch: touch ?? [],
                   untouch: untouch ?? [],
                   blockedBy: blockedBy ?? [],
@@ -379,18 +385,26 @@ const createCoordinateMcpServer = (): McpServer => {
     {
       title: "Ask the user about an item",
       description:
-        "Record an ask on an item (question, context, options with details, recommendation and why) and set it waiting-user. Appends: call again for several asks. Returns the ask and the question-tool prompt text, as coordinate ask does.",
+        "Record an ask on an item or finding (question, context, options with details, recommendation and why); an item becomes waiting-user. Appends: call again for several asks. Returns the ask and the question-tool prompt text, as coordinate ask does.",
       inputSchema: itemAskInput,
       annotations: write,
     },
-    async ({ domain, id, question, context, options, recommendation, why }) =>
+    async ({
+      domain,
+      id,
+      questionMarkdown,
+      contextMarkdown,
+      options,
+      recommendation,
+      whyMarkdown,
+    }) =>
       jsonResult(
         await runJsonLines((config) =>
           Effect.flatMap(answerDomain(domain), (checkedDomain) =>
             Effect.map(
-              itemUpdate(config, checkedDomain, {
+              (isFinding(id) ? findingAsk : itemUpdate)(config, checkedDomain, {
                 id,
-                status: "waiting-user",
+                status: isFinding(id) ? undefined : "waiting-user",
                 outcome: undefined,
                 decided: [],
                 touch: [],
@@ -398,19 +412,21 @@ const createCoordinateMcpServer = (): McpServer => {
                 due: undefined,
                 ask: undefined,
                 context: undefined,
-                contextMarkdown: context,
+                contextMarkdown,
                 options: [],
-                optionsMarkdown: (options ?? []).map(({ label, detail }) =>
-                  detail === undefined || detail === "" ? label : `${label} :: ${detail}`,
+                optionsMarkdown: (options ?? []).map(({ label, detailMarkdown }) =>
+                  detailMarkdown === undefined || detailMarkdown === ""
+                    ? label
+                    : `${label} :: ${detailMarkdown}`,
                 ),
                 rec: recommendation,
                 why: undefined,
-                whyMarkdown: why,
+                whyMarkdown,
                 answer: undefined,
                 note: undefined,
                 now: now(),
                 json: true,
-                askMarkdown: question,
+                askMarkdown: questionMarkdown,
                 appendAsk: true,
                 blockedBy: [],
                 unblock: [],
@@ -442,11 +458,33 @@ const createCoordinateMcpServer = (): McpServer => {
     {
       title: "Record the user's answer",
       description:
-        "Record the user's answer to an item's ask (an option label, or free-text Markdown) or a Discuss request, as coordinate item answer does. Stale-ask protection: pass expectedAsk (the ask as shown) and the answer is refused if the ask changed.",
+        "Record the user's answer to an item's or finding's ask (an option label, or free-text Markdown) or a Discuss request, as coordinate item answer and finding answer do. A finding answer needs askId and a plain answer (no answerMarkdown or noteMarkdown), as in the CLI. Stale-ask protection: pass expectedAsk (the ask as shown) and the answer is refused if the ask changed.",
       inputSchema: itemAnswerInput,
       annotations: write,
     },
-    async ({ domain, id, answer, answerMarkdown, note, askId, expectedAsk }) => {
+    async ({ domain, id, answer, answerMarkdown, noteMarkdown, askId, expectedAsk }) => {
+      if (isFinding(id)) {
+        if (answer === undefined || answerMarkdown !== undefined || noteMarkdown !== undefined)
+          throw new Refused({
+            message:
+              "a finding answer takes answer and askId only, not answerMarkdown or noteMarkdown",
+          });
+        if (askId === undefined) throw new Refused({ message: "a finding answer needs askId" });
+        return jsonResult(
+          await runJsonLines((config) =>
+            Effect.flatMap(answerDomain(domain), (checkedDomain) =>
+              findingAnswer(config, checkedDomain, {
+                id,
+                askId,
+                expectedAsk,
+                answer,
+                now: now(),
+                json: true,
+              }),
+            ),
+          ),
+        );
+      }
       if ((answer !== undefined) === (answerMarkdown !== undefined))
         throw new Refused({ message: "pass exactly one of answer or answerMarkdown" });
       return jsonResult(
@@ -471,7 +509,7 @@ const createCoordinateMcpServer = (): McpServer => {
                 answerMarkdown,
                 expectedAsk,
                 answerSource: "user",
-                noteMarkdown: note,
+                noteMarkdown,
                 now: now(),
                 json: true,
               }),
@@ -590,21 +628,21 @@ const createCoordinateMcpServer = (): McpServer => {
       inputSchema: backlogFocusInput,
       annotations: write,
     },
-    async ({ domain, markdown, clear }) => {
-      if ((markdown !== undefined) === (clear === true))
-        throw new Refused({ message: "pass exactly one of markdown or clear" });
+    async ({ domain, focusMarkdown, clear }) => {
+      if ((focusMarkdown !== undefined) === (clear === true))
+        throw new Refused({ message: "pass exactly one of focusMarkdown or clear" });
       return jsonResult(
         await runJsonLines((config) =>
           Effect.flatMap(answerDomain(domain), (checkedDomain) =>
             focusSet(config, checkedDomain, {
               focus: null,
-              markdown,
+              markdown: focusMarkdown,
               json: true,
               // Recorded as the user's edit only outside every Herdr terminal, as the CLI does.
               editedAt: process.env.HC_TERMINAL_ID ? undefined : now(),
             }).pipe(
               Effect.tap(() =>
-                renameCoordinatorTab(checkedDomain, markdown ?? null).pipe(Effect.ignore),
+                renameCoordinatorTab(checkedDomain, focusMarkdown ?? null).pipe(Effect.ignore),
               ),
             ),
           ),

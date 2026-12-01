@@ -12,6 +12,19 @@ type Notify = { type: "notify"; text: string };
 const nonBlank = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "";
 
+// Self-contained copy of findingDetailProblem (lib/backlog-store/schema.ts): remote machines get
+// only this file, so it cannot import the schema. outbox.test.ts asserts the two stay identical.
+const DETAIL_SECTIONS = ["What", "Where", "Why it matters", "Suggested fix"] as const;
+
+export const outboxFindingDetailProblem = (detail: string): string | undefined => {
+  const missing = DETAIL_SECTIONS.filter(
+    (section) => !new RegExp(`\\*\\*${section}:?\\*\\*`, "iu").test(detail),
+  );
+  return missing.length === 0
+    ? undefined
+    : `a finding's detail needs the sections ${DETAIL_SECTIONS.map((section) => `**${section}**`).join(", ")}; missing ${missing.map((section) => `**${section}**`).join(", ")}`;
+};
+
 export const validateOutboxLine = (line: string): string | undefined => {
   let value: unknown;
   try {
@@ -35,7 +48,7 @@ export const validateOutboxLine = (line: string): string | undefined => {
       if (record[field] !== undefined && !nonBlank(record[field]))
         return `finding ${field} must be non-blank when provided`;
     }
-    return undefined;
+    return outboxFindingDetailProblem(record.detailMarkdown);
   }
   return typeof record.type === "string" ? `unknown type ${record.type}` : "a line needs a type";
 };

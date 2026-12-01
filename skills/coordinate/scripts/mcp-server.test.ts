@@ -218,7 +218,7 @@ describe("coordinate MCP stdio server", () => {
         domain: DOMAIN,
         id: "i1",
         status: "building",
-        decisions: ["Keep **Markdown** intact"],
+        decisionsMarkdown: ["Keep **Markdown** intact"],
         touch: ["skills/coordinate", "skills/other"],
       }),
     );
@@ -302,13 +302,13 @@ describe("coordinate MCP stdio server", () => {
 
   it("sets and clears the focus, returning it as Markdown", async () => {
     expect(
-      structured(await call("backlog_focus", { markdown: "Shipping the **MCP** repair" })),
+      structured(await call("backlog_focus", { focusMarkdown: "Shipping the **MCP** repair" })),
     ).toEqual({ focus: "Shipping the **MCP** repair" });
     expect(structured(await call("backlog_show", {})).focus).toBe("Shipping the **MCP** repair");
     expect(structured(await call("backlog_focus", { clear: true }))).toEqual({ focus: null });
-    expect(await failure("backlog_focus", {})).toBe("pass exactly one of markdown or clear");
-    expect(await failure("backlog_focus", { markdown: "x", clear: true })).toBe(
-      "pass exactly one of markdown or clear",
+    expect(await failure("backlog_focus", {})).toBe("pass exactly one of focusMarkdown or clear");
+    expect(await failure("backlog_focus", { focusMarkdown: "x", clear: true })).toBe(
+      "pass exactly one of focusMarkdown or clear",
     );
   });
 
@@ -316,11 +316,14 @@ describe("coordinate MCP stdio server", () => {
     const asked = structured(
       await call("item_ask", {
         id: "i3",
-        question: "Which **transport**?",
-        context: "The pilot is stdio today.",
-        options: [{ label: "stdio", detail: "Simple, one process per client." }, { label: "http" }],
+        questionMarkdown: "Which **transport**?",
+        contextMarkdown: "The pilot is stdio today.",
+        options: [
+          { label: "stdio", detailMarkdown: "Simple, one process per client." },
+          { label: "http" },
+        ],
         recommendation: "stdio",
-        why: "No daemon to run.",
+        whyMarkdown: "No daemon to run.",
       }),
     );
     expect(asked.status).toBe("waiting-user");
@@ -361,9 +364,9 @@ describe("coordinate MCP stdio server", () => {
       },
     ]);
 
-    expect(await failure("item_ask", { id: "i3", question: "x", recommendation: "nope" })).toBe(
-      "--rec nope must be one of the --option values: (none)",
-    );
+    expect(
+      await failure("item_ask", { id: "i3", questionMarkdown: "x", recommendation: "nope" }),
+    ).toBe("--rec nope must be one of the --option values: (none)");
     expect(await failure("item_answer", { id: "i3" })).toBe(
       "pass exactly one of answer or answerMarkdown",
     );
@@ -382,7 +385,7 @@ describe("coordinate MCP stdio server", () => {
     ).toBe("waiting-user");
 
     const answered = structured(
-      await call("item_answer", { id: "i3", answer: "stdio", note: "Keep it **simple**" }),
+      await call("item_answer", { id: "i3", answer: "stdio", noteMarkdown: "Keep it **simple**" }),
     );
     expect(answered.status).toBe("answered");
     expect(
@@ -392,7 +395,7 @@ describe("coordinate MCP stdio server", () => {
       ]),
     ).toEqual([["stdio", "Keep it **simple**"]]);
 
-    structured(await call("item_ask", { id: "i3", question: "Free text?" }));
+    structured(await call("item_ask", { id: "i3", questionMarkdown: "Free text?" }));
     const free = structured(await call("item_answer", { id: "i3", answerMarkdown: "Use `http`" }));
     expect((free.answered as Array<{ answerMarkdown: string }>).at(-1)?.answerMarkdown).toBe(
       "Use `http`",
@@ -513,5 +516,45 @@ describe("coordinate MCP stdio server", () => {
     } finally {
       await detached.close();
     }
+  });
+
+  it("asks and answers on findings with the CLI's validation and stale-ask protection", async () => {
+    const finding = structured(
+      await call("finding_add", {
+        kind: "issue",
+        title: "Askable",
+        detailMarkdown: FINDING_DETAIL,
+      }),
+    );
+    const id = finding.id as string;
+    expect(id.startsWith("f")).toBe(true);
+    const asked = structured(
+      await call("item_ask", { id, questionMarkdown: "Fix **now**?", options: [{ label: "yes" }] }),
+    );
+    expect(asked.status).toBe("open");
+    const ask = asked.ask as { id: string };
+    expect(asked.prompt).toBe(
+      `Open ask ${ask.id} on ${id}:\nQuestion: Fix **now**?\nOptions:\n- yes`,
+    );
+    expect(await failure("item_answer", { id, answer: "yes" })).toBe(
+      "a finding answer needs askId",
+    );
+    expect(
+      await failure("item_answer", { id, answer: "yes", askId: ask.id, noteMarkdown: "n" }),
+    ).toBe("a finding answer takes answer and askId only, not answerMarkdown or noteMarkdown");
+    expect(
+      (
+        await failure("item_answer", {
+          id,
+          answer: "yes",
+          askId: ask.id,
+          expectedAsk: JSON.stringify({ id: ask.id, question: "Other" }),
+        })
+      ).length > 0,
+    ).toBe(true);
+    const answered = structured(await call("item_answer", { id, answer: "yes", askId: ask.id }));
+    expect((answered.answered as Array<{ answer: string }>).map(({ answer }) => answer)).toEqual([
+      "yes",
+    ]);
   });
 });

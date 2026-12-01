@@ -2,9 +2,31 @@ import { describe, expect, it } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFindingLine, validateOutboxLine } from "./outbox.ts";
+import { findingDetailProblem } from "./lib/backlog-store/schema.ts";
+import { createFindingLine, outboxFindingDetailProblem, validateOutboxLine } from "./outbox.ts";
 
 describe("validateOutboxLine", () => {
+  it("refuses a finding detail missing a required section, as finding add does", () => {
+    const line = JSON.stringify({
+      type: "finding",
+      kind: "issue",
+      title: "Bare",
+      detailMarkdown: "**What** only",
+    });
+    expect(validateOutboxLine(line)).toBe(findingDetailProblem("**What** only"));
+  });
+
+  it("keeps its standalone section check identical to the schema check", () => {
+    for (const detail of [
+      "",
+      "no sections",
+      "**What** a",
+      "**what:** a\n**WHERE** b\n**Why it matters** c\n**Suggested fix:** d",
+      "**What** a\n**Where** b\n**Why it matters** c\n**Suggested fix** d",
+    ])
+      expect(outboxFindingDetailProblem(detail)).toBe(findingDetailProblem(detail));
+  });
+
   it("accepts each supported outbox shape", () => {
     expect(
       validateOutboxLine(JSON.stringify({ type: "notify", text: "finished" })),
@@ -15,7 +37,7 @@ describe("validateOutboxLine", () => {
           type: "finding",
           kind: "issue",
           title: "Bad behavior",
-          detailMarkdown: "**What** fails",
+          detailMarkdown: "**What** a\n**Where** b\n**Why it matters** c\n**Suggested fix** d",
           from: "i351",
           path: "skills/coordinate",
         }),
@@ -26,7 +48,8 @@ describe("validateOutboxLine", () => {
   it("reads shell-like Markdown literally from the finding detail file", async () => {
     const directory = await mkdtemp(join(tmpdir(), "coordinate-outbox-"));
     const detailFile = join(directory, "finding.md");
-    const detailMarkdown = "**Literal Markdown** with `backticks` and $(echo hi)\n";
+    const detailMarkdown =
+      "**What** `backticks` and $(echo hi)\n**Where** a\n**Why it matters** b\n**Suggested fix** c\n";
     try {
       await writeFile(detailFile, detailMarkdown);
       const line = await createFindingLine([

@@ -38,7 +38,8 @@ describe("remoteBrief", () => {
       const helper = join(dir, "outbox.ts");
       const detailFile = join(dir, "finding-detail.md");
       const outbox = join(dir, "OUTBOX.jsonl");
-      const markdown = "What: preserve `literal` and $(printf unsafe) exactly.\n";
+      const markdown =
+        "**What** preserve `literal` and $(printf unsafe) exactly.\n**Where** a\n**Why it matters** b\n**Suggested fix** c\n";
       const helperSource = readFileSync(new URL("../outbox.ts", import.meta.url), "utf8");
       writeFileSync(helper, helperSource);
       writeFileSync(detailFile, markdown);
