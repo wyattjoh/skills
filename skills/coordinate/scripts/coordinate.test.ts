@@ -1057,7 +1057,7 @@ eachBackend("coordinate CLI parity", () => {
       {
         exit: 0,
         stdout:
-          '{\\n  "schemaVersion": 1,\\n  "domain": "app",\\n  "focus": null,\\n  "legacy": null,\\n  "boundary": {\\n    "owned": [],\\n    "adjacent": []\\n  },\\n  "policies": [],\\n  "items": [],\\n  "findings": [],\\n  "nextId": 1,\\n  "nextPolicyId": 1,\\n  "lease": {\\n    "machine": "fake-core",\\n    "address": "t1",\\n    "expiry": "<time>"\\n  }\\n}\\n',
+          '{\\n  "schemaVersion": 1,\\n  "minimumReaderVersion": 1,\\n  "domain": "app",\\n  "focus": null,\\n  "legacy": null,\\n  "boundary": {\\n    "owned": [],\\n    "adjacent": []\\n  },\\n  "policies": [],\\n  "items": [],\\n  "findings": [],\\n  "nextId": 1,\\n  "nextPolicyId": 1,\\n  "lease": {\\n    "machine": "fake-core",\\n    "address": "t1",\\n    "expiry": "<time>"\\n  }\\n}\\n',
         stderr: "",
       },
       { exit: 1, stdout: "", stderr: "refused: app is already named app\\n" },

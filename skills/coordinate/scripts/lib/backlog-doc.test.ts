@@ -11,6 +11,7 @@ import {
   itemClose,
   itemUpdate,
   policyAdd,
+  readDocument,
   showBacklog,
 } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
@@ -20,6 +21,7 @@ import {
   eachBackend,
   failureOf,
   readState,
+  writeState,
   runWith,
   stateSnapshot,
   tempDir,
@@ -1344,6 +1346,7 @@ describe("backlog policies", () => {
       "focus",
       "items",
       "legacy",
+      "minimumReaderVersion",
       "nextId",
       "nextPolicyId",
       "policies",
@@ -1759,6 +1762,34 @@ describe("backlog-store", () => {
       "ops.ts: ./schema.ts",
       "render.ts: ./schema.ts",
     ]);
+  });
+});
+
+eachBackend("backlog reader version", () => {
+  it("reads current and legacy documents as reader version 1", async () => {
+    const { state, cfg } = await started((made) => cliState(made));
+    const current = readState(state, APP);
+    expect(current.minimumReaderVersion).toBe(1);
+    const legacy = { ...current };
+    delete legacy.minimumReaderVersion;
+    writeState(state, APP, legacy);
+    expect((await runWith(readDocument(cfg, "app"))).backlog.minimumReaderVersion).toBe(1);
+    expect(readState(state, APP).minimumReaderVersion).toBe(undefined);
+  });
+
+  it("refuses a newer minimum before validating the rest of the document", async () => {
+    const { state, cfg } = await started((made) => cliState(made));
+    writeState(state, APP, {
+      ...readState(state, APP),
+      minimumReaderVersion: 2,
+      schemaVersion: 2,
+    });
+    const error = await failureOf(readDocument(cfg, "app"));
+    const expected =
+      "this backlog requires coordinate reader version 2; run `atk sources update skills`, then re-arm the watcher with `coordinate watch --arm`";
+    expect(error instanceof BacklogError).toBe(true);
+    expect(error instanceof BacklogError ? error.minimumReaderVersion : undefined).toBe(2);
+    expect(error instanceof BacklogError ? error.message.endsWith(expected) : false).toBe(true);
   });
 });
 

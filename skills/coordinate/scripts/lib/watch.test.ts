@@ -21,6 +21,7 @@ import {
   cliState,
   commitFile,
   eachBackend,
+  failureOf,
   g,
   gitAndFake,
   initRepo,
@@ -962,6 +963,35 @@ const dueDomain = async (prepare: (state: string) => void = () => undefined) => 
   return { config, arm, documentFile, stateFile };
 };
 const alive = ["alive: no events in 0m; re-arm the watcher"];
+
+describe("watch reader version", () => {
+  it("exits with the update instructions when the backlog requires a newer reader", async () => {
+    const { config, documentFile } = await dueDomain();
+    const backlog = JSON.parse(readFileSync(documentFile, "utf8")) as Record<string, unknown>;
+    writeFileSync(
+      documentFile,
+      JSON.stringify({ ...backlog, minimumReaderVersion: 2, schemaVersion: 2 }),
+    );
+    const error = await failureOf(
+      watch(config, {
+        domain: "app",
+        intervalMs: 1,
+        forgeIntervalMs: 60_000,
+        maxMs: 0,
+        owner: undefined,
+        replace: false,
+        deliver: false,
+        today: () => "2026-11-10",
+        follow: false,
+        emit: () => undefined,
+      }),
+      fakeProc(quietHc).layer,
+    );
+    const expected =
+      "this backlog requires coordinate reader version 2; run `atk sources update skills`, then re-arm the watcher with `coordinate watch --arm`";
+    expect(error instanceof Error ? error.message.endsWith(expected) : false).toBe(true);
+  });
+});
 
 const queuedDomain = async (budget = 1) => {
   const state = tempDir();

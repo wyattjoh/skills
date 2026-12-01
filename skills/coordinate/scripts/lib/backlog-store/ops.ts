@@ -1,5 +1,6 @@
 import {
   blockerRefText,
+  CURRENT_READER_VERSION,
   canStartItem,
   parseBlockerRef,
   decisionKey,
@@ -30,6 +31,7 @@ export type OpResult<A> = { ok: true; backlog: Backlog; value: A } | { ok: false
  */
 export const emptyBacklog = (domain: string, legacy: string | null): Backlog => ({
   schemaVersion: 1,
+  minimumReaderVersion: CURRENT_READER_VERSION,
   domain,
   focus: null,
   legacy,

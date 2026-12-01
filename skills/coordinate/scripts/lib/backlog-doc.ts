@@ -50,7 +50,9 @@ import {
   type Policy,
   parseBlockerRef,
   proseSource,
+  readerVersionMessage,
   type RecordEdit,
+  unsupportedReaderVersion,
   validateBacklog,
 } from "./backlog-store/schema.ts";
 
@@ -83,6 +85,17 @@ const unreadable = (error: StoreUnreadable): BacklogError =>
   });
 
 const decode = (path: string, value: unknown): Effect.Effect<Backlog, BacklogError> => {
+  const unsupportedVersion = unsupportedReaderVersion(value);
+  if (unsupportedVersion !== undefined)
+    return Effect.fail(
+      Object.assign(
+        new BacklogError({
+          path,
+          message: `${path}: ${readerVersionMessage(unsupportedVersion)}`,
+        }),
+        { minimumReaderVersion: unsupportedVersion },
+      ),
+    );
   const checked = validateBacklog(value);
   return checked.ok
     ? Effect.succeed(checked.backlog)

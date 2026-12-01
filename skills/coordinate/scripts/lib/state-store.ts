@@ -70,7 +70,19 @@ export class StoreUnreadable extends Schema.TaggedError<StoreUnreadable>()("Stor
 export class BacklogError extends Schema.TaggedError<BacklogError>()("BacklogError", {
   path: Schema.String,
   message: Schema.String,
-}) {}
+}) {
+  declare readonly minimumReaderVersion: number | undefined;
+}
+
+/**
+ * Whether an unreadable backlog specifically requires a newer reader.
+ * @param error Any error.
+ * @returns True when the backlog has a newer minimum-reader version.
+ */
+export const isMinimumReaderVersionError = (
+  error: unknown,
+): error is BacklogError & { minimumReaderVersion: number } =>
+  error instanceof BacklogError && typeof error.minimumReaderVersion === "number";
 
 /**
  * The home that holds the shared documents cannot be reached (herdr-doc backend). Every read and

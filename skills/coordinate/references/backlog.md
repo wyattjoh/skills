@@ -14,6 +14,8 @@ One JSON document per domain, written only by the `coordinate` CLI through `back
 | `lease`    | The coordinator holding the domain ([leases](#coordinator-leases))                                                             |
 | `edits`    | The user's edits from outside a terminal not yet delivered (see Edits)                                                         |
 
+**Reader version**: `minimumReaderVersion` (missing reads as 1) is checked before anything else; an older CLI refuses with "run `atk sources update skills`, then `coordinate watch --arm`", and its watcher exits. Raise `CURRENT_READER_VERSION` only for an incompatible change such as a new status or required field.
+
 **Policies**: `backlog policy add --md "<policy>" [--wiki <page>]` prints the new id. `--wiki` names a page in the domain wiki or the shared wiki and is refused (nothing written) when neither has it, so write the page first. `policy replace <id>` keeps the id, and the citation unless `--wiki` names another page.
 
 **Markdown**: write every prose field through its `-md` flag; the plain-text flags are deprecated and refused beside their `-md` twin. Titles, option labels, `rec`, paths and ids stay plain: an option label goes on `--answer`, and `--option-md "<label> :: <detail>"` attaches a detail to one. Older CLIs and Backlog panels reject Markdown-only records, so install the panel and the CLI together before writing Markdown.

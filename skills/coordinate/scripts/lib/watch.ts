@@ -40,7 +40,7 @@ import {
 import { DEFAULT_DELEGATE_ROLES, resolveEffectiveHarnessPolicy } from "./harness-policy.ts";
 import { stateStore } from "./state.ts";
 import { updateWaitingIndicatorBestEffort } from "./waiting-indicator.ts";
-import { isOffline, keys, optionUnlessOffline, type StoreOffline } from "./state-store.ts";
+import { isMinimumReaderVersionError, isOffline, keys, type StoreOffline } from "./state-store.ts";
 import { outboxPath } from "./remote-launch.ts";
 import { lastLint, LINT_INTERVAL_DAYS, settledWikiPages, wikiCreated } from "./wiki.ts";
 import { renewWatchedLease } from "./lease.ts";
@@ -1920,7 +1920,14 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       const document =
         homeDown === undefined
           ? yield* homeRead(
-              optionUnlessOffline(readDocument(config, options.domain)),
+              readDocument(config, options.domain).pipe(
+                Effect.map(Option.some),
+                Effect.catch((error) =>
+                  isMinimumReaderVersionError(error) || isOffline(error)
+                    ? Effect.fail(error)
+                    : Effect.succeed(Option.none()),
+                ),
+              ),
               Option.none(),
             )
           : Option.none();

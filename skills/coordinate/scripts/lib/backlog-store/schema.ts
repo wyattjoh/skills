@@ -1,7 +1,42 @@
 /**
- * The backlog document, schema version 1. This folder imports nothing outside itself, so the
- * coordinate CLI and the Herdr bundle share one copy. Keep it free of Node, Bun and Effect.
+ * The backlog document. This folder imports nothing outside itself, so the coordinate CLI and the
+ * Herdr bundle share one copy. Keep it free of Node, Bun and Effect.
  */
+
+/**
+ * Reader contract version, independent of the document's shape version. Raise this, and mark each
+ * document using the incompatible change with the new value, only when adding a status or required
+ * field an older reader cannot handle. Compatible changes keep existing minimums unchanged.
+ */
+export const CURRENT_READER_VERSION = 1;
+
+const LEGACY_READER_VERSION = 1;
+
+const isReaderVersion = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+
+/**
+ * A refusal message for a document that requires a newer reader.
+ * @param minimumReaderVersion Required reader version.
+ * @returns A message with the update and watcher restart steps.
+ */
+export const readerVersionMessage = (minimumReaderVersion: number): string =>
+  `this backlog requires coordinate reader version ${minimumReaderVersion}; run \`atk sources update skills\`, then re-arm the watcher with \`coordinate watch --arm\``;
+
+/**
+ * The required reader version when it exceeds this reader's support. Documents from before this
+ * contract default to version 1.
+ * @param value Parsed document.
+ * @returns The unsupported minimum, or undefined when this reader can read it.
+ */
+export const unsupportedReaderVersion = (value: unknown): number | undefined => {
+  if (!isRecord(value)) return undefined;
+  const minimumReaderVersion =
+    value.minimumReaderVersion === undefined ? LEGACY_READER_VERSION : value.minimumReaderVersion;
+  return isReaderVersion(minimumReaderVersion) && minimumReaderVersion > CURRENT_READER_VERSION
+    ? minimumReaderVersion
+    : undefined;
+};
 
 /**
  * Every item status, in routing order.
@@ -460,6 +495,7 @@ export type Boundary = { owned: string[]; adjacent: string[]; checkouts?: Checko
  */
 export type Backlog = {
   schemaVersion: 1;
+  minimumReaderVersion: number;
   domain: string;
   focus: string | null;
   /**
@@ -607,7 +643,14 @@ export const validateBacklog = (value: unknown): Validated => {
   };
 
   if (!isRecord(value)) return { ok: false, errors: ["the document must be a JSON object"] };
-  const candidate: Record<string, unknown> = { ...value };
+  const unsupportedVersion = unsupportedReaderVersion(value);
+  if (unsupportedVersion !== undefined)
+    return { ok: false, errors: [readerVersionMessage(unsupportedVersion)] };
+  const minimumReaderVersion =
+    value.minimumReaderVersion === undefined ? LEGACY_READER_VERSION : value.minimumReaderVersion;
+  if (!isReaderVersion(minimumReaderVersion))
+    errors.push("minimumReaderVersion must be a positive safe integer");
+  const candidate: Record<string, unknown> = { ...value, minimumReaderVersion };
   if (!("policies" in candidate) && Array.isArray(candidate.standingYes)) {
     const policies = candidate.standingYes.map((entry: unknown, index) =>
       isRecord(entry) ? { id: `p${index + 1}`, text: entry.text, at: entry.at } : entry,

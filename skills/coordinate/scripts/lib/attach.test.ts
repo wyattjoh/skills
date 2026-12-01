@@ -521,6 +521,7 @@ describe("one session, one item", () => {
   it("refuses a session already filed, inside the pure op", () => {
     const backlog = {
       schemaVersion: 1 as const,
+      minimumReaderVersion: 1,
       domain: "app",
       focus: null,
       legacy: null,

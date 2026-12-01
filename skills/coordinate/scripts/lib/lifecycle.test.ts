@@ -279,6 +279,7 @@ describe("start", () => {
     ]);
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
       schemaVersion: 1,
+      minimumReaderVersion: 1,
       domain: "app",
       focus: null,
       legacy: null,
