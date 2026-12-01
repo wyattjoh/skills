@@ -16,6 +16,7 @@ import {
   proseSource,
 } from "./backlog-store/schema.ts";
 import type { Backlog, Item, RecordEdit } from "./backlog-store/schema.ts";
+import { normalizePersistedWatchEvent } from "./backlog-store/outbox.ts";
 import type { Config } from "./config.ts";
 import { checkDomainName, L, readEnded, Refused, sessionOf } from "./fleet.ts";
 import * as hc from "./herdr.ts";
@@ -167,7 +168,7 @@ export const eventSummary = (event: WatchEvent): string => {
  * `legacy` event whose text is the old line, so a re-armed watcher still delivers it.
  */
 const persistedEvent = (entry: WatchEvent | { id: string; line: string }): WatchEvent =>
-  "kind" in entry ? entry : { id: entry.id, ...watchEvent("legacy", {}, entry.line) };
+  normalizePersistedWatchEvent(entry);
 
 /** The watcher's last committed snapshot, separate from its staged update. */
 export type WatchSnapshot = {

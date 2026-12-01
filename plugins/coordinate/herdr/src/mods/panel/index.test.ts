@@ -73,6 +73,7 @@ const {
 } = await import("./model.ts");
 
 const STATE = "/Users/test/.local/state/coordinate";
+const CONFIG_PATH = "/Users/test/.config/coordinate/config.json";
 const DOC = `${STATE}/backlogs/alpha.json`;
 const NOW = "2026-11-17T12:00:00.000Z";
 type PolicyMachines = { enabled: "any" | string[]; default: string | null };
@@ -702,6 +703,7 @@ test("one panel snapshot supplies attention, queue, outbox and wiki per refresh"
     }),
   );
   const before = watchReads.length;
+  view.fileFallbackAt = 0;
   view.loadPanelSnapshot(STATE, "alpha", {
     spawn: (task: (task: { notify: () => void }) => Promise<void>) =>
       void task({ notify: () => {} }),
@@ -715,6 +717,7 @@ test("one panel snapshot supplies attention, queue, outbox and wiki per refresh"
 });
 
 test("attention strip shows nonzero fleet counts and per-domain details on hover", async () => {
+  host.files.set(CONFIG_PATH, JSON.stringify({ state_backend: "herdr-doc", state_home: "finbar" }));
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withAsk()));
   const { view, render } = await mount();
@@ -783,7 +786,7 @@ test("answer-flow cards share an item header while the body expands beneath it",
     typeof child === "string" ? child : (child as Node).styles.id,
   );
 
-  expect(panelChildren).toEqual(["toolbar", "breadcrumb", "panel-body"]);
+  expect(panelChildren).toEqual(["toolbar", "breadcrumb", "attention-strip", "panel-body"]);
   expect(ids(root, "answer-flow-item-title")).toEqual([]);
   expect(get(root, "panel-body").styles.p).toBe(PANEL.padding);
   expect(header.children.map((child) => text(child as Node))).toEqual(["i1", title]);
@@ -1902,7 +1905,13 @@ test("refreshes a same-size replacement when the watch reports the document path
   expect(newText).toHaveLength(oldText.length);
   host.files.set(DOC, oldText);
   const { render } = await mount();
-  expect(host.watches.map((watch) => watch.path)).toEqual([`${STATE}/backlogs`]);
+  expect(host.watches.map((watch) => watch.path)).toEqual([
+    `${STATE}/backlogs`,
+    `${STATE}/ended`,
+    `${STATE}/capacity`,
+    `${STATE}/watch`,
+    `${STATE}/wiki/alpha`,
+  ]);
   host.files.set(DOC, newText);
   backlogWatch()!.fire([DOC]);
   await settle();
@@ -1910,11 +1919,15 @@ test("refreshes a same-size replacement when the watch reports the document path
   expect(host.reads.filter((path) => path === DOC)).toHaveLength(2);
   expect(host.watches.map((watch) => watch.path)).toEqual([
     `${STATE}/backlogs`,
+    `${STATE}/ended`,
+    `${STATE}/capacity`,
+    `${STATE}/watch`,
+    `${STATE}/wiki/alpha`,
     `${STATE}/backlogs`,
   ]);
 });
 
-test("ignores archive and other-domain watch events until that domain is selected", async () => {
+test("refreshes other-domain attention from watch events without changing the selected document", async () => {
   focusDomain("alpha");
   const betaPath = `${STATE}/backlogs/beta.json`;
   host.files.set(DOC, JSON.stringify(everyStatus()));
@@ -1924,13 +1937,13 @@ test("ignores archive and other-domain watch events until that domain is selecte
   backlogWatch()!.fire([archive]);
   await settle();
   expect(host.reads.filter((path) => path === DOC)).toHaveLength(1);
-  expect(host.watches).toHaveLength(2);
+  expect(host.watches).toHaveLength(6);
 
   host.files.set(betaPath, JSON.stringify({ ...emptyBacklog("beta", null), focus: "New beta" }));
   backlogWatch()!.fire([betaPath]);
   await settle();
   expect(host.reads.filter((path) => path === DOC)).toHaveLength(1);
-  expect(host.reads.filter((path) => path === betaPath)).toHaveLength(0);
+  expect(host.reads.filter((path) => path === betaPath)).toHaveLength(1);
 
   focusDomain("beta");
   ctx.tick(1_000);
@@ -1946,14 +1959,14 @@ test("rereads the document on the slow timer and rearms a reclaimed watch", asyn
   expect(watchReads).toHaveLength(1);
   backlogWatch()!.fire([]);
   await settle();
-  expect(host.watches).toHaveLength(1);
+  expect(host.watches).toHaveLength(5);
   host.files.set(DOC, JSON.stringify({ ...everyStatus(), focus: "Timer change" }));
   const beforeSnapshot = watchReads.length;
-  ctx.tick(30_000);
+  ctx.tick(5 * 60_000);
   await settle();
   expect(watchReads.length - beforeSnapshot).toBe(1);
   expect(text(get(render(), "focus"))).toBe("Timer change");
-  expect(host.watches).toHaveLength(2);
+  expect(host.watches).toHaveLength(6);
 });
 
 test("coalesces concurrent identical snapshot reads into one CLI launch", async () => {
@@ -1962,13 +1975,14 @@ test("coalesces concurrent identical snapshot reads into one CLI launch", async 
   const { ctx, view } = await mount();
   const before = watchReads.length;
   const cx = ctx.cx as never;
+  view.fileFallbackAt = 0;
   view.loadPanelSnapshot(STATE, "alpha", cx);
   view.loadPanelSnapshot(STATE, "alpha", cx);
   await settle();
   expect(watchReads.length - before).toBe(1);
 });
 
-test("idle domain panel spawns exactly two snapshot reads per minute", async () => {
+test("files-backed domain panel launches no periodic CLI reads during an idle minute", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(everyStatus()));
   const { ctx } = await mount();
@@ -1977,7 +1991,73 @@ test("idle domain panel spawns exactly two snapshot reads per minute", async () 
   await settle();
   ctx.tick(30_000);
   await settle();
-  expect(watchReads.length - before).toBe(2);
+  expect(watchReads.length - before).toBe(0);
+  ctx.tick(5 * 60_000);
+  await settle();
+  expect(watchReads.length - before).toBe(1);
+});
+
+test("files-backed panel refreshes queue, outbox and attention from state watches", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(emptyBacklog("alpha", null)));
+  host.files.set(
+    `${STATE}/capacity/alpha.json`,
+    JSON.stringify({ version: 1, nextOrder: 1, entries: [] }),
+  );
+  host.files.set(`${STATE}/watch/alpha.json`, JSON.stringify({ outbox: [], unreachable: [] }));
+  const { ctx, view } = await mount();
+  expect(watchReads.filter((args) => args.includes("snapshot"))).toHaveLength(1);
+
+  host.files.set(
+    `${STATE}/capacity/alpha.json`,
+    JSON.stringify({
+      version: 1,
+      nextOrder: 2,
+      entries: [{ item: "i1", machine: "machine-a", order: 1 }],
+    }),
+  );
+  host.files.set(
+    `${STATE}/watch/alpha.json`,
+    JSON.stringify({
+      unreachable: ["machine-down"],
+      outbox: [{ id: "e1", kind: "legacy", attrs: {}, fields: {}, text: "queued event" }],
+    }),
+  );
+  latestWatch(`${STATE}/capacity`)?.fire([`${STATE}/capacity/alpha.json`]);
+  latestWatch(`${STATE}/watch`)?.fire([`${STATE}/watch/alpha.json`]);
+  await settle();
+
+  expect(view.queues.get("alpha")).toEqual([
+    { item: "i1", machine: "machine-a", order: 1, position: 1 },
+  ]);
+  expect(view.outboxes.get("alpha")).toEqual([
+    { id: "e1", kind: "legacy", attrs: {}, fields: {}, text: "queued event" },
+  ]);
+  host.terminals = [
+    {
+      address: "t1",
+      state: "live",
+      labels: { "fleet.domain": "alpha", "fleet.role": "coordinator" },
+    },
+    {
+      address: "t-idle",
+      state: "live",
+      status: "idle",
+      labels: { "fleet.domain": "alpha", "fleet.role": "delegate" },
+    },
+  ];
+  ctx.tick(30_000);
+  await settle();
+  expect(view.currentAttention().counts).toEqual({
+    asks: 0,
+    delegates: 1,
+    queued: 1,
+    unreachable: 1,
+  });
+  expect(watchReads.filter((args) => args.includes("snapshot"))).toHaveLength(1);
+  ctx.tick(30_000);
+  await settle();
+  expect(watchReads.filter((args) => args.includes("snapshot"))).toHaveLength(1);
 });
 
 test("the slow timer checks file text but reuses parsed state when it is unchanged", async () => {
@@ -1985,7 +2065,7 @@ test("the slow timer checks file text but reuses parsed state when it is unchang
   host.files.set(DOC, JSON.stringify(everyStatus()));
   const { ctx, view } = await mount();
   const previous = view.doc;
-  ctx.tick(30_000);
+  ctx.tick(5 * 60_000);
   await settle();
   expect(host.reads.filter((path) => path === DOC)).toHaveLength(2);
   expect(view.doc).toBe(previous);
@@ -2029,7 +2109,7 @@ test("reuses a cached domain on focus return until the timer catches an unseen c
   await settle();
   expect(text(get(render(), "focus"))).toBe("Ship the panel tracer");
   expect(host.reads.filter((path) => path === DOC)).toHaveLength(1);
-  ctx.tick(30_000);
+  ctx.tick(5 * 60_000);
   await settle();
   expect(text(get(render(), "focus"))).toBe("Fresh alpha focus");
   expect(host.reads.filter((path) => path === DOC)).toHaveLength(2);
@@ -2062,7 +2142,13 @@ test("reads the state folder from the coordinate config", async () => {
   host.files.set("/Users/test/state/backlogs/alpha.json", JSON.stringify(everyStatus()));
   const { render } = await mount();
   expect(text(get(render(), "focus"))).toBe("Ship the panel tracer");
-  expect(host.watches.map((watch) => watch.path)).toEqual(["/Users/test/state/backlogs"]);
+  expect(host.watches.map((watch) => watch.path)).toEqual([
+    "/Users/test/state/backlogs",
+    "/Users/test/state/ended",
+    "/Users/test/state/capacity",
+    "/Users/test/state/watch",
+    "/Users/test/state/wiki/alpha",
+  ]);
 });
 
 // A focused terminal with no fleet.domain label.
@@ -2394,7 +2480,7 @@ test("refreshes fleet attention when the shown domain backlog is missing or unre
     [...cliPrefix.slice(1), "panel", "snapshot", "--json", "--domain", "alpha"],
   ]);
   watchReads.length = 0;
-  ctx.tick(30_000);
+  ctx.tick(5 * 60_000);
   await settle();
   expect(watchReads).toEqual([
     [...cliPrefix.slice(1), "panel", "snapshot", "--json", "--domain", "alpha"],
@@ -6073,15 +6159,6 @@ const withQueue = (): Backlog => {
   backlog = add(backlog, "Fourth");
   return close(backlog, "i4", false);
 };
-const QUEUE = JSON.stringify({
-  domain: "alpha",
-  entries: [
-    { item: "i2", machine: "local", order: 1, position: 1 },
-    { item: "i4", machine: "local", order: 2, position: 2 },
-    { item: "i1", machine: "box", order: 3, position: 1 },
-    { item: "i9", machine: "local", order: 4, position: 3 },
-  ],
-});
 const OUTBOX = JSON.stringify({
   domain: "alpha",
   events: [
@@ -6106,6 +6183,7 @@ test("shows a visible error when a CLI read reports that hc cannot run", async (
 });
 
 test("keeps healthy snapshot sources when another source fails", async () => {
+  host.files.set(CONFIG_PATH, JSON.stringify({ state_backend: "herdr-doc", state_home: "finbar" }));
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withQueue()));
   watchData.set("queue:alpha", JSON.stringify({ ok: false, error: "queue unavailable" }));
@@ -6115,25 +6193,38 @@ test("keeps healthy snapshot sources when another source fails", async () => {
   expect(view.queues.get("alpha")).toEqual([]);
   expect(view.outboxes.get("alpha")).toHaveLength(2);
   expect(view.wikis.get("alpha")).toEqual([]);
-  expect(watchReads).toHaveLength(1);
+  expect(watchReads.filter((args) => args.includes("snapshot"))).toHaveLength(1);
 });
 
 test("reads queue, outbox and wiki in one CLI snapshot after each domain load", async () => {
+  host.files.set(CONFIG_PATH, JSON.stringify({ state_backend: "herdr-doc", state_home: "finbar" }));
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withQueue()));
-  await mount();
-  expect(watchReads).toEqual([
+  const { ctx, view } = await mount();
+  expect(watchReads.filter((args) => args.includes("snapshot"))).toEqual([
     [...cliPrefix.slice(1), "panel", "snapshot", "--json", "--domain", "alpha"],
   ]);
-  backlogWatch()!.fire([DOC]);
+  view.load(ctx.cx);
   await settle();
-  expect(watchReads).toHaveLength(2);
+  expect(watchReads.filter((args) => args.includes("snapshot"))).toHaveLength(2);
 });
 
 test("lists queued items only in a Queued group in routing order, with machine and position", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withQueue()));
-  watchData.set("queue:alpha", QUEUE);
+  host.files.set(
+    `${STATE}/capacity/alpha.json`,
+    JSON.stringify({
+      version: 1,
+      nextOrder: 5,
+      entries: [
+        { item: "i2", machine: "local", order: 1 },
+        { item: "i4", machine: "local", order: 2 },
+        { item: "i1", machine: "box", order: 3 },
+        { item: "i9", machine: "local", order: 4 },
+      ],
+    }),
+  );
   const { render } = await mount();
   const root = render();
   expect(ids(root, "group-").filter((id) => !id.includes("-", "group-".length))).toEqual([
@@ -6149,11 +6240,11 @@ test("lists queued items only in a Queued group in routing order, with machine a
   expect(ids(root, "queued-")).toEqual(["queued-i2", "queued-i1"]);
 });
 
-test("shows no Queued group and an empty Outbox when the reads fail or return another domain", async () => {
+test("shows no Queued group and an empty Outbox when the files are invalid", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withQueue()));
-  watchData.set("queue:alpha", QUEUE.replace('"alpha"', '"beta"'));
-  watchData.set("outbox:alpha", "not json");
+  host.files.set(`${STATE}/capacity/alpha.json`, "not json");
+  host.files.set(`${STATE}/watch/alpha.json`, "not json");
   const { render } = await mount();
   const root = render();
   expect(ids(root, "group-queued")).toEqual([]);
@@ -6164,7 +6255,10 @@ test("shows no Queued group and an empty Outbox when the reads fail or return an
 test("opens the Outbox page from the Lists card, listing each undelivered event", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withQueue()));
-  watchData.set("outbox:alpha", OUTBOX);
+  host.files.set(
+    `${STATE}/watch/alpha.json`,
+    JSON.stringify({ outbox: JSON.parse(OUTBOX).events, unreachable: [] }),
+  );
   const { ctx, render } = await mount();
   expect(text(get(render(), "page-outbox"))).toBe("Outbox 2");
   openPage(render(), "outbox", ctx.cx);

@@ -227,6 +227,39 @@ export const attentionSummary = (
   domains: [...domains],
 });
 
+/** The validated state files and queues used to calculate one domain's attention. */
+export type AttentionDomainInput = {
+  domain: string;
+  backlog: Backlog;
+  queued: readonly unknown[];
+  ended: EndedRecords;
+  unreachable: readonly string[];
+};
+
+/**
+ * Calculate the CLI's fleet attention summary from state inputs and an injected live terminal list.
+ * @param inputs Readable domain state from the selected backend.
+ * @param terminals Live terminal data from the CLI or Herdr mod host.
+ * @returns The fleet totals and per-domain breakdown.
+ */
+export const summarizeFleetAttention = (
+  inputs: readonly AttentionDomainInput[],
+  terminals: readonly Terminal[],
+): AttentionSummary => {
+  const unreachable = new Set<string>();
+  const domains = inputs.map((input) => {
+    for (const machine of input.unreachable) unreachable.add(machine);
+    return attentionForDomain(
+      input.domain,
+      input.backlog,
+      input.queued,
+      joinDelegates(input.backlog, terminals, input.ended, input.domain),
+      input.unreachable,
+    );
+  });
+  return attentionSummary(domains, unreachable.size);
+};
+
 const nonNegativeInteger = (value: unknown): value is number =>
   Number.isSafeInteger(value) && (value as number) >= 0;
 

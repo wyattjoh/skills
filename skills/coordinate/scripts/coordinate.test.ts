@@ -2188,8 +2188,7 @@ eachBackend("coordinate CLI read-only queue and outbox views", () => {
   it("shows capacity entries with per-machine positions and undelivered events, writing nothing", () => {
     const state = tempDir("coordinate-queue-outbox-cli-");
     made.push(state);
-    const env = cliEnv(state, COORDINATOR);
-    delete env.HC_TERMINAL_ID;
+    const env = cliEnv(state, { "fleet.role": "coordinator" });
     const run = (args: string[]): Result => {
       const result = Bun.spawnSync(["bun", cli, ...args], {
         env,
@@ -2219,8 +2218,13 @@ eachBackend("coordinate CLI read-only queue and outbox views", () => {
     const fleetOnly = run(["panel", "snapshot", "--json"]);
     expect(fleetOnly.exit).toBe(0);
     const fleetOnlyPayload = JSON.parse(fleetOnly.stdout);
-    expect(fleetOnlyPayload.domains).toEqual([]);
-    expect(fleetOnlyPayload.attention.ok).toBe(true);
+    expect(fleetOnlyPayload).toMatchObject({
+      domains: [],
+      attention: {
+        ok: true,
+        data: { counts: { asks: 0, delegates: 0, queued: 0, unreachable: 0 }, domains: [] },
+      },
+    });
     const snapshot = run(["panel", "snapshot", "--json", "--domain", "app"]);
     expect(snapshot.exit).toBe(0);
     const snapshotPayload = JSON.parse(snapshot.stdout);
@@ -2326,6 +2330,7 @@ eachBackend("coordinate CLI read-only queue and outbox views", () => {
       1,
       "refused: watch --deliver requires explicit --domain <domain> and --owner <coordinator address>\n",
     ]);
+    delete env.HC_TERMINAL_ID;
     const arm = run(["watch", "--arm", "--domain", "app"]);
     expect([arm.exit, arm.stderr]).toEqual([
       1,

@@ -3,3 +3,6 @@
 export * from "../../../../../skills/coordinate/scripts/lib/backlog-store/schema.ts";
 export * from "../../../../../skills/coordinate/scripts/lib/backlog-store/ops.ts";
 export * from "../../../../../skills/coordinate/scripts/lib/backlog-store/paths.ts";
+export * from "../../../../../skills/coordinate/scripts/lib/backlog-store/attention.ts";
+export * from "../../../../../skills/coordinate/scripts/lib/backlog-store/capacity-queue.ts";
+export * from "../../../../../skills/coordinate/scripts/lib/backlog-store/outbox.ts";

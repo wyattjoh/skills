@@ -1,6 +1,16 @@
 import { Effect } from "effect";
 import type { Config } from "./config.ts";
+import type { CapacityQueue } from "./backlog-store/capacity-queue.ts";
+import {
+  emptyCapacityQueue,
+  isCapacityItemId,
+  isCapacityMachineName,
+  parseCapacityQueue,
+  queuePositions,
+} from "./backlog-store/capacity-queue.ts";
 import type { ItemStatus } from "./backlog-store/schema.ts";
+
+export type { CapacityQueue, CapacityWait } from "./backlog-store/capacity-queue.ts";
 import { checkDomainName, Refused } from "./fleet.ts";
 import { stateStore } from "./state.ts";
 import { filesPath } from "./state-files.ts";
@@ -13,18 +23,6 @@ import {
   type StoreUnreadable,
   type StoreOffline,
 } from "./state-store.ts";
-
-/**
- * The only durable data retained for a capacity-blocked delegate.
- */
-export type CapacityWait = { item: string; machine: string; order: number };
-
-/**
- * One domain's durable capacity queue.
- */
-export type CapacityQueue = { version: 1; nextOrder: number; entries: CapacityWait[] };
-
-const emptyQueue = (): CapacityQueue => ({ version: 1, nextOrder: 1, entries: [] });
 
 const ELIGIBLE_STATUSES: ReadonlySet<ItemStatus> = new Set(["open", "building", "delegated"]);
 
@@ -54,8 +52,8 @@ const unreadable = (error: StoreUnreadable): BacklogError =>
 
 const decodeQueue = (path: string, value: unknown): Effect.Effect<CapacityQueue, BacklogError> =>
   value === null
-    ? Effect.succeed(emptyQueue())
-    : Effect.try({ try: () => parseQueue(value), catch: failure(path) });
+    ? Effect.succeed(emptyCapacityQueue())
+    : Effect.try({ try: () => parseCapacityQueue(value), catch: failure(path) });
 
 /**
  * Change a domain's queue under its backlog lock, re-run on a lost write race.
@@ -77,54 +75,6 @@ const changeQueue = <A>(
   );
 };
 
-const validItem = (value: unknown): value is string =>
-  typeof value === "string" && /^i[1-9][0-9]*$/u.test(value);
-
-const validMachine = (value: unknown): value is string =>
-  typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(value);
-
-const ownKeysAre = (value: Record<string, unknown>, keys: readonly string[]): boolean =>
-  Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
-
-const parseQueue = (value: unknown): CapacityQueue => {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    Array.isArray(value) ||
-    !ownKeysAre(value as Record<string, unknown>, ["version", "nextOrder", "entries"])
-  )
-    throw new Error("must contain only version, nextOrder and entries");
-  const queue = value as Record<string, unknown>;
-  if (queue.version !== 1) throw new Error("has an unsupported version");
-  if (!Number.isSafeInteger(queue.nextOrder) || (queue.nextOrder as number) < 1)
-    throw new Error("nextOrder must be a positive safe integer");
-  if (!Array.isArray(queue.entries)) throw new Error("entries must be a list");
-  const entries: CapacityWait[] = [];
-  const items = new Set<string>();
-  for (const raw of queue.entries) {
-    if (
-      typeof raw !== "object" ||
-      raw === null ||
-      Array.isArray(raw) ||
-      !ownKeysAre(raw as Record<string, unknown>, ["item", "machine", "order"])
-    )
-      throw new Error("each entry must contain only item, machine and order");
-    const entry = raw as Record<string, unknown>;
-    if (!validItem(entry.item)) throw new Error("each item must be an item id such as i1");
-    if (!validMachine(entry.machine)) throw new Error("each machine must be a Herdr machine name");
-    if (!Number.isSafeInteger(entry.order) || (entry.order as number) < 1)
-      throw new Error("each order must be a positive safe integer");
-    if (items.has(entry.item)) throw new Error(`item ${entry.item} occurs more than once`);
-    items.add(entry.item);
-    entries.push({ item: entry.item, machine: entry.machine, order: entry.order as number });
-  }
-  const orders = entries.map((entry) => entry.order);
-  if (new Set(orders).size !== orders.length) throw new Error("entry orders must be unique");
-  if (entries.some((entry) => entry.order >= (queue.nextOrder as number)))
-    throw new Error("nextOrder must be greater than every entry order");
-  return { version: 1, nextOrder: queue.nextOrder as number, entries };
-};
-
 /**
  * Read the queue, validating that it contains no launch payload or unknown metadata.
  * @param config Coordinate config.
@@ -142,28 +92,6 @@ export const readCapacityQueue = Effect.fn("readCapacityQueue")(function* (
     .pipe(Effect.catchTag("StoreUnreadable", (error) => Effect.fail(unreadable(error))));
   return yield* decodeQueue(store(config).location(key), stored.value);
 });
-
-/**
- * One queued item as `queue show` reports it: its target machine, its enqueue order, and its
- * 1-based place among the entries waiting for that same machine.
- */
-export type QueuedItem = CapacityWait & { position: number };
-
-/**
- * Number each entry by its place in its machine's queue, oldest first.
- * @param queue Queue in any order.
- * @returns Entries in enqueue order, each with its per-machine position.
- */
-export const queuePositions = (queue: CapacityQueue): QueuedItem[] => {
-  const seen = new Map<string, number>();
-  return [...queue.entries]
-    .sort((left, right) => left.order - right.order)
-    .map((entry) => {
-      const position = (seen.get(entry.machine) ?? 0) + 1;
-      seen.set(entry.machine, position);
-      return { ...entry, position };
-    });
-};
 
 /**
  * Show a domain's capacity queue without changing it: no lock is taken and nothing is written.
@@ -198,9 +126,9 @@ export const enqueueCapacityWait = Effect.fn("enqueueCapacityWait")(function* (
   input: { item: string; machine: string },
 ) {
   yield* checkDomainName(domain);
-  if (!validItem(input.item))
+  if (!isCapacityItemId(input.item))
     return yield* new Refused({ message: `${input.item} is not an item id such as i1` });
-  if (!validMachine(input.machine))
+  if (!isCapacityMachineName(input.machine))
     return yield* new Refused({ message: `${input.machine} is not a Herdr machine name` });
   return yield* changeQueue(config, domain, (queue) => {
     const existing = queue.entries.find((entry) => entry.item === input.item);

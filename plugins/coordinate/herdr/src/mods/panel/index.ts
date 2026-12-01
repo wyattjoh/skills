@@ -78,6 +78,9 @@ import {
   promotedItemId,
   wikiShowCommand,
   wikiShowOutput,
+  wikiListCommand,
+  wikiListOutput,
+  outboxOutput,
   policyDialogProps,
   policyDialogSpec,
   readDocument,
@@ -119,6 +122,7 @@ import type {
   OutboxEvent,
   WaitingAsk,
   PolicyDialogProps,
+  PanelSnapshot,
   QueuedEntry,
   Screen,
   WikiPage,
@@ -135,6 +139,7 @@ import type { AnswerFlow, FlowAskState, QueuedAnswer } from "./answer-flow.ts";
 import { ANSWER_CAROUSEL, ANSWER_FLOW_SPEED_OPTIONS } from "./look.ts";
 import {
   backlogsDir,
+  queuePositions,
   blockedItems,
   blockerDomains,
   blockerStates,
@@ -142,6 +147,8 @@ import {
   documentPath,
 } from "../../lib/store.ts";
 import type { Ask, Backlog, Finding, Item, ItemStatus } from "../../lib/store.ts";
+import { summarizeFleetAttention } from "../../lib/attention.ts";
+import { attentionInputsFromFiles, readCoordinateFileDomains } from "../../lib/coordinate-files.ts";
 import { harnessPolicyDialog } from "./policy-dialog.ts";
 import type { HarnessPolicyEditorModel, HarnessPolicyPage } from "./policy-dialog.ts";
 import { panel } from "./view.ts";
@@ -163,9 +170,16 @@ import type {
 // the document in case a folder watch was reclaimed.
 const FOLLOW_MS = 1_000;
 const REFRESH_MS = 30_000;
+const FILE_FALLBACK_MS = 5 * 60_000;
 const MODEL_CATALOG_TTL_MS = 60_000;
 let modelCatalogCache: { catalog: HarnessModelCatalog; readAt: number } | undefined;
 const ROW_PAGE_SIZE = 10;
+
+const sortedNames = (names: Iterable<string>): string[] => {
+  const sorted = [...names];
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts a fresh copy; Herdr's lib lacks ES2023.
+  return sorted.sort();
+};
 
 // Watch and timer callbacks can request an identical CLI read concurrently. Share the running
 // process only; later refreshes still execute and preserve the 30-second freshness guarantee.
@@ -300,6 +314,14 @@ export default class Panel extends View {
   // The Coordinate state folder is also watched for policy writes from another panel or CLI.
   policyWatched: string | undefined;
   policyWatch: FolderWatch | undefined;
+  // Files-backed snapshot inputs are watched independently of the backlog listing.
+  snapshotStateWatched: string | undefined;
+  snapshotStateWatches = new Map<string, FolderWatch>();
+  fileFallbackAt = 0;
+  knownDomains: string[] | undefined;
+  attentionDomainNames: string[] = [];
+  attentionInputs = [] as ReturnType<typeof attentionInputsFromFiles>;
+  wikiListGeneration = 0;
   // Set in the copy Herdr opens as the harness policy dialog: that copy shows only the editor,
   // for one scope, and never follows focus or reads a backlog.
   policyDialog: PolicyDialogProps | undefined;
@@ -351,13 +373,14 @@ export default class Panel extends View {
   // backlog load. A failed or invalid read leaves the domain with none.
   queues = new Map<string, QueuedEntry[]>();
   outboxes = new Map<string, OutboxEvent[]>();
-  // The fleet-wide summary from one read-only Coordinate CLI command.
+  // The herdr-doc summary from one read-only Coordinate CLI command; files use shared attention inputs.
   attention: AttentionSummary = emptyAttentionSummary();
   // Each domain's wiki pages, read with the queue and outbox, and the body of each page opened,
   // keyed by domain and name, read when it opens; a failed read leaves no body.
   wikis = new Map<string, WikiPage[]>();
   wikiBodies = new Map<string, string>();
   watchDataGeneration = 0;
+  fileReadGeneration = 0;
   attentionGeneration = 0;
   wikiBodyGeneration = 0;
   ended: EndedRecords = new Map();
@@ -477,7 +500,14 @@ export default class Panel extends View {
     if (checking()) return;
     this.load(cx);
     cx.timer.every(FOLLOW_MS, (tick) => this.follow(tick));
-    cx.timer.every(REFRESH_MS, (tick) => this.refresh(tick));
+    cx.timer.every(REFRESH_MS, (tick) => {
+      if (this.backend === "herdr-doc") this.refresh(tick);
+      else if (this.stateDir !== undefined)
+        this.refreshFileSnapshot(this.stateDir, this.target(), tick);
+    });
+    cx.timer.every(FILE_FALLBACK_MS, (tick) => {
+      if (this.backend === "files") this.refresh(tick);
+    });
   }
 
   // The domain focus names now.
@@ -505,7 +535,9 @@ export default class Panel extends View {
     this.listed = false;
   }
 
-  // The slow refresh checks both the visible document and CLI-owned policy state.
+  // Files-backed snapshots refresh in-process every 30 seconds and fall back to the CLI every
+  // five minutes; herdr-doc keeps its existing 30-second CLI read. The policy dialog retains its
+  // own 30-second CLI refresh.
   refresh(cx: AsyncContext) {
     if (this.policyDialog === undefined) {
       this.load(cx, true);
@@ -721,10 +753,23 @@ export default class Panel extends View {
         this.wikis.clear();
         this.wikiBodies.clear();
         this.coordinators.clear();
+        this.fileFallbackAt = 0;
+        this.knownDomains = undefined;
+        this.attentionDomainNames = [];
+        this.attentionInputs = [];
+        this.watch?.cancel();
+        this.watch = undefined;
+        this.watched = undefined;
+        for (const watch of this.snapshotStateWatches.values()) watch.cancel();
+        this.snapshotStateWatches.clear();
+        this.snapshotStateWatched = undefined;
       }
       this.stateDir = stateDir;
       this.backend = backend;
-      if (backend === "files") this.watchBacklogs(backlogsDir(stateDir), task);
+      if (backend === "files") {
+        this.watchBacklogs(backlogsDir(stateDir), task);
+        this.watchSnapshotState(stateDir, task);
+      }
       if (domain !== this.domain) {
         this.domain = domain;
         // A record picked in the new domain (a blocker link to another backlog) stays open.
@@ -736,7 +781,7 @@ export default class Panel extends View {
         const listing = await this.list(stateDir, refresh, generation);
         if (generation !== this.generation) return;
         this.listing = listing;
-        this.loadPanelSnapshot(stateDir, undefined, task);
+        this.loadPanelSnapshot(stateDir, undefined, task, refresh);
         task.notify();
         return;
       }
@@ -747,7 +792,7 @@ export default class Panel extends View {
       this.pruneAnswerQueue(domain, read.document);
       this.reconcileAnswerFlow(domain, read.document);
       task.notify();
-      this.loadPanelSnapshot(stateDir, domain, task);
+      this.loadPanelSnapshot(stateDir, domain, task, refresh);
       if (read.document.kind !== "loaded") return;
       if (read.ended !== undefined) this.ended = mergeEnded(this.ended, read.ended);
       else this.lookUpEnded(stateDir, missingSessions(read.document.backlog, terminals()), task);
@@ -755,10 +800,100 @@ export default class Panel extends View {
     });
   }
 
-  // One read-only CLI process supplies the fleet summary and this domain's periodic data.
-  loadPanelSnapshot(stateDir: string, domain: string | undefined, cx: Context) {
-    const generation = ++this.watchDataGeneration;
+  readFileSnapshot(stateDir: string, domain: string | undefined) {
+    const knownAttentionDomains =
+      this.attentionDomainNames.length > 0 ? this.attentionDomainNames : (this.knownDomains ?? []);
+    const domains = [
+      ...new Set([...knownAttentionDomains, ...(domain === undefined ? [] : [domain])]),
+    ];
+    const backlogCache = new Map<string, Backlog | undefined>();
+    for (const [name, document] of this.docs) {
+      if (document.kind === "loading") continue;
+      backlogCache.set(name, document.kind === "loaded" ? document.backlog : undefined);
+    }
+    return readCoordinateFileDomains(stateDir, domains, readTextFile, backlogCache);
+  }
+
+  applyFileSnapshot(
+    domain: string | undefined,
+    files: Awaited<ReturnType<typeof readCoordinateFileDomains>>,
+  ) {
+    this.attentionInputs = attentionInputsFromFiles(files);
+    if (domain === undefined) return;
+    const file = files.find((entry) => entry.domain === domain);
+    if (file === undefined) {
+      this.queues.set(domain, []);
+      this.outboxes.set(domain, []);
+      return;
+    }
+    const nextOrder = Math.max(0, ...file.queue.map((entry) => entry.order)) + 1;
+    this.queues.set(domain, queuePositions({ version: 1, nextOrder, entries: file.queue }));
+    this.outboxes.set(
+      domain,
+      outboxOutput(JSON.stringify({ domain, events: file.outbox }), domain) ?? [],
+    );
+  }
+
+  refreshFileSnapshot(stateDir: string, domain: string | undefined, cx: Context) {
+    const generation = ++this.fileReadGeneration;
     cx.spawn(async (task) => {
+      const files = await this.readFileSnapshot(stateDir, domain);
+      if (
+        generation !== this.fileReadGeneration ||
+        this.backend !== "files" ||
+        this.stateDir !== stateDir
+      )
+        return;
+      this.applyFileSnapshot(domain, files);
+      task.notify();
+    });
+  }
+
+  // Herdr-doc keeps the 30-second snapshot command. Files-backed state is read from the watched
+  // Coordinate files and current Herdr terminals, with the CLI providing startup and fallback data.
+  loadPanelSnapshot(
+    stateDir: string,
+    domain: string | undefined,
+    cx: Context,
+    forceFallback = false,
+  ) {
+    const generation = ++this.watchDataGeneration;
+    this.fileReadGeneration += 1;
+    cx.spawn(async (task) => {
+      if (this.backend === "files") {
+        const needsCliRead =
+          forceFallback ||
+          this.fileFallbackAt === 0 ||
+          Date.now() - this.fileFallbackAt >= FILE_FALLBACK_MS;
+        let snapshot: PanelSnapshot | undefined;
+        if (needsCliRead) {
+          this.fileFallbackAt = Date.now();
+          [snapshot] = await this.readCli(panelSnapshotCommand(home(), domain), (text) => {
+            const parsed = panelSnapshotOutput(text, domain);
+            return parsed === undefined ? undefined : [parsed];
+          });
+          if (generation !== this.watchDataGeneration || this.stateDir !== stateDir) return;
+          if (snapshot !== undefined) {
+            this.attention = snapshot.attention ?? this.attention;
+            if (snapshot.attention !== undefined)
+              this.attentionDomainNames = snapshot.attention.domains.map(
+                ({ domain: name }) => name,
+              );
+            if (domain !== undefined) {
+              this.queues.set(domain, snapshot.queue ?? []);
+              this.outboxes.set(domain, snapshot.outbox ?? []);
+              this.wikis.set(domain, snapshot.wiki ?? []);
+            }
+          }
+        }
+        const files = await this.readFileSnapshot(stateDir, domain);
+        if (generation !== this.watchDataGeneration || this.stateDir !== stateDir) return;
+        this.applyFileSnapshot(domain, files);
+        if (domain !== undefined && !this.wikis.has(domain)) this.loadWikiList(domain, task);
+        task.notify();
+        return;
+      }
+
       const [snapshot] = await this.readCli(panelSnapshotCommand(home(), domain), (text) => {
         const parsed = panelSnapshotOutput(text, domain);
         return parsed === undefined ? undefined : [parsed];
@@ -772,6 +907,26 @@ export default class Panel extends View {
       }
       if (domain === undefined || this.target() === domain) task.notify();
     });
+  }
+
+  // Wiki pages remain CLI-owned; only a wiki-folder event or first view of a domain reads them.
+  loadWikiList(domain: string, cx: Context) {
+    const generation = ++this.wikiListGeneration;
+    const stateDir = this.stateDir;
+    cx.spawn(async (task) => {
+      const pages = await this.readCli(wikiListCommand(home(), domain), (text) =>
+        wikiListOutput(text, domain),
+      );
+      if (generation !== this.wikiListGeneration || this.stateDir !== stateDir) return;
+      this.wikis.set(domain, pages);
+      task.notify();
+    });
+  }
+
+  currentAttention(): AttentionSummary {
+    return this.backend === "files"
+      ? summarizeFleetAttention(this.attentionInputs, terminals())
+      : this.attention;
   }
 
   // Read an opened wiki page's body through the CLI. Only the latest open's read lands, and a
@@ -1088,19 +1243,22 @@ export default class Panel extends View {
         domains: rows.filter((row): row is DomainSummary => row !== undefined),
       };
     }
-    let names: string[];
-    try {
-      const listed = await exec("sh", [
-        "-c",
-        LIST_SCRIPT,
-        "coordinate-panel",
-        backlogsDir(stateDir),
-      ]);
-      if (listed.code !== 0)
-        return { kind: "unreadable", reason: listed.stderr.trim() || `sh exited ${listed.code}` };
-      names = parseListing(listed.stdout);
-    } catch (error) {
-      return { kind: "unreadable", reason: String(error) };
+    let names = this.knownDomains === undefined || refresh ? undefined : [...this.knownDomains];
+    if (names === undefined) {
+      try {
+        const listed = await exec("sh", [
+          "-c",
+          LIST_SCRIPT,
+          "coordinate-panel",
+          backlogsDir(stateDir),
+        ]);
+        if (listed.code !== 0)
+          return { kind: "unreadable", reason: listed.stderr.trim() || `sh exited ${listed.code}` };
+        names = parseListing(listed.stdout);
+      } catch (error) {
+        return { kind: "unreadable", reason: String(error) };
+      }
+      this.knownDomains = [...names];
     }
     const live = terminals();
     const rows = await Promise.all(
@@ -1126,7 +1284,14 @@ export default class Panel extends View {
     if (this.watched === dir) return;
     this.watch?.cancel();
     this.watched = dir;
-    let current = watchFolder(dir);
+    let current: FolderWatch;
+    try {
+      current = watchFolder(dir);
+    } catch {
+      this.watched = undefined;
+      this.watch = undefined;
+      return;
+    }
     this.watch = current;
     cx.spawn(async (task) => {
       try {
@@ -1137,16 +1302,43 @@ export default class Panel extends View {
           this.watch = current;
           const changes = changedBacklogDocuments(changed, dir);
           if (changes.all) {
+            this.knownDomains = undefined;
             for (const domain of this.docs.keys()) this.dirtyDocs.add(domain);
             if (this.domain !== undefined) this.dirtyDocs.add(this.domain);
+          } else if (changes.domains.length > 0) {
+            const attentionNames = new Set(this.attentionDomainNames);
+            const listedNames =
+              this.knownDomains === undefined ? undefined : new Set(this.knownDomains);
+            const reads = await Promise.all(
+              changes.domains.map(
+                async (domain) => [domain, await this.read(`${dir}/${domain}.json`)] as const,
+              ),
+            );
+            for (const [domain, text] of reads) {
+              if (text === null) {
+                attentionNames.delete(domain);
+                listedNames?.delete(domain);
+              } else {
+                attentionNames.add(domain);
+                listedNames?.add(domain);
+              }
+              this.cacheDomain(domain, {
+                document: readDocument(text),
+                text,
+                ended: undefined,
+              });
+            }
+            this.attentionDomainNames = sortedNames(attentionNames);
+            if (listedNames !== undefined) this.knownDomains = sortedNames(listedNames);
           }
-          for (const domain of changes.domains) this.dirtyDocs.add(domain);
           const domain = this.target();
           if (
             changes.all ||
             (domain === undefined ? changes.domains.length > 0 : changes.domains.includes(domain))
           )
             this.load(task);
+          else if (changes.domains.length > 0 && this.stateDir !== undefined)
+            this.loadPanelSnapshot(this.stateDir, domain, task);
         }
       } catch {
         // Fall through: the watch is gone either way.
@@ -1154,6 +1346,69 @@ export default class Panel extends View {
       if (this.watch !== current) return;
       this.watch = undefined;
       this.watched = undefined;
+    });
+  }
+
+  // Watch only the state folders the panel shows. Backlogs have their own narrower watch above,
+  // and wiki Git metadata is excluded from the current-domain wiki watch.
+  watchSnapshotState(stateDir: string, cx: AsyncContext | Context) {
+    const domain = this.target();
+    const key = `${stateDir}\\0${domain ?? ""}`;
+    if (this.snapshotStateWatched !== key) {
+      for (const watch of this.snapshotStateWatches.values()) watch.cancel();
+      this.snapshotStateWatches.clear();
+      this.snapshotStateWatched = key;
+    }
+    for (const folder of ["ended", "capacity", "watch"] as const)
+      this.watchSnapshotFolder(stateDir, `${stateDir}/${folder}`, folder, domain, key, cx);
+    if (domain !== undefined)
+      this.watchSnapshotFolder(stateDir, `${stateDir}/wiki/${domain}`, "wiki", domain, key, cx);
+  }
+
+  watchSnapshotFolder(
+    stateDir: string,
+    directory: string,
+    folder: "ended" | "capacity" | "watch" | "wiki",
+    domain: string | undefined,
+    key: string,
+    cx: AsyncContext | Context,
+  ) {
+    if (this.snapshotStateWatches.has(directory)) return;
+    let current: FolderWatch;
+    try {
+      current = watchFolder(directory);
+    } catch {
+      return;
+    }
+    this.snapshotStateWatches.set(directory, current);
+    cx.spawn(async (task) => {
+      try {
+        for (;;) {
+          const changed = await current;
+          if (this.snapshotStateWatches.get(directory) !== current || changed.length === 0) break;
+          current = watchFolder(directory);
+          this.snapshotStateWatches.set(directory, current);
+          if (this.snapshotStateWatched !== key) return;
+          const root = directory.replace(/\\/g, "/").replace(/\/+$/u, "");
+          const files = changed.map((path) => path.replace(/\\/g, "/"));
+          const relevant = files.some((path) => {
+            if (path === root) return true;
+            const relative = path.startsWith(`${root}/`) ? path.slice(root.length + 1) : "";
+            if (folder === "wiki") return relative.endsWith(".md") && !relative.startsWith(".git/");
+            if (relative.includes("/")) return false;
+            return relative.endsWith(".json");
+          });
+          if (!relevant) continue;
+          if (folder === "ended" && domain !== undefined) this.load(task);
+          else this.loadPanelSnapshot(stateDir, domain, task);
+          if (folder === "wiki" && domain !== undefined) this.loadWikiList(domain, task);
+          task.notify();
+        }
+      } catch {
+        // Fall through: the watch is gone either way.
+      }
+      if (this.snapshotStateWatches.get(directory) === current)
+        this.snapshotStateWatches.delete(directory);
     });
   }
 
@@ -1239,7 +1494,10 @@ export default class Panel extends View {
   }
 
   close() {
+    this.fileReadGeneration += 1;
     this.watch?.cancel();
+    for (const watch of this.snapshotStateWatches.values()) watch.cancel();
+    this.snapshotStateWatches.clear();
     this.policyWatch?.cancel();
   }
 
@@ -3029,7 +3287,7 @@ export default class Panel extends View {
         if (current !== undefined) this.openDomain(current, cx);
       },
       isActive: (name) => this.isActive(name),
-      attention: this.attention,
+      attention: this.currentAttention(),
     });
   }
 }
