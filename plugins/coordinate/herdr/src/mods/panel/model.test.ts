@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { addItem, emptyBacklog } from "../../lib/store.ts";
 import type { Backlog } from "../../lib/store.ts";
 import type { Finding } from "../../lib/store.ts";
@@ -1351,6 +1352,42 @@ test("collects every item, finding and policy id, closed ones included", () => {
     policies: [{ id: "p1", text: "x", at: "2026-11-23" }],
   };
   expect([...backlogIds(backlog)]).toEqual(["i1", "p1"]);
+});
+
+test("matches the golden output for the sanitized large linkification repro contexts", async () => {
+  const repro = (await Bun.file(`${import.meta.dir}/testdata/linkify-repro.json`).json()) as {
+    known: string[];
+    texts: { id: string; s: string }[];
+  };
+  const known = new Set(repro.known);
+  const golden = new Map([
+    ["context-1", [22292, "52b32d1028a50b25bd0b6b566c9cc77df96711f66b89c940a9b625376abba4f8"]],
+    ["context-2", [9574, "a90fe79e5f49bdf6ede871e537675af7ffeaa7f15cd3c6f6cfdbe3b7b579f0d4"]],
+    ["context-3", [14228, "358c9c404b4c93356691232f49184a7bca315f179d1a9776599612da9025d4d0"]],
+    ["context-4", [6302, "c12d816ccd03d153bed42ff3b14a427fe5a31e279d82aad308d740409e4523ae"]],
+  ]);
+  expect(repro.texts.map(({ id }) => id)).toEqual([...golden.keys()]);
+  for (const { id, s } of repro.texts) {
+    const linked = linkIds(s, known, true) ?? s;
+    expect([s.length, createHash("sha256").update(linked).digest("hex")]).toEqual(golden.get(id));
+  }
+});
+
+test("linkification time grows near-linearly from 11k to 22k characters", () => {
+  const known = new Set(["i1"]);
+  const samples = (size: number) => {
+    const source = "[unclosed < h w ` ".repeat(Math.ceil(size / 18)).slice(0, size);
+    const measure = () => {
+      const start = performance.now();
+      linkIds(source, known, true);
+      return performance.now() - start;
+    };
+    measure();
+    return Array.from({ length: 5 }, measure).toSorted((a, b) => a - b)[2];
+  };
+  const small = samples(11_000);
+  const large = samples(22_000);
+  expect(large / Math.max(small, 0.01)).toBeLessThan(3.5);
 });
 
 test("keeps an id joined by an escaped - or _ plain, so a second pass links nothing new", () => {

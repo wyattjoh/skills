@@ -2077,33 +2077,63 @@ export const backlogIds = (backlog: Backlog): Set<string> =>
 const RECORD_ID = /^[ifp][1-9][0-9]*/;
 const ID_CHAR = /[A-Za-z0-9_-]/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const BARE_URL = /^(?:https?:\/\/|www\.)[^\s<]*/;
-const HTML_TAG = /^<\/?[A-Za-z][^<>]*>/;
-const AUTOLINK = /^<[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*>/;
+const BARE_URL = /(?:https?:\/\/|www\.)[^\s<]*/y;
+const AUTOLINK = /<[A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*>/y;
 const MARKDOWN_PUNCTUATION = /[!-/:-@[-`{-~]/;
-const BACKTICKS = /`+/g;
-
 const idLink = (label: string, id: string): string => `[${label}](${ID_LINK_SCHEME}:${id})`;
 
-// The index just past the bracket closing the one at start, or -1 when it never closes.
-const closing = (source: string, start: number, open: string, close: string): number => {
-  let depth = 0;
-  for (let index = start; index < source.length; index += 1) {
+// Index matching brackets once, respecting the same escapes as the Markdown scanner.
+const bracketEnds = (source: string): Map<number, number> => {
+  const ends = new Map<number, number>();
+  const square: number[] = [];
+  const round: number[] = [];
+  for (let index = 0; index < source.length; index += 1) {
     const char = source[index];
     if (char === "\\") index += 1;
-    else if (char === open) depth += 1;
-    else if (char === close && --depth === 0) return index + 1;
+    else if (char === "[") square.push(index);
+    else if (char === "(") round.push(index);
+    else if (char === "]" || char === ")") {
+      const start = (char === "]" ? square : round).pop();
+      if (start !== undefined) ends.set(start, index + 1);
+    }
   }
-  return -1;
+  return ends;
 };
 
-// Where a code span opened by a backtick run of this length closes: the next run of exactly
-// that length, or -1.
-const spanClose = (source: string, from: number, length: number): number => {
-  BACKTICKS.lastIndex = from;
-  for (let run = BACKTICKS.exec(source); run !== null; run = BACKTICKS.exec(source))
-    if (run[0].length === length) return run.index;
-  return -1;
+// For each backtick run, index the next run of exactly the same length.
+const tickRuns = (source: string): Map<number, { length: number; close: number }> => {
+  const runs: { start: number; length: number }[] = [];
+  for (let index = 0; index < source.length; index += 1) {
+    if (source[index] !== "`") continue;
+    const start = index;
+    while (source[index + 1] === "`") index += 1;
+    runs.push({ start, length: index - start + 1 });
+  }
+  const next = new Map<number, number>();
+  const result = new Map<number, { length: number; close: number }>();
+  for (let index = runs.length - 1; index >= 0; index -= 1) {
+    const run = runs[index]!;
+    result.set(run.start, { length: run.length, close: next.get(run.length) ?? -1 });
+    next.set(run.length, run.start);
+  }
+  return result;
+};
+
+// Index valid HTML tag endings at the first angle bracket after each opening bracket.
+const htmlTagEnds = (source: string): Map<number, number> => {
+  const ends = new Map<number, number>();
+  let previousAngle = -1;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (char !== "<" && char !== ">") continue;
+    if (char === ">" && previousAngle !== -1) {
+      const name = source[previousAngle + 1] === "/" ? previousAngle + 2 : previousAngle + 1;
+      const first = source[name];
+      if (first !== undefined && /[A-Za-z]/.test(first)) ends.set(previousAngle, index + 1);
+    }
+    previousAngle = index;
+  }
+  return ends;
 };
 
 // Whether the text at an index continues a token: an id character, or an escaped "-" or "_",
@@ -2134,6 +2164,11 @@ const linkRun = (
   let out = "";
   let linked = false;
   let index = 0;
+  const brackets = markdown ? bracketEnds(source) : new Map<number, number>();
+  const ticksByStart = markdown
+    ? tickRuns(source)
+    : new Map<number, { length: number; close: number }>();
+  const tagsByStart = markdown ? htmlTagEnds(source) : new Map<number, number>();
   while (index < source.length) {
     const char = source[index]!;
     const id =
@@ -2155,8 +2190,9 @@ const linkRun = (
       continue;
     }
     if (char === "`") {
-      const ticks = /^`+/.exec(source.slice(index))![0];
-      const close = spanClose(source, index + ticks.length, ticks.length);
+      const run = ticksByStart.get(index)!;
+      const ticks = source.slice(index, index + run.length);
+      const close = run.close;
       if (close === -1) {
         out += ticks;
         index += ticks.length;
@@ -2171,21 +2207,27 @@ const linkRun = (
       index = close + ticks.length;
       continue;
     }
-    const rest = char === "<" || char === "h" || char === "w" ? source.slice(index) : undefined;
-    const tag = char === "<" ? (AUTOLINK.exec(rest!)?.[0] ?? HTML_TAG.exec(rest!)?.[0]) : undefined;
-    if (tag !== undefined) {
-      out += tag;
-      index += tag.length;
+    AUTOLINK.lastIndex = index;
+    const autolink = char === "<" ? AUTOLINK.exec(source)?.[0] : undefined;
+    const tagEnd = autolink === undefined ? tagsByStart.get(index) : undefined;
+    if (autolink !== undefined) {
+      out += autolink;
+      index += autolink.length;
+      continue;
+    }
+    if (tagEnd !== undefined) {
+      out += source.slice(index, tagEnd);
+      index = tagEnd;
       continue;
     }
     if (char === "[" || (char === "!" && source[index + 1] === "[")) {
-      const textEnd = closing(source, char === "!" ? index + 1 : index, "[", "]");
+      const textEnd = brackets.get(char === "!" ? index + 1 : index) ?? -1;
       const next = textEnd === -1 ? undefined : source[textEnd];
       const end =
         next === "("
-          ? closing(source, textEnd, "(", ")")
+          ? (brackets.get(textEnd) ?? -1)
           : next === "["
-            ? closing(source, textEnd, "[", "]")
+            ? (brackets.get(textEnd) ?? -1)
             : -1;
       if (end !== -1) {
         out += source.slice(index, end);
@@ -2193,9 +2235,10 @@ const linkRun = (
         continue;
       }
     }
+    BARE_URL.lastIndex = index;
     const url =
       (char === "h" || char === "w") && !(index > 0 && ID_CHAR.test(source[index - 1]!))
-        ? BARE_URL.exec(rest!)?.[0]
+        ? BARE_URL.exec(source)?.[0]
         : undefined;
     if (url !== undefined) {
       out += url;
