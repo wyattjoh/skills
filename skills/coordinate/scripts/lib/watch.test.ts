@@ -2067,6 +2067,8 @@ eachBackend("watch --follow (CLI)", () => {
   it("prints a line to stdout while the CLI keeps running", async () => {
     const { config } = await dueDomain((made) => cliState(made));
     const state = config.stateDir;
+    // The CLI reads the real clock: push i2's fixture date past any run so only i1 is due.
+    await runWith(itemUpdate(config, "app", update("i2", { due: "2999-12-01" })));
     await runWith(itemUpdate(config, "app", ask("Which login provider?")));
     const env = cliEnv(state, { "fleet.role": "coordinator", "fleet.domain": "app" });
     const cli = join(import.meta.dir, "..", "coordinate.ts");
