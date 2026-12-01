@@ -4,7 +4,7 @@ Read this when a `settled` event carries `retro="due"`, or when you end a delega
 
 ## When one is due
 
-A `settled` event with `retro="due"` names the `session` and says why in `reason`: `problem` (a problem verdict newer than the session's last retro), `resumes` (two or more), or `every-5th` (every fifth settled delegate session in the domain). A re-retro after a later problem verdict adds `since-turn`, so the retro covers only the turns after the last one. The CLI decides when a retro is due; it builds that decision into the next settle, so for a delegate you end right after `verify --problem`, launch the retro yourself.
+A `settled` event with `retro="due"` names the `session` and says why in `reason`: `problem` (a problem verdict newer than the session's last retro), `resumes` (two or more), or `every-5th` (every fifth eligible settled delegate session in the domain; retro sessions do not count). Retro sessions are excluded from automatic sampling, but can still be launched manually. A re-retro after a later problem verdict adds `since-turn`, so the retro covers only the turns after the last one. The CLI decides when a retro is due; it builds that decision into the next settle, so for a delegate you end right after `verify --problem`, launch the retro yourself.
 
 ## Launch
 

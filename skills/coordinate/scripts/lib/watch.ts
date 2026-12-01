@@ -209,7 +209,7 @@ export type WatchSnapshot = {
   harnessPolicy: string | undefined;
   /** The last `lint-due` date that fired; absent until the first one. */
   lintDue: string | undefined;
-  /** Delegate sessions settled in the domain, each counted once, for every-5th retro sampling. */
+  /** Eligible delegate sessions settled in the domain, each counted once, for every-5th retro sampling. */
   settled: number;
   /** Unattended answered-domain signatures already reported, cleared when no longer applicable. */
   unattendedAnswers: string[];
@@ -453,9 +453,9 @@ export const statusBeat = (delegates: Readonly<Record<string, SeenDelegate>>): W
 type SettleMark = { session: string; retro: RetroMarker | undefined };
 
 /**
- * Decide retro sampling for each settled event: count each delegate session once toward the
- * domain's settled counter, and add `retro="due"`, `reason`, `session` and, for a re-retro,
- * `since-turn` when a retro is due. A terminal with no session is left as it is.
+ * Decide retro sampling for each settled event: count each eligible delegate session once toward
+ * the domain's settled counter, and add `retro="due"`, `reason`, `session` and, for a re-retro,
+ * `since-turn` when a retro is due. Retro sessions are left unchanged and do not count.
  * @param stateDir State dir.
  * @param events Delegate events of this tick.
  * @param delegates Current snapshot, for each settle's turn.
@@ -485,6 +485,10 @@ const sampleRetros = Effect.fn("sampleRetros")(function* (
       continue;
     }
     const state = yield* readSession(stateDir, session);
+    if (state.isRetro === true) {
+      sampled.push(event);
+      continue;
+    }
     if (state.counted !== true) count += 1;
     const due = retroDue(state, state.counted !== true && count % 5 === 0);
     const turn = delegates[address]?.turn ?? 0;

@@ -2293,6 +2293,46 @@ describe("watch retro sampling", () => {
     ).toEqual([settledLine("fix-a", "t2", ' retro="due" reason="resumes" session="s-1"')]);
   });
 
+  it("excludes retro sessions from automatic reasons and the every-fifth counter", async () => {
+    const { state, session, readSessionFile, settle } = await retroDomain();
+    for (const index of [1, 2, 3, 4]) {
+      const id = `s-${index}`;
+      const name = `fix-${index}`;
+      const address = `t${index + 1}`;
+      session(id, { resumes: 0, verdict: null });
+      expect(
+        await settle(
+          { [address]: { name, session: id, turn: 2 } },
+          `2026-11-20T1${index}:00:00.000Z`,
+        ),
+      ).toEqual([settledLine(name, address)]);
+    }
+
+    session("s-retro", {
+      isRetro: true,
+      resumes: 2,
+      verdict: problem("2026-11-20T09:00:00.000Z"),
+    });
+    expect(
+      await settle(
+        { t6: { name: "audit", session: "s-retro", turn: 3 } },
+        "2026-11-20T15:00:00.000Z",
+      ),
+    ).toEqual([settledLine("audit", "t6")]);
+    expect(readSessionFile("s-retro")).toEqual({
+      session: "s-retro",
+      isRetro: true,
+      resumes: 2,
+      verdict: problem("2026-11-20T09:00:00.000Z"),
+    });
+
+    session("s-5", { resumes: 0, verdict: null });
+    expect(
+      await settle({ t7: { name: "fix-5", session: "s-5", turn: 2 } }, "2026-11-20T16:00:00.000Z"),
+    ).toEqual([settledLine("fix-5", "t7", ' retro="due" reason="every-5th" session="s-5"')]);
+    expect(JSON.parse(readFileSync(join(state, "watch", "app.json"), "utf8")).settled).toBe(5);
+  });
+
   it("marks every fifth settled delegate in the domain due, counting each session once", async () => {
     const { state, session, settle } = await retroDomain(3);
     session("s-1", {

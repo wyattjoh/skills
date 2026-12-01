@@ -13,7 +13,7 @@ import { stateStore } from "./state.ts";
 import { BacklogError, keys, runCommand } from "./state-store.ts";
 
 /**
- * Why a retro is due: a problem verdict, two or more resumes, or the domain's fifth settled delegate.
+ * Why a retro is due: a problem verdict, two or more resumes, or the domain's fifth eligible settled delegate.
  */
 export const RETRO_REASONS = ["problem", "resumes", "every-5th"] as const;
 
@@ -32,24 +32,25 @@ const SessionStateSchema = Schema.Struct({
   session: Schema.String,
   resumes: Schema.Number,
   verdict: Schema.NullOr(VerdictSchema),
-  // Optional, so session files written before retro sampling keep their resumes and verdicts.
+  // Optional, so older session files keep their resumes, verdicts, and sampling state.
   counted: Schema.optionalKey(Schema.Boolean),
+  isRetro: Schema.optionalKey(Schema.Boolean),
   retro: Schema.optionalKey(Schema.NullOr(RetroMarkerSchema)),
 });
 
 /**
  * What coordinate keeps about one delegate session across ends, resumes and restarts: how many
- * times it was resumed, the latest verify verdict, whether the domain's settled-delegate counter
- * has counted it, and its last retro marker.
+ * times it was resumed, the latest verify verdict, whether it is a retro session, whether the
+ * domain's eligible-settled-delegate counter has counted it, and its last retro marker.
  */
 export type SessionState = typeof SessionStateSchema.Type;
 
 /**
  * Whether a settle makes a retro due, and why. A problem verdict newer than the last marker always
  * fires, scoped to the turns since that marker; otherwise a session gets one routine retro at most,
- * for two or more resumes or for being the domain's fifth (tenth, ...) settled delegate.
+ * for two or more resumes or for being the domain's fifth (tenth, ...) eligible settled delegate.
  * @param state The session's state before this settle.
- * @param fifth This settle counted the session and brought the domain's counter to a multiple of 5.
+ * @param fifth This eligible settle brought the domain's counter to a multiple of 5.
  * @returns The reason and the marker turn it is scoped after, or undefined when no retro is due.
  */
 export const retroDue = (
@@ -83,6 +84,19 @@ export const markSettled = Effect.fn("markSettled")(function* (
     counted: true,
     ...(retro === undefined ? {} : { retro }),
   }));
+});
+
+/**
+ * Persist the launch classification so resumed retro sessions remain ineligible for sampling.
+ * @param stateDir State dir.
+ * @param session Session id.
+ * @returns The updated state.
+ */
+export const markRetroSession = Effect.fn("markRetroSession")(function* (
+  stateDir: string,
+  session: string,
+) {
+  return yield* changeSession(stateDir, session, (state) => ({ ...state, isRetro: true }));
 });
 
 const decodeSession = (session: string, value: unknown): SessionState =>

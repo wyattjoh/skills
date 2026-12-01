@@ -843,6 +843,7 @@ describe("delegate", () => {
 
   it("starts a retro delegate in the wiki folder with the retro skill and the session arguments", async () => {
     const wiki = dir();
+    const state = dir();
     const fake = fakeProc((argv) => {
       if (argv[1] === "ls") return ok('{"terminals":[]}');
       if (argv[1] === "run") return ok('{"address":"t2"}');
@@ -856,7 +857,7 @@ describe("delegate", () => {
     process.env.HC_TERMINAL_ID = "t1";
     try {
       await runWith(
-        delegate(await config(dir()), {
+        delegate(await config(state), {
           name: "retro-fix-a",
           task: "retro fix-a",
           repo: undefined,
@@ -883,6 +884,11 @@ describe("delegate", () => {
     const run = fake.calls.find((call) => call.argv[1] === "run");
     expect(run?.argv.at(-1)).toBe("/skill:retro session s-1 cwd /w/fix-a");
     expect(run?.argv.includes(wiki)).toBe(true);
+    const sessionFiles = readdirSync(join(state, "sessions"));
+    expect(sessionFiles).toHaveLength(1);
+    expect(
+      JSON.parse(readFileSync(join(state, "sessions", sessionFiles[0] ?? "missing"), "utf8")),
+    ).toMatchObject({ isRetro: true });
   });
 
   it("refuses an unknown effort for the harness", async () => {

@@ -74,7 +74,7 @@ import {
   remoteProc,
   remoteWorktree,
 } from "./remote-launch.ts";
-import { countResume, readSession } from "./sessions.ts";
+import { countResume, markRetroSession, readSession } from "./sessions.ts";
 import {
   armWatcher,
   stopWatcher,
@@ -935,6 +935,8 @@ export const delegate = Effect.fn("delegate")(function* (
             : undefined
         : undefined;
     const role = options.role ?? impliedRole;
+    const isRetro =
+      role === "retro" || (options.message.kind === "skill" && options.message.skill === "retro");
     if (
       coordinator !== undefined &&
       role === undefined &&
@@ -1237,6 +1239,7 @@ export const delegate = Effect.fn("delegate")(function* (
     }
     const report = brief ? join(scratch, "REPORT.md") : undefined;
     const session = crypto.randomUUID();
+    if (isRetro) yield* markRetroSession(config.stateDir, session);
     const tabLabel = options.task;
     const labels: Record<string, string> = {
       [L.domain]: domain,
