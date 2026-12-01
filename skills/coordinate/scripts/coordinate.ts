@@ -2550,6 +2550,57 @@ const attentionCommand = Command.make(
   ),
 );
 
+const panelSource = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
+  Effect.map(Effect.exit(effect), (exit) =>
+    Exit.isSuccess(exit)
+      ? { ok: true as const, data: exit.value }
+      : { ok: false as const, error: Cause.pretty(exit.cause) },
+  );
+
+const panelSnapshotCommand = Command.make(
+  "snapshot",
+  {
+    domain: optionalStringFlag("domain", "domain (default: the calling terminal's label)"),
+    json: booleanFlag("json", "print one batched read-only panel snapshot as JSON"),
+  },
+  (options) =>
+    execute(
+      (config) =>
+        Effect.gen(function* () {
+          const domain = yield* domainOfCaller(Option.getOrUndefined(options.domain));
+          const [attention, queue, outbox, wiki] = yield* Effect.all([
+            panelSource(readFleetAttention(config)),
+            panelSource(
+              Effect.map(showCapacityQueue(config, domain, true), (lines) =>
+                JSON.parse(lines[0] ?? "{}"),
+              ),
+            ),
+            panelSource(
+              Effect.map(showOutbox(config, domain, true), (lines) => JSON.parse(lines[0] ?? "{}")),
+            ),
+            panelSource(
+              Effect.map(wikiList(config, domain, true), (lines) => JSON.parse(lines[0] ?? "{}")),
+            ),
+          ]);
+          const payload = {
+            attention,
+            domains: [{ domain, queue, outbox, wiki }],
+          };
+          return [JSON.stringify(payload)];
+        }),
+      false,
+    ),
+).pipe(
+  Command.withDescription(
+    "read outbox, wiki list, fleet attention and capacity queue for a panel in one invocation; read-only",
+  ),
+);
+
+const panelCommand = Command.make("panel").pipe(
+  Command.withDescription("read panel-oriented snapshots"),
+  Command.withSubcommands([panelSnapshotCommand]),
+);
+
 const watchCommand = Command.make(
   "watch",
   {
@@ -2869,6 +2920,7 @@ const program = Command.make("coordinate")
       watchCommand,
       queueCommand,
       attentionCommand,
+      panelCommand,
       sweepCommand,
       stateCommand,
     ]),

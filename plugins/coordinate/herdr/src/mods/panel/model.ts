@@ -27,6 +27,7 @@ import {
   SESSION_LABEL,
 } from "../../lib/attention.ts";
 import type {
+  AttentionSummary,
   DelegateJoin,
   DelegateRow,
   DelegateState,
@@ -2527,8 +2528,64 @@ export type OutboxEvent = {
 export const queueShowCommand = (home: string, domain: string) =>
   panelCli(home, ["queue", "show", "--domain", domain, "--json"]);
 
-/** Build the fleet-wide attention summary read through the Coordinate CLI. */
+/** Build the batched periodic panel snapshot read through the Coordinate CLI. */
+export const panelSnapshotCommand = (home: string, domain?: string) =>
+  panelCli(home, [
+    "panel",
+    "snapshot",
+    "--json",
+    ...(domain === undefined ? [] : ["--domain", domain]),
+  ]);
+
+/** Legacy read retained for callers outside the panel snapshot path. */
 export const attentionCommand = (home: string) => panelCli(home, ["attention", "--json"]);
+
+export type PanelSnapshot = {
+  attention: AttentionSummary | undefined;
+  queue: QueuedEntry[] | undefined;
+  outbox: OutboxEvent[] | undefined;
+  wiki: WikiPage[] | undefined;
+};
+
+const snapshotSource = (value: unknown): unknown | undefined =>
+  isRecord(value) && value.ok === true ? value.data : undefined;
+
+/** Parse valid sources independently so one unavailable source cannot hide another. */
+export const panelSnapshotOutput = (text: string, domain?: string): PanelSnapshot | undefined => {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (!isRecord(value) || !Array.isArray(value.domains) || value.domains.length > 1)
+      return undefined;
+    const entry = value.domains[0];
+    if (entry !== undefined && (!isRecord(entry) || typeof entry.domain !== "string"))
+      return undefined;
+    if (domain !== undefined && (!isRecord(entry) || entry.domain !== domain)) return undefined;
+    const attentionData = snapshotSource(value.attention);
+    const attention =
+      attentionData === undefined
+        ? undefined
+        : parseAttentionSummary(JSON.stringify(attentionData));
+    if (entry === undefined)
+      return { attention, queue: undefined, outbox: undefined, wiki: undefined };
+    const actualDomain = entry.domain as string;
+    const queueData = snapshotSource(entry.queue);
+    const outboxData = snapshotSource(entry.outbox);
+    const wikiData = snapshotSource(entry.wiki);
+    return {
+      attention,
+      queue:
+        queueData === undefined ? undefined : queueOutput(JSON.stringify(queueData), actualDomain),
+      outbox:
+        outboxData === undefined
+          ? undefined
+          : outboxOutput(JSON.stringify(outboxData), actualDomain),
+      wiki:
+        wikiData === undefined ? undefined : wikiListOutput(JSON.stringify(wikiData), actualDomain),
+    };
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * Build the read of a domain's undelivered watcher events through the Coordinate CLI.

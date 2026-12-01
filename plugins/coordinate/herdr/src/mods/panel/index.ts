@@ -55,8 +55,8 @@ import {
   endedPath,
   groupItems,
   waitingAsks,
-  attentionCommand,
-  parseAttentionSummary,
+  panelSnapshotCommand,
+  panelSnapshotOutput,
   DEFAULT_ITEM_ORDER,
   harnessPolicyFailure,
   harnessPolicyOutput,
@@ -74,14 +74,8 @@ import {
   mergeEnded,
   missingSessions,
   openFindings,
-  outboxOutput,
-  outboxShowCommand,
   parseListing,
   promotedItemId,
-  queueOutput,
-  queueShowCommand,
-  wikiListCommand,
-  wikiListOutput,
   wikiShowCommand,
   wikiShowOutput,
   policyDialogProps,
@@ -466,7 +460,6 @@ export default class Panel extends View {
     this.answerFlowSpeedMenuFocus = cx.focus_handle();
     if (checking()) return;
     this.load(cx);
-    this.refreshAttention(cx);
     cx.timer.every(FOLLOW_MS, (tick) => this.follow(tick));
     cx.timer.every(REFRESH_MS, (tick) => this.refresh(tick));
   }
@@ -500,7 +493,6 @@ export default class Panel extends View {
   refresh(cx: AsyncContext) {
     if (this.policyDialog === undefined) {
       this.load(cx, true);
-      this.refreshAttention(cx);
       return;
     }
     if (this.stateDir === undefined) return;
@@ -728,6 +720,7 @@ export default class Panel extends View {
         const listing = await this.list(stateDir, refresh, generation);
         if (generation !== this.generation) return;
         this.listing = listing;
+        this.loadPanelSnapshot(stateDir, undefined, task);
         task.notify();
         return;
       }
@@ -738,57 +731,30 @@ export default class Panel extends View {
       this.pruneAnswerQueue(domain, read.document);
       this.reconcileAnswerFlow(domain, read.document);
       task.notify();
+      this.loadPanelSnapshot(stateDir, domain, task);
       if (read.document.kind !== "loaded") return;
       if (read.ended !== undefined) this.ended = mergeEnded(this.ended, read.ended);
       else this.lookUpEnded(stateDir, missingSessions(read.document.backlog, terminals()), task);
-      this.loadWatchData(stateDir, domain, task);
       this.loadBlockerDomains(stateDir, read.document.backlog, refresh, task);
     });
   }
 
-  // Read the fleet-wide attention summary through one Coordinate CLI process. The current
-  // domain's queue, outbox and wiki still load separately for their detail views.
-  refreshAttention(cx: Context) {
-    const generation = ++this.attentionGeneration;
-    cx.spawn(async (task) => {
-      const { stateDir, backend } = await this.readConfig();
-      if ((this.stateDir !== undefined && this.stateDir !== stateDir) || this.backend !== backend) {
-        this.docs.clear();
-        this.rawDocs.clear();
-        this.queues.clear();
-        this.outboxes.clear();
-        this.attention = emptyAttentionSummary();
-      }
-      this.stateDir = stateDir;
-      this.backend = backend;
-      const [summary] = await this.readCli(attentionCommand(home()), (text) => {
-        const parsed = parseAttentionSummary(text);
-        return parsed === undefined ? undefined : [parsed];
-      });
-      if (
-        generation !== this.attentionGeneration ||
-        this.stateDir !== stateDir ||
-        this.backend !== backend
-      )
-        return;
-      this.attention = summary ?? emptyAttentionSummary();
-      task.notify();
-    });
-  }
-
-  loadWatchData(stateDir: string, domain: string, cx: Context) {
+  // One read-only CLI process supplies the fleet summary and this domain's periodic data.
+  loadPanelSnapshot(stateDir: string, domain: string | undefined, cx: Context) {
     const generation = ++this.watchDataGeneration;
     cx.spawn(async (task) => {
-      const [queue, outbox, wiki] = await Promise.all([
-        this.readCli(queueShowCommand(home(), domain), (text) => queueOutput(text, domain)),
-        this.readOutbox(domain),
-        this.readCli(wikiListCommand(home(), domain), (text) => wikiListOutput(text, domain)),
-      ]);
+      const [snapshot] = await this.readCli(panelSnapshotCommand(home(), domain), (text) => {
+        const parsed = panelSnapshotOutput(text, domain);
+        return parsed === undefined ? undefined : [parsed];
+      });
       if (generation !== this.watchDataGeneration || this.stateDir !== stateDir) return;
-      this.queues.set(domain, queue);
-      this.outboxes.set(domain, outbox.events);
-      this.wikis.set(domain, wiki);
-      if (this.target() === domain) task.notify();
+      this.attention = snapshot?.attention ?? emptyAttentionSummary();
+      if (domain !== undefined) {
+        this.queues.set(domain, snapshot?.queue ?? []);
+        this.outboxes.set(domain, snapshot?.outbox ?? []);
+        this.wikis.set(domain, snapshot?.wiki ?? []);
+      }
+      if (domain === undefined || this.target() === domain) task.notify();
     });
   }
 
@@ -808,23 +774,6 @@ export default class Panel extends View {
       else this.wikiBodies.set(key, body);
       task.notify();
     });
-  }
-
-  // One read-only outbox snapshot provides the pending events for a domain.
-  async readOutbox(domain: string): Promise<{ events: OutboxEvent[] }> {
-    try {
-      const { command, args } = outboxShowCommand(home(), domain);
-      const ran = await exec(command, args);
-      if (ran.code !== 0) {
-        this.cliFailure = ran.stderr.trim() || `Coordinate CLI exited with code ${ran.code}`;
-        return { events: [] };
-      }
-      const events = outboxOutput(ran.stdout, domain);
-      return events === undefined ? { events: [] } : { events };
-    } catch (error) {
-      this.cliFailure = `Could not run Coordinate CLI or hc: ${String(error)}`;
-      return { events: [] };
-    }
   }
 
   // One read-only CLI call whose JSON lists records; any failure reads as an empty list.

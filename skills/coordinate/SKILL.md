@@ -124,7 +124,7 @@ Done for the turn when `coordinate status` shows every live delegate that is don
 
 **Retro.** A `settled` event with `retro="due"`, or a delegate you end right after `verify --problem`, gets a retro once verified: read [retro.md](references/retro.md).
 
-A status question ("sitrep", "where are we") gets `coordinate status` and at most three lines of yours.
+A status question ("sitrep", "where are we") gets `coordinate status` and at most three lines of yours. For a panel's batched read-only view of outbox, wiki, attention and queue data, run `coordinate panel snapshot --json --domain <domain>`; see [panel.md](references/panel.md) for its payload contract.
 
 ## Clean up
 

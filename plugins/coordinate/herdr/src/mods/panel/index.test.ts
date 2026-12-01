@@ -153,11 +153,14 @@ const policyWatch = () => latestWatch(STATE);
 // CLI after every load, and a wiki page's body when it opens. Those reads are answered from watchData (empty lists by default) and recorded in
 // watchReads, so host.execs keeps only the calls a test is about.
 const watchReads: string[][] = [];
+const isSourceResult = (value: unknown): value is { ok: boolean; data?: unknown; error?: string } =>
+  typeof value === "object" && value !== null && "ok" in value;
 const watchData = new Map<string, string>();
 const watchFailures = new Map<string, { code: number; stderr: string }>();
 const watchReadKey = (args: string[]): string | undefined => {
-  if (args.includes("attention")) return "attention";
   const domain = args[args.indexOf("--domain") + 1];
+  if (args.includes("panel") && args.includes("snapshot")) return `snapshot:${domain}`;
+  if (args.includes("attention")) return "attention";
   if (args.includes("queue") && args.includes("show")) return `queue:${domain}`;
   if (args.includes("watch") && args.includes("outbox")) return `outbox:${domain}`;
   if (args.includes("wiki") && args.includes("list")) return `wiki:${domain}`;
@@ -196,6 +199,35 @@ const watchAwareExec = (command: string, args: string[] = []) => {
     return stored === undefined
       ? { code: 2, stdout: "", stderr: "could not check: the state home finbar is unreachable" }
       : { code: 0, stdout: stored, stderr: "" };
+  if (kind === "snapshot") {
+    const summary = JSON.parse(
+      watchData.get("attention") ??
+        JSON.stringify({
+          counts: { asks: 0, delegates: 0, queued: 0, unreachable: 0 },
+          domains: [],
+        }),
+    );
+    const payload = (source: string, fallback: unknown) => {
+      const raw = watchData.get(`${source}:${domain}`);
+      const data = raw === undefined ? fallback : JSON.parse(raw);
+      return isSourceResult(data) ? data : { ok: true, data };
+    };
+    return {
+      code: 0,
+      stdout: JSON.stringify({
+        attention: { ok: true, data: summary },
+        domains: [
+          {
+            domain,
+            queue: payload("queue", { domain, entries: [] }),
+            outbox: payload("outbox", { domain, events: [] }),
+            wiki: payload("wiki", { domain, pages: [] }),
+          },
+        ],
+      }),
+      stderr: "",
+    };
+  }
   if (kind === "attention")
     return {
       code: 0,
@@ -408,7 +440,6 @@ const mount = async (preservePolicyReads = false) => {
     };
   };
   const view = new Panel();
-  view.refreshAttention = () => {};
   view.init(undefined, ctx.cx as never);
   await settle();
   if (!preservePolicyReads)
@@ -660,10 +691,9 @@ test("answered items keep the normal label when a live coordinator lease exists"
   expect(text(get(render(), "group-answered-toggle"))).toBe("Answered, waiting for coordinator 1");
 });
 
-test("attention strip refresh reads one fleet-wide CLI summary", async () => {
+test("one panel snapshot supplies attention, queue, outbox and wiki per refresh", async () => {
   focusDomain("alpha");
-  const { ctx, view } = await mount();
-  view.refreshAttention = Panel.prototype.refreshAttention;
+  const { view } = await mount();
   watchData.set(
     "attention",
     JSON.stringify({
@@ -671,16 +701,17 @@ test("attention strip refresh reads one fleet-wide CLI summary", async () => {
       domains: [{ domain: "alpha", counts: { asks: 1, delegates: 0, queued: 2, unreachable: 1 } }],
     }),
   );
-  view.refreshAttention(ctx.cx as never);
+  const before = watchReads.length;
+  view.loadPanelSnapshot(STATE, "alpha", {
+    spawn: (task: (task: { notify: () => void }) => Promise<void>) =>
+      void task({ notify: () => {} }),
+  } as never);
   await settle();
-  const calls = watchReads.filter((args) => args.includes("attention"));
+  const calls = watchReads.slice(before);
 
   expect(calls).toHaveLength(1);
-  expect(calls[0]?.slice(-2)).toEqual(["attention", "--json"]);
-  expect(view.attention).toEqual({
-    counts: { asks: 1, delegates: 0, queued: 2, unreachable: 1 },
-    domains: [{ domain: "alpha", counts: { asks: 1, delegates: 0, queued: 2, unreachable: 1 } }],
-  });
+  expect(calls[0]?.slice(-5)).toEqual(["panel", "snapshot", "--json", "--domain", "alpha"]);
+  expect(view.attention.counts).toEqual({ asks: 1, delegates: 0, queued: 2, unreachable: 1 });
 });
 
 test("attention strip shows nonzero fleet counts and per-domain details on hover", async () => {
@@ -1912,14 +1943,29 @@ test("rereads the document on the slow timer and rearms a reclaimed watch", asyn
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(everyStatus()));
   const { ctx, render } = await mount();
+  expect(watchReads).toHaveLength(1);
   backlogWatch()!.fire([]);
   await settle();
   expect(host.watches).toHaveLength(1);
   host.files.set(DOC, JSON.stringify({ ...everyStatus(), focus: "Timer change" }));
+  const beforeSnapshot = watchReads.length;
   ctx.tick(30_000);
   await settle();
+  expect(watchReads.length - beforeSnapshot).toBe(1);
   expect(text(get(render(), "focus"))).toBe("Timer change");
   expect(host.watches).toHaveLength(2);
+});
+
+test("idle domain panel spawns exactly two snapshot reads per minute", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  const { ctx } = await mount();
+  const before = watchReads.length;
+  ctx.tick(30_000);
+  await settle();
+  ctx.tick(30_000);
+  await settle();
+  expect(watchReads.length - before).toBe(2);
 });
 
 test("the slow timer checks file text but reuses parsed state when it is unchanged", async () => {
@@ -2326,6 +2372,21 @@ test("shows why there is nothing to draw for a focused domain", async () => {
   expect(text(get(mounted.render(), "unreadable"))).toBe(
     "Couldn't read alpha's backlog Error: permission denied: " + DOC,
   );
+});
+
+test("refreshes fleet attention when the shown domain backlog is missing or unreadable", async () => {
+  focusDomain("alpha");
+  host.unreadable.add(DOC);
+  const { ctx } = await mount();
+  expect(watchReads).toEqual([
+    [...cliPrefix.slice(1), "panel", "snapshot", "--json", "--domain", "alpha"],
+  ]);
+  watchReads.length = 0;
+  ctx.tick(30_000);
+  await settle();
+  expect(watchReads).toEqual([
+    [...cliPrefix.slice(1), "panel", "snapshot", "--json", "--domain", "alpha"],
+  ]);
 });
 
 test("starts nothing under herdr-app check", async () => {
@@ -6026,24 +6087,35 @@ const OUTBOX = JSON.stringify({
 test("shows a visible error when a CLI read reports that hc cannot run", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withQueue()));
-  watchFailures.set("outbox:alpha", { code: 127, stderr: "hc: executable not found" });
+  watchFailures.set("snapshot:alpha", { code: 127, stderr: "hc: executable not found" });
   const { render } = await mount();
   await settle();
   expect(text(get(render(), "coordinate-cli-error"))).toContain("hc: executable not found");
 });
 
-test("reads the capacity queue, outbox and wiki through the CLI after each load of the shown domain", async () => {
+test("keeps healthy snapshot sources when another source fails", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withQueue()));
+  watchData.set("queue:alpha", JSON.stringify({ ok: false, error: "queue unavailable" }));
+  watchData.set("outbox:alpha", OUTBOX);
+  watchData.set("wiki:alpha", JSON.stringify({ domain: "alpha", pages: [], invalid: [] }));
+  const { view } = await mount();
+  expect(view.queues.get("alpha")).toEqual([]);
+  expect(view.outboxes.get("alpha")).toHaveLength(2);
+  expect(view.wikis.get("alpha")).toEqual([]);
+  expect(watchReads).toHaveLength(1);
+});
+
+test("reads queue, outbox and wiki in one CLI snapshot after each domain load", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withQueue()));
   await mount();
   expect(watchReads).toEqual([
-    [...cliPrefix.slice(1), "queue", "show", "--domain", "alpha", "--json"],
-    [...cliPrefix.slice(1), "watch", "outbox", "--domain", "alpha", "--json"],
-    [...cliPrefix.slice(1), "wiki", "list", "--domain", "alpha", "--json"],
+    [...cliPrefix.slice(1), "panel", "snapshot", "--json", "--domain", "alpha"],
   ]);
   backlogWatch()!.fire([DOC]);
   await settle();
-  expect(watchReads.length).toBe(6);
+  expect(watchReads).toHaveLength(2);
 });
 
 test("lists queued items only in a Queued group in routing order, with machine and position", async () => {
@@ -6987,7 +7059,10 @@ describe("on the herdr-doc backend", () => {
     const { render } = await mount();
     const root = render();
     expect(ids(root, "domain-")).toEqual(["domain-alpha", "domain-beta"]);
-    expect(watchReads).toEqual([listArgs()]);
+    expect(watchReads).toEqual([
+      listArgs(),
+      [...cliPrefix.slice(1), "panel", "snapshot", "--json"],
+    ]);
     expect([host.reads, host.watches, host.execs]).toEqual([[CONFIG], [], []]);
   });
 

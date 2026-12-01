@@ -1225,6 +1225,10 @@ eachBackend("coordinate CLI parity", () => {
         ["id", "--title", "--domain", "--json", "promoted to"],
       ],
       [
+        ["panel", "snapshot"],
+        ["--domain", "--json", "batched read-only panel snapshot"],
+      ],
+      [
         ["watch"],
         ["--interval", "--forge-interval", "--max-minutes", "--follow", "--replace", "--role"],
       ],
@@ -2212,6 +2216,31 @@ eachBackend("coordinate CLI read-only queue and outbox views", () => {
       [0, "no items queued for capacity in app\n"],
       [0, "no undelivered watcher events in app\n"],
     ]);
+    const snapshot = run(["panel", "snapshot", "--json", "--domain", "app"]);
+    expect(snapshot.exit).toBe(0);
+    const snapshotPayload = JSON.parse(snapshot.stdout);
+    expect(snapshotPayload.domains).toHaveLength(1);
+    expect(snapshotPayload.domains[0]).toMatchObject({
+      domain: "app",
+      queue: { ok: true, data: { domain: "app", entries: [] } },
+      outbox: { ok: true, data: { domain: "app", events: [], unreachable: [] } },
+      wiki: { ok: true, data: { domain: "app", pages: [], invalid: [] } },
+    });
+    expect(snapshotPayload.attention).toMatchObject({
+      ok: true,
+      data: { counts: expect.any(Object), domains: expect.any(Array) },
+    });
+    mkdirSync(join(state, "wiki"), { recursive: true });
+    writeFileSync(join(state, "wiki", "app"), "not a directory");
+    const partial = run(["panel", "snapshot", "--json", "--domain", "app"]);
+    expect(partial.exit).toBe(0);
+    const partialPayload = JSON.parse(partial.stdout);
+    expect(partialPayload.domains[0]).toMatchObject({
+      queue: { ok: true, data: { entries: [] } },
+      outbox: { ok: true, data: { events: [] } },
+      wiki: { ok: false, error: expect.stringContaining("app") },
+    });
+    expect(partialPayload.attention.ok).toBe(true);
     expect([existsSync(join(state, "capacity")), existsSync(join(state, "watch"))]).toEqual([
       false,
       false,
