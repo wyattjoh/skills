@@ -13,8 +13,6 @@ import {
   tempDir,
 } from "./fixture.ts";
 import { ok, type RunOutput } from "./proc.ts";
-import { cleanGitEnv } from "./git-env.ts";
-import { HerdrError } from "./herdr.ts";
 import { real } from "./git.ts";
 import { herdrCorePids, parseLsof, parsePs, type StopOptions } from "./processes.ts";
 import {
@@ -455,12 +453,8 @@ describe("remoteFacts", () => {
           Buffer.from(worktree.path).toString("base64"),
           "1",
           Buffer.from(worktree.path).toString("base64"),
-          Buffer.from("").toString("base64"),
-          "0",
-          Buffer.from(worktree.head ?? "").toString("base64"),
-          "0",
           "",
-          Buffer.from("").toString("base64"),
+          "0",
         ].join("\t"),
       )
       .join("\n");
@@ -479,8 +473,6 @@ describe("remoteFacts", () => {
         },
         worktrees,
         ["main"],
-        [],
-        new Map(),
         (machine, script, timeout) => {
           calls.push([machine, script, timeout]);
           return Effect.succeed(output);
@@ -490,96 +482,16 @@ describe("remoteFacts", () => {
     expect(calls.length).toBe(1);
     expect(calls[0]?.[0]).toBe("strix");
     expect(calls[0]?.[1].startsWith("unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE")).toBe(true);
-    expect(calls[0]?.[1]).toContain('rev-parse --verify -q "refs/heads/$branch"');
-    expect(calls[0]?.[1]).toContain('git -C "$path" cherry "$base" "$branch"');
+    expect(calls[0]?.[1].includes("/remote/repo/.claude/worktrees/a")).toBe(true);
+    expect(calls[0]?.[1].includes("/remote/repo/.claude/worktrees/b")).toBe(true);
+    expect(calls[0]?.[1].includes('git -C "$path" status --porcelain')).toBe(true);
+    expect(calls[0]?.[1].includes("rev-list --count HEAD --not --remotes 'main'")).toBe(true);
     expect(facts.size).toBe(2);
     expect(facts.get(worktrees[0]!.path)).toEqual({
       processPath: worktrees[0]!.path,
       exists: true,
       dirty: [],
       unsaved: 0,
-      branchState: {
-        tip: "a1",
-        hasCommits: false,
-        prs: [],
-        prState: undefined,
-        prLabel: "",
-        landed: undefined,
-      },
-    });
-  });
-});
-
-describe("remoteFacts script", () => {
-  it("runs batched branch-state checks in a sanitized shell", async () => {
-    const { repo, wt } = repoWithWorktree();
-    const branch = g(wt, "branch", "--show-current");
-    const facts = await runWith(
-      remoteFacts(
-        {
-          repo,
-          machine: "local-test",
-          checkout: repo,
-          proc: undefined as never,
-          bases: ["main"],
-          down: undefined,
-          table: undefined,
-          tableError: undefined,
-        },
-        [{ path: wt, branch, head: g(wt, "rev-parse", "HEAD"), prunable: false }],
-        ["main"],
-        [
-          {
-            number: 1,
-            url: "https://example.test/pr/1",
-            state: "open",
-            headRef: branch,
-            headSha: "",
-            base: "main",
-            checks: "none",
-            review: "none",
-          },
-        ],
-        new Map(),
-        (_machine, script) =>
-          Effect.try({
-            try: () => {
-              const result = Bun.spawnSync(["sh", "-c", script], {
-                env: cleanGitEnv(process.env),
-                stdout: "pipe",
-                stderr: "pipe",
-              });
-              if (result.exitCode !== 0)
-                throw new Error(result.stderr.toString() || `exit ${result.exitCode}`);
-              return result.stdout.toString();
-            },
-            catch: (cause) =>
-              new HerdrError({
-                command: "test remote batch",
-                kind: "test",
-                message: String(cause),
-              }),
-          }),
-      ),
-    );
-    expect(facts.get(wt)?.branchState).toEqual({
-      tip: g(wt, "rev-parse", "HEAD"),
-      hasCommits: true,
-      prs: [
-        {
-          number: 1,
-          url: "https://example.test/pr/1",
-          state: "open",
-          headRef: branch,
-          headSha: "",
-          base: "main",
-          checks: "none",
-          review: "none",
-        },
-      ],
-      prState: "open",
-      prLabel: "#1 open",
-      landed: undefined,
     });
   });
 });
