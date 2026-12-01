@@ -178,8 +178,16 @@ const BASE_TOOLS = [
   "mktemp",
   "shasum",
   "ps",
-  "ls",
   "bun",
+  "uname",
+  "tr",
+  "sed",
+  "sleep",
+  "wc",
+  "cut",
+  "tail",
+  "dirname",
+  "mkdir",
 ];
 // Preflight mirrors the local host's supported process-scan requirements.
 const linuxRequirement = existsSync("/proc/self")
@@ -265,7 +273,7 @@ describe("preflightRemote", () => {
     const dir = tempDir();
     try {
       const repo = initRepo();
-      const fake = machineWith(dir, ["claude", "git", "uname", ...BASE_TOOLS], { os: "Linux" });
+      const fake = machineWith(dir, ["claude", "git", "readlink", ...BASE_TOOLS], { os: "Linux" });
       const got = await failureOf(preflightRemote("strix", "claude", repo), fake.layer);
       rmSync(repo, { recursive: true, force: true });
       expect(got === "no failure" ? got : got.message).toBe(
@@ -282,12 +290,25 @@ describe("preflightRemote", () => {
     const dir = tempDir();
     try {
       const repo = initRepo();
-      const fake = machineWith(dir, ["claude", "git", "uname", "lsof", ...BASE_TOOLS], {
+      const fake = machineWith(dir, ["claude", "git", "id", "lsof", ...BASE_TOOLS], {
         os: "Darwin",
       });
       const got = await failureOf(preflightRemote("mac", "claude", repo), fake.layer);
       expect(got).toBe("no failure");
       rmSync(repo, { recursive: true, force: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a missing process-scan command under an actual reduced PATH", async () => {
+    const dir = tempDir();
+    try {
+      const fake = machineWith(dir, ["claude", "git", ...BASE_TOOLS], { os: "Linux" });
+      const failure = await failureOf(preflightRemote("reduced", "claude", dir), fake.layer);
+      expect(failure === "no failure" ? failure : failure.message).toContain(
+        "reduced lacks readlink on its login PATH",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -334,7 +355,7 @@ describe("preflightRemote", () => {
       const fake = machineWith(dir, ["claude", "git", "uname"], { os: "Linux" });
       const failure = await failureOf(preflightRemote("strix", "claude", dir), fake.layer);
       expect(failure === "no failure" ? failure : failure.message).toBe(
-        `strix lacks tar, gzip, base64, fold, split, mktemp, ps, bun, and sha256sum or shasum on its login PATH${linuxRequirement}; setting up strix belongs to strix's own domain, so file it there`,
+        `strix lacks tar, gzip, base64, fold, split, mktemp, ps, bun, tr, sed, sleep, wc, cut, tail, dirname, mkdir, sha256sum or shasum, and readlink on its login PATH${linuxRequirement}; setting up strix belongs to strix's own domain, so file it there`,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

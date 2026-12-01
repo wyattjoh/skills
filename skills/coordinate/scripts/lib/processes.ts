@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { Effect } from "effect";
 import { shellWord as word } from "./git-env.ts";
 import { inside } from "./git.ts";
@@ -109,6 +110,50 @@ export const herdrCorePids = (held: readonly Held[], ps: readonly PsRow[]): Set<
 
 const ENV = (): Record<string, string> => ({ ...process.env }) as Record<string, string>;
 
+const parseProcCwds = (text: string): Held[] =>
+  text.split("\n").flatMap((line): Held[] => {
+    const match = /\/proc\/(\d+)\/cwd -> (.*)$/.exec(line);
+    if (!match) return [];
+    const path = match[2] ?? "";
+    const candidate = path.endsWith(" (deleted)") ? path.slice(0, -" (deleted)".length) : path;
+    return [
+      {
+        pid: match[1] ?? "",
+        command: "",
+        fd: "cwd",
+        path: path.endsWith(" (deleted)") && !existsSync(candidate) ? candidate : path,
+      },
+    ];
+  });
+
+const readProcCwds = Effect.fn("readProcCwds")(function* () {
+  const proc = yield* Proc;
+  const result = yield* proc.run(
+    [
+      "sh",
+      "-c",
+      'for link in /proc/[0-9]*/cwd; do [ -L "$link" ] || continue; target=$(readlink "$link" 2>/dev/null) || continue; printf "%s -> %s\\n" "$link" "$target"; done',
+    ],
+    { timeoutMs: 30_000, env: ENV() },
+  );
+  if (result.exitCode !== 0)
+    return yield* new hc.HerdrError({
+      command: "/proc cwd scan",
+      kind: "command_failed",
+      message: result.stderr.slice(0, 200),
+    });
+  const held = parseProcCwds(result.stdout);
+  if (held.length === 0)
+    return yield* new hc.HerdrError({
+      command: "/proc cwd scan",
+      kind: "unreadable_output",
+      message:
+        result.stdout.slice(0, 200) ||
+        "no process cwd links could be read; /proc may be restricted or unavailable",
+    });
+  return held;
+});
+
 const PS_ARGV = ["ps", "-axww", "-o", "pid=,ppid=,lstart=,args="];
 
 const readPs = Effect.fn("readPs")(function* () {
@@ -137,20 +182,28 @@ const readPs = Effect.fn("readPs")(function* () {
  * Every process's folders (lsof) and parent (ps). Fails rather than guessing when either cannot be read.
  * @returns The table.
  */
-export const scanProcesses = Effect.fn("scanProcesses")(function* () {
+export const scanProcesses = Effect.fn("scanProcesses")(function* (
+  platform: NodeJS.Platform = process.platform,
+) {
   const proc = yield* Proc;
-  const lsof = yield* proc.run(["lsof", "-d", "cwd,txt", "-Fpcfn"], {
-    timeoutMs: 30_000,
-    env: ENV(),
-  });
-  // lsof exits 1 when some processes could not be read; its output is still complete for ours.
-  if (lsof.exitCode > 1 || lsof.stdout === "")
-    return yield* new hc.HerdrError({
-      command: "lsof",
-      kind: "command_failed",
-      message: lsof.stderr.slice(0, 200),
+  const linux = platform === "linux";
+  let held: Held[];
+  if (linux) {
+    held = yield* readProcCwds();
+  } else {
+    const lsof = yield* proc.run(["lsof", "-d", "cwd,txt", "-Fpcfn"], {
+      timeoutMs: 30_000,
+      env: ENV(),
     });
-  const held = parseLsof(lsof.stdout);
+    // lsof exits 1 when some processes could not be read; its output is still complete for ours.
+    if (lsof.exitCode > 1 || lsof.stdout === "")
+      return yield* new hc.HerdrError({
+        command: "lsof",
+        kind: "command_failed",
+        message: lsof.stderr.slice(0, 200),
+      });
+    held = parseLsof(lsof.stdout);
+  }
   const ps = yield* readPs();
   return { held, ps, core: herdrCorePids(held, ps) } satisfies ProcessTable;
 });

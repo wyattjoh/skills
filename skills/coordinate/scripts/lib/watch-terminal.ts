@@ -310,8 +310,19 @@ export const armWatcher = Effect.fn("armWatcher")(function* (
     for (const terminal of terminals) if (terminal.live) yield* hc.end(terminal.address);
   }
 
+  const envPath = env.COORDINATE_CONFIG
+    ? Bun.which("env", { PATH: env.PATH ?? process.env.PATH ?? "" })
+    : undefined;
+  if (env.COORDINATE_CONFIG && envPath === null)
+    return {
+      state: "unavailable",
+      terminal: undefined,
+      pid: undefined,
+      detail: "could not find env in PATH to pass COORDINATE_CONFIG to the watcher",
+    } satisfies WatcherInfo;
+
   const argv = [
-    ...(env.COORDINATE_CONFIG ? ["/usr/bin/env", `COORDINATE_CONFIG=${configPath(env)}`] : []),
+    ...(env.COORDINATE_CONFIG ? [envPath!, `COORDINATE_CONFIG=${configPath(env)}`] : []),
     process.execPath,
     join(import.meta.dir, "..", "coordinate.ts"),
     "watch",

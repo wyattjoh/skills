@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { rmSync } from "node:fs";
+import { rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import type { Item } from "./backlog-store/schema.ts";
@@ -93,13 +93,42 @@ describe("domain watcher terminal", () => {
       return argv.slice(argv.indexOf("--") + 1);
     };
     expect(await command({ COORDINATE_CONFIG: "/sandbox/config.json" })).toEqual([
-      "/usr/bin/env",
+      Bun.which("env")!,
       "COORDINATE_CONFIG=/sandbox/config.json",
       process.execPath,
       script,
       ...watch,
     ]);
     expect(await command({})).toEqual([process.execPath, script, ...watch]);
+  });
+
+  it("resolves env from the coordinator's nonstandard PATH", async () => {
+    const cfg = await config();
+    const bin = tempDir("coordinate-watcher-bin-");
+    made.push(bin);
+    const envPath = Bun.which("env");
+    if (envPath === null) throw new Error("env is unavailable in the test process PATH");
+    symlinkSync(envPath, join(bin, "env"));
+    const fake = fakeProc((argv) => {
+      if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
+      if (argv[1] === "ls") return ok('{"terminals":[]}');
+      if (argv[1] === "run") return ok('{"address":"t7"}');
+      throw new Error(`unexpected command: ${argv.join(" ")}`);
+    });
+
+    await runWith(
+      armWatcher(cfg, "app", "t1", false, {
+        COORDINATE_CONFIG: "/sandbox/config.json",
+        PATH: bin,
+      }),
+      fake.layer,
+    );
+    const argv = fake.calls.find((call) => call.argv[1] === "run")?.argv ?? [];
+    expect(argv.slice(argv.indexOf("--") + 1, argv.indexOf("--") + 4)).toEqual([
+      join(bin, "env"),
+      "COORDINATE_CONFIG=/sandbox/config.json",
+      process.execPath,
+    ]);
   });
 
   it("arms the manager domain's watcher with --role manager", async () => {

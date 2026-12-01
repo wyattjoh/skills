@@ -38,11 +38,30 @@ export const spoken = (items: readonly string[]): string =>
   items.length < 3 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
 
 // What copy-back, fetch and the process scan run on a remote, besides git and sha256sum or shasum.
-const BASE_TOOLS = ["tar", "gzip", "base64", "fold", "split", "mktemp", "ps", "bun"] as const;
+const BASE_TOOLS = [
+  "tar",
+  "gzip",
+  "base64",
+  "fold",
+  "split",
+  "mktemp",
+  "ps",
+  "bun",
+  "uname",
+  "tr",
+  "sed",
+  "sleep",
+  "wc",
+  "cut",
+  "tail",
+  "dirname",
+  "mkdir",
+] as const;
 
 /**
  * Confirm the harness, git and the base tools copy-back, fetch and the process scan need (tar,
- * gzip, base64, fold, split, mktemp, sha256sum or shasum, ps, bun, and an OS-appropriate process scan) are on the machine, and
+ * gzip, base64, fold, split, mktemp, sha256sum or shasum, ps, bun, uname, readlink, id, tr, sed,
+ * sleep, wc, cut, tail, dirname, mkdir, a working shell `kill`, and an OS-appropriate process scan) are on the machine, and
  * the checkout is a Git repository there. A missing piece refuses the launch; an unreachable
  * machine fails the check.
  * @param machine Herdr machine name.
@@ -64,7 +83,14 @@ export const preflightRemote = Effect.fn("preflightRemote")(function* (
       `for tool in ${harness} git ${BASE_TOOLS.join(" ")}; do command -v "$tool" >/dev/null 2>&1 || echo "missing $tool"; done`,
       'git --version >/dev/null 2>&1 || echo "unusable git"',
       'command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || echo "missing sha256sum or shasum"',
-      'case "$(uname -s)" in Linux) [ -d /proc/self ] || echo no-proc;; Darwin) command -v lsof >/dev/null 2>&1 || [ -x /usr/sbin/lsof ] || echo missing lsof;; *) echo unsupported-os;; esac',
+      'kill -0 "$$" >/dev/null 2>&1 || echo "unusable kill"',
+      [
+        'case "$(uname -s)" in',
+        '  Linux) command -v readlink >/dev/null 2>&1 || echo "missing readlink"; [ -d /proc/self ] || echo no-proc ;;',
+        '  Darwin) command -v id >/dev/null 2>&1 || echo "missing id"; command -v lsof >/dev/null 2>&1 || [ -x /usr/sbin/lsof ] || echo "missing lsof" ;;',
+        "  *) echo unsupported-os ;;",
+        "esac",
+      ].join("\n"),
       `if git -C ${word(checkout)} rev-parse --git-dir >/dev/null 2>&1; then echo repo; fi`,
       'echo "shell $SHELL"',
     ].join("\n"),
@@ -77,6 +103,7 @@ export const preflightRemote = Effect.fn("preflightRemote")(function* (
     ...(lines.includes("no-proc") ? ["Linux /proc, which the process scan reads"] : []),
     ...(lines.includes("unsupported-os") ? ["a supported OS (Linux or macOS)"] : []),
     ...(lines.includes("unusable git") ? ["a working git --version"] : []),
+    ...(lines.includes("unusable kill") ? ["a working shell kill"] : []),
   ];
   if (lacks.length > 0)
     return yield* new Refused({
