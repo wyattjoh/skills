@@ -1976,8 +1976,7 @@ test("coalesces concurrent identical snapshot reads into one CLI launch", async 
   const before = watchReads.length;
   const cx = ctx.cx as never;
   view.fileFallbackAt = 0;
-  view.loadPanelSnapshot(STATE, "alpha", cx);
-  view.loadPanelSnapshot(STATE, "alpha", cx);
+  for (let index = 0; index < 16; index += 1) view.loadPanelSnapshot(STATE, "alpha", cx);
   await settle();
   expect(watchReads.length - before).toBe(1);
 });
@@ -2007,6 +2006,7 @@ test("files-backed panel refreshes queue, outbox and attention from state watche
   host.files.set(`${STATE}/watch/alpha.json`, JSON.stringify({ outbox: [], unreachable: [] }));
   const { ctx, view } = await mount();
   expect(watchReads.filter((args) => args.includes("snapshot"))).toHaveLength(1);
+  const beforeBurst = watchReads.length;
 
   host.files.set(
     `${STATE}/capacity/alpha.json`,
@@ -2023,10 +2023,13 @@ test("files-backed panel refreshes queue, outbox and attention from state watche
       outbox: [{ id: "e1", kind: "legacy", attrs: {}, fields: {}, text: "queued event" }],
     }),
   );
-  latestWatch(`${STATE}/capacity`)?.fire([`${STATE}/capacity/alpha.json`]);
-  latestWatch(`${STATE}/watch`)?.fire([`${STATE}/watch/alpha.json`]);
+  for (let index = 0; index < 8; index += 1) {
+    latestWatch(`${STATE}/capacity`)?.fire([`${STATE}/capacity/alpha.json`]);
+    latestWatch(`${STATE}/watch`)?.fire([`${STATE}/watch/alpha.json`]);
+  }
   await settle();
 
+  expect(watchReads.length).toBe(beforeBurst);
   expect(view.queues.get("alpha")).toEqual([
     { item: "i1", machine: "machine-a", order: 1, position: 1 },
   ]);

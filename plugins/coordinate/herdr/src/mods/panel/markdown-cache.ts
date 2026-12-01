@@ -5,7 +5,12 @@ const TEXT_CACHE_LIMIT = 256;
 const PROSE_CACHE_LIMIT = 256;
 const ID_SCOPE_CACHE_LIMIT = 32;
 
-const memoizeText = (transform: (text: string) => string) => {
+/**
+ * Memoizes a text transformation with a bounded least-recently-used cache.
+ * @param transform The text transformation.
+ * @returns The memoized transformation.
+ */
+export const memoizeText = (transform: (text: string) => string) => {
   const cache = new Map<string, string>();
   return (text: string): string => {
     const hit = cache.get(text);
