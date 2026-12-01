@@ -2216,6 +2216,11 @@ eachBackend("coordinate CLI read-only queue and outbox views", () => {
       [0, "no items queued for capacity in app\n"],
       [0, "no undelivered watcher events in app\n"],
     ]);
+    const fleetOnly = run(["panel", "snapshot", "--json"]);
+    expect(fleetOnly.exit).toBe(0);
+    const fleetOnlyPayload = JSON.parse(fleetOnly.stdout);
+    expect(fleetOnlyPayload.domains).toEqual([]);
+    expect(fleetOnlyPayload.attention.ok).toBe(true);
     const snapshot = run(["panel", "snapshot", "--json", "--domain", "app"]);
     expect(snapshot.exit).toBe(0);
     const snapshotPayload = JSON.parse(snapshot.stdout);

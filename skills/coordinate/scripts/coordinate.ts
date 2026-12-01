@@ -2560,14 +2560,26 @@ const panelSource = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
 const panelSnapshotCommand = Command.make(
   "snapshot",
   {
-    domain: optionalStringFlag("domain", "domain (default: the calling terminal's label)"),
+    domain: optionalStringFlag(
+      "domain",
+      "domain (default: the calling terminal's label; outside a labelled terminal, fleet attention only)",
+    ),
     json: booleanFlag("json", "print one batched read-only panel snapshot as JSON"),
   },
   (options) =>
     execute(
       (config) =>
         Effect.gen(function* () {
-          const domain = yield* domainOfCaller(Option.getOrUndefined(options.domain));
+          const requested = Option.getOrUndefined(options.domain);
+          // The panel reads the listing view with no domain and no terminal label: give it the
+          // fleet attention alone rather than refusing.
+          const domain =
+            requested ??
+            (yield* domainOfCaller(undefined).pipe(Effect.catch(() => Effect.succeed(undefined))));
+          if (domain === undefined) {
+            const attention = yield* panelSource(readFleetAttention(config));
+            return [JSON.stringify({ attention, domains: [] })];
+          }
           const [attention, queue, outbox, wiki] = yield* Effect.all([
             panelSource(readFleetAttention(config)),
             panelSource(
