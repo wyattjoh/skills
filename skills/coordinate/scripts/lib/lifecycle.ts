@@ -1110,16 +1110,16 @@ export const delegate = Effect.fn("delegate")(function* (
           : undefined;
         if (defaultBranch && (yield* refExists(repo, `refs/heads/${defaultBranch}`))) {
           base = defaultBranch;
-          baseRef = `refs/heads/${defaultBranch}`;
+          baseRef = defaultBranch;
         } else if (remoteHead && (yield* refExists(repo, `refs/remotes/${remoteHead}`))) {
           base = remoteHead;
-          baseRef = `refs/remotes/${remoteHead}`;
+          baseRef = remoteHead;
         } else if (yield* refExists(repo, "refs/heads/main")) {
           base = "main";
-          baseRef = "refs/heads/main";
+          baseRef = "main";
         } else if (yield* refExists(repo, "refs/heads/master")) {
           base = "master";
-          baseRef = "refs/heads/master";
+          baseRef = "master";
         }
       }
       if (base === undefined || baseRef === undefined)
@@ -1127,6 +1127,15 @@ export const delegate = Effect.fn("delegate")(function* (
           message: `cannot determine the default branch in ${repo}; pass --base`,
         });
       baseSha = yield* gitTry(repo, ["rev-parse", "--verify", `${baseRef}^{commit}`]);
+      if (!baseSha && !base.startsWith("origin/") && !base.startsWith("refs/")) {
+        const originBase = `origin/${base}`;
+        const originSha = yield* gitTry(repo, ["rev-parse", "--verify", `${originBase}^{commit}`]);
+        if (originSha) {
+          base = originBase;
+          baseRef = originBase;
+          baseSha = originSha;
+        }
+      }
       if (!baseSha) return yield* new Refused({ message: `${base} is not a commit in ${repo}` });
       yield* gitOk(repo, ["worktree", "add", cwd, "-b", branch, baseSha]);
       lines.push(`worktree ${cwd} on ${branch} from ${base}`);
@@ -1158,7 +1167,7 @@ export const delegate = Effect.fn("delegate")(function* (
       yield* hc.writeFileOn(
         away.machine,
         brief,
-        remoteBrief(content, away.machine, outboxPath(cwd), helper),
+        remoteBrief(content, away.machine, outboxPath(cwd), helper, options.item),
       );
       message = message.kind === "brief" ? { kind: "brief", path: brief } : { ...message, brief };
     } else if (briefSource !== undefined) {
@@ -1497,13 +1506,14 @@ export const endDelegate = Effect.fn("endDelegate")(function* (
     );
     const idle = idleDelegated(read.value.backlog, new Set(others.map((member) => member.session)));
     orphan = idle.find((item) => item.id === filed.id)?.id;
-    if (orphan !== undefined && itemStatus !== undefined) {
-      const dry = updateItem(
-        read.value.backlog,
-        statusUpdate(orphan, itemStatus, new Date().toISOString()),
-      );
-      if (!dry.ok) return yield* new Refused({ message: dry.reason });
-    }
+  }
+  if (filed?.status === "waiting-user" && itemStatus !== undefined) orphan = filed.id;
+  if (Option.isSome(read) && orphan !== undefined && itemStatus !== undefined) {
+    const dry = updateItem(
+      read.value.backlog,
+      statusUpdate(orphan, itemStatus, new Date().toISOString()),
+    );
+    if (!dry.ok) return yield* new Refused({ message: dry.reason });
   }
   const sessionState = yield* readSession(config.stateDir, session);
   const machine = machineOfAddress(terminal.address, yield* localMachine());
@@ -1577,7 +1587,11 @@ export const endDelegate = Effect.fn("endDelegate")(function* (
     ...stopped,
   ];
   if (orphan === undefined) {
-    if (itemStatus !== undefined && filed?.status !== "delegated")
+    if (
+      itemStatus !== undefined &&
+      filed?.status !== "delegated" &&
+      filed?.status !== "waiting-user"
+    )
       lines.push(`--item-status ignored: ${record.name} is not filed under a delegated item`);
     return lines;
   }

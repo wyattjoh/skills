@@ -27,6 +27,19 @@ describe("validateOutboxLine", () => {
       expect(outboxFindingDetailProblem(detail)).toBe(findingDetailProblem(detail));
   });
 
+  it("rejects finding sources that are not item ids", () => {
+    const base = {
+      type: "finding",
+      kind: "issue",
+      title: "Bad source",
+      detailMarkdown: "**What** a\n**Where** b\n**Why it matters** c\n**Suggested fix** d",
+    };
+    for (const from of ["delegate-name", "", 123])
+      expect(validateOutboxLine(JSON.stringify({ ...base, from }))).toBe(
+        "finding from must be an item id such as i123",
+      );
+  });
+
   it("accepts each supported outbox shape", () => {
     expect(
       validateOutboxLine(JSON.stringify({ type: "notify", text: "finished" })),

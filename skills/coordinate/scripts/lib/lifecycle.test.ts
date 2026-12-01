@@ -543,6 +543,54 @@ describe("delegate", () => {
     expect(run?.includes(`fleet.base=${baseSha}`)).toBe(true);
   });
 
+  it("resolves an explicit base from origin when its local branch is missing", async () => {
+    const repo = initRepo();
+    dirs.push(repo);
+    const baseSha = g(repo, "rev-parse", "HEAD");
+    g(repo, "update-ref", "refs/remotes/origin/v3", baseSha);
+    const fake = gitAndFake((argv) => {
+      if (argv[0] !== "hc") return ok("{}");
+      if (argv[1] === "ls") return ok('{"terminals":[]}');
+      if (argv[1] === "run") return ok('{"address":"t2"}');
+      if (argv[1] === "get" && argv[2] === "t1")
+        return ok(terminal({ address: "t1", labels: { "fleet.domain": "app" } }));
+      if (argv[1] === "get" && argv[2] === "t2")
+        return ok(terminal({ status: { state: "working" } }));
+      return ok("{}");
+    });
+    const saved = process.env.HC_TERMINAL_ID;
+    process.env.HC_TERMINAL_ID = "t1";
+    try {
+      await runWith(
+        delegate(await config(dir()), {
+          name: "fix-a",
+          task: "fix a",
+          repo,
+          cwd: undefined,
+          base: "v3",
+          harness: "pi",
+          model: undefined,
+          effort: undefined,
+          message: { kind: "skill", skill: "implement", args: "" },
+          space: false,
+          domain: "app",
+          item: undefined,
+          overBudget: false,
+          queueIfFull: false,
+          retryQueued: false,
+          machine: undefined,
+        }),
+        fake.layer,
+      );
+    } finally {
+      if (saved === undefined) delete process.env.HC_TERMINAL_ID;
+      else process.env.HC_TERMINAL_ID = saved;
+    }
+    const run = fake.calls.find((call) => call[0] === "hc" && call[1] === "run");
+    expect(run?.includes(`fleet.base=${baseSha}`)).toBe(true);
+    expect(g(join(repo, ".claude", "worktrees", "fix-a"), "rev-parse", "HEAD")).toBe(baseSha);
+  });
+
   it("starts a fresh delegate in an existing linked worktree and files the existing branch and paths", async () => {
     const repo = initRepo();
     dirs.push(repo);

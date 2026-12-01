@@ -75,7 +75,7 @@ describe("remoteBrief", () => {
     );
     expect(brief).toContain("Write finding Markdown to a file with your file-writing tool");
     expect(brief).toContain(
-      "detail_file=.scratch/finding-detail.md; line=$(bun '/w/.scratch/outbox.ts' finding issue '<title>' --detail-file \"$detail_file\" --from '<item id>' --path '<path>')",
+      "detail_file=.scratch/finding-detail.md; line=$(bun '/w/.scratch/outbox.ts' finding issue '<title>' --detail-file \"$detail_file\" --path '<path>')",
     );
     expect(brief).toContain(
       "Backticks and shell substitutions in the Markdown are read literally from the file.",
@@ -83,6 +83,27 @@ describe("remoteBrief", () => {
     expect(brief).toContain("bun '/w/.scratch/outbox.ts' validate \"$line\" && printf");
     expect(brief).toContain(">> '/w/.scratch/OUTBOX.jsonl'");
     expect(brief.indexOf('validate "$line"')).toBeLessThan(brief.indexOf(">>"));
+  });
+
+  it("adds the item's id to finding commands when the brief is filed under an item", () => {
+    const brief = remoteBrief(
+      "# Task\n",
+      "strix",
+      "/w/.scratch/OUTBOX.jsonl",
+      "/w/.scratch/outbox.ts",
+      "i123",
+    );
+    expect(brief).toContain("--detail-file \"$detail_file\" --from 'i123' --path '<path>'");
+  });
+
+  it("leaves the source option out when the brief has no item", () => {
+    const brief = remoteBrief(
+      "# Task\n",
+      "strix",
+      "/w/.scratch/OUTBOX.jsonl",
+      "/w/.scratch/outbox.ts",
+    );
+    expect(brief).toContain("--detail-file \"$detail_file\" --path '<path>'");
   });
 });
 
@@ -195,7 +216,7 @@ const linuxRequirement = existsSync("/proc/self")
   ? ""
   : ", and Linux /proc, which the process scan reads";
 
-const makeRemoteWorktree = (checkout: string) => {
+const makeRemoteWorktree = (checkout: string, base?: string) => {
   const fake = fakeProc((argv) => {
     const script = argv.at(-1) ?? "";
     const result = Bun.spawnSync(["/bin/sh", "-c", script], {
@@ -214,7 +235,7 @@ const makeRemoteWorktree = (checkout: string) => {
       checkout,
       name: "fix-a",
       branch: "wyattjoh/fix-a",
-      base: undefined,
+      base,
     }).pipe(Effect.provide(fake.layer)),
   );
 };
@@ -239,6 +260,25 @@ describe("remoteWorktree", () => {
         excluded: true,
       });
       expect(g(made.cwd, "rev-parse", "HEAD")).toBe(defaultSha);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves an explicit base from origin when its local branch is missing", async () => {
+    const repo = initRepo();
+    try {
+      const expected = g(repo, "rev-parse", "HEAD");
+      g(repo, "update-ref", "refs/remotes/origin/v3", expected);
+
+      const made = await makeRemoteWorktree(repo, "v3");
+      expect(made).toEqual({
+        cwd: join(repo, ".claude", "worktrees", "fix-a"),
+        baseSha: expected,
+        base: "origin/v3",
+        excluded: true,
+      });
+      expect(g(made.cwd, "rev-parse", "HEAD")).toBe(expected);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

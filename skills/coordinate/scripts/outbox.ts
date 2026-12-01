@@ -44,10 +44,10 @@ export const validateOutboxLine = (line: string): string | undefined => {
     if (!nonBlank(record.detailMarkdown)) return "a finding line needs detailMarkdown";
     if (record.detail !== undefined)
       return "plain-text detail is not supported; use detailMarkdown";
-    for (const field of ["from", "path"] as const) {
-      if (record[field] !== undefined && !nonBlank(record[field]))
-        return `finding ${field} must be non-blank when provided`;
-    }
+    if (record.from !== undefined && (!nonBlank(record.from) || !/^i\d+$/.test(record.from)))
+      return "finding from must be an item id such as i123";
+    if (record.path !== undefined && !nonBlank(record.path))
+      return "finding path must be non-blank when provided";
     return outboxFindingDetailProblem(record.detailMarkdown);
   }
   return typeof record.type === "string" ? `unknown type ${record.type}` : "a line needs a type";

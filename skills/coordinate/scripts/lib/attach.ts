@@ -65,7 +65,25 @@ export const attachDelegate = Effect.fn("attachDelegate")(function* (
   const domain = yield* coordinatorDomain(options.domain, env);
   const { backlog } = yield* readDocument(config, domain);
   const problem = unfileable(backlog, options.id);
-  if (problem) return yield* new Refused({ message: problem });
+  if (problem) {
+    const item = backlog.items.find((entry) => entry.id === options.id);
+    const bySession = item?.delegates.find(
+      (ref) => ref.session === options.target || ref.session === options.session,
+    );
+    if (bySession)
+      return yield* new Refused({
+        message: `${bySession.name} is already filed under ${options.id}`,
+      });
+    const byName = item?.delegates.find((ref) => ref.name === options.target);
+    if (byName) {
+      const terminal = yield* findTerminal(options.target);
+      if (terminal?.live && sessionOf(terminal) === byName.session)
+        return yield* new Refused({
+          message: `${byName.name} is already filed under ${options.id}`,
+        });
+    }
+    return yield* new Refused({ message: problem });
+  }
   const terminal = yield* findTerminal(options.target);
   if (!terminal || !terminal.live)
     return yield* new Refused({ message: `no live terminal ${options.target}` });

@@ -325,6 +325,38 @@ describe("item attach", () => {
     ]);
   });
 
+  it("reports an already-filed resumed session before a closed item", async () => {
+    const { cfg } = await started();
+    await runWith(
+      recordDelegate(cfg, "app", {
+        id: "i1",
+        ref: {
+          name: "manual",
+          session: SESSION,
+          branch: null,
+          worktree: null,
+          brief: "",
+          report: "",
+        },
+      }),
+    );
+    await runWith(
+      itemClose(cfg, "app", {
+        id: "i1",
+        outcome: "closed",
+        dismissed: true,
+        json: false,
+        now: NOW,
+      }),
+    );
+    const fake = fakeProc(answers(handStarted("/x")));
+    expect(
+      messageOf(
+        await failureOf(attachDelegate(cfg, options({ target: "manual" }), ENV), fake.layer),
+      ),
+    ).toBe("manual is already filed under i1");
+  });
+
   it("refuses a closed or missing item before looking at the terminal", async () => {
     const { cfg } = await started();
     await runWith(

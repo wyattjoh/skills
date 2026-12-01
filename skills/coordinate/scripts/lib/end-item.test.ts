@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { createDocument, itemAdd, recordDelegate, showBacklog } from "./backlog-doc.ts";
+import { createDocument, itemAdd, itemUpdate, recordDelegate, showBacklog } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
 import { failureOf, runWith, tempDir } from "./fixture.ts";
 import { endDelegate } from "./lifecycle.ts";
@@ -19,6 +19,27 @@ const messageOf = (error: unknown): string =>
   typeof error === "object" && error !== null && "message" in error
     ? String(error.message)
     : String(error);
+
+const updateItem = (
+  id: string,
+  fields: { status?: "waiting-user" | "building"; ask?: string } = {},
+) => ({
+  id,
+  status: fields.status,
+  outcome: undefined,
+  decided: [],
+  touch: [],
+  untouch: [],
+  due: undefined,
+  ask: fields.ask,
+  context: undefined,
+  options: [],
+  rec: undefined,
+  why: undefined,
+  answer: undefined,
+  json: false,
+  now: NOW,
+});
 
 const ref = (name: string, session: string) => ({
   name,
@@ -108,6 +129,29 @@ describe("end of an item's last delegate", () => {
       "updated i1 [parked] fix login",
     ]);
     expect([item().status, item().delegates.length]).toEqual(["parked", 1]);
+  });
+
+  it("applies --item-status to a delegate filed under a waiting-user item", async () => {
+    const { state, cfg, item } = await setup([["fix-a", "s-1"]]);
+    await runWith(
+      itemUpdate(cfg, "app", updateItem("i1", { status: "waiting-user", ask: "Proceed?" })),
+    );
+    const fake = fakeProc(answers({ t2: "s-1" }));
+    expect(await runWith(endDelegate(cfg, "fix-a", false, "building"), fake.layer)).toEqual([
+      ...endedLines(state),
+      "updated i1 [building] fix login",
+    ]);
+    expect(item().status).toBe("building");
+  });
+
+  it("ends a waiting-user delegate without calling the item delegated", async () => {
+    const { state, cfg, item } = await setup([["fix-a", "s-1"]]);
+    await runWith(
+      itemUpdate(cfg, "app", updateItem("i1", { status: "waiting-user", ask: "Proceed?" })),
+    );
+    const fake = fakeProc(answers({ t2: "s-1" }));
+    expect(await runWith(endDelegate(cfg, "fix-a", false), fake.layer)).toEqual(endedLines(state));
+    expect(item().status).toBe("waiting-user");
   });
 
   it("leaves the item alone, with no hint, while another delegate lives", async () => {

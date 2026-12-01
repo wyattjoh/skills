@@ -58,9 +58,9 @@ Commit your work on `<branch>` once <the checks, each by command> pass. Leave pu
 landing to the coordinator, who integrates when the user names how.
 Stop and report before bumping this repo's published version (a dependency pin the task asks for is
 not one), releasing, messaging a person, changing CI or infrastructure, or a second round of
-measurement, and after two failed attempts at the final verification of one check.
-The final verification is the run that gates your commit; red tests while you develop, lock timeouts
-and model usage-limit errors are not attempts (wait and retry those). Run the named gate directly so
+measurement. After two failed attempts at any command you depend on (fetch, install, check run),
+stop; red runs while you investigate do not count. Lock timeouts and model usage-limit errors are
+not attempts (wait and retry those). Run the named gate directly so
 its exit status is authoritative; when you bound its output, capture the exit status separately.
 When the repo has one gate script, name only it (in wyattjoh/skills, `bun run verify`).
 List only fast checks (format, lint, typecheck, unit tests, bundle); name native or machine-heavy
