@@ -320,9 +320,12 @@ export const context = Effect.fn("sweepContext")(function* (
         if (
           Array.isArray(entry) &&
           typeof entry[0] === "string" &&
-          (entry[1] === "ancestor" || entry[1] === "rebase" || entry[1] === "squash")
+          (entry[1] === "ancestor" ||
+            entry[1] === "rebase" ||
+            entry[1] === "squash" ||
+            entry[1] === null)
         )
-          landingVerdicts.set(entry[0], entry[1]);
+          landingVerdicts.set(entry[0], entry[1] ?? undefined);
   } catch {
     // Missing or malformed cache starts empty; the report recomputes its verdicts.
   }
@@ -675,12 +678,7 @@ export const report = Effect.fn("sweepReport")(function* (
   try {
     mkdirSync(config.stateDir, { recursive: true });
     const temporary = `${landingCachePath}.${process.pid}.tmp`;
-    writeFileSync(
-      temporary,
-      `${JSON.stringify(
-        [...ctx.landingVerdicts].filter(([, verdict]) => verdict !== undefined).slice(-10_000),
-      )}\n`,
-    );
+    writeFileSync(temporary, `${JSON.stringify([...ctx.landingVerdicts].slice(-10_000))}\n`);
     renameSync(temporary, landingCachePath);
   } catch {
     // A cache write failure must not make a read-only sweep fail.

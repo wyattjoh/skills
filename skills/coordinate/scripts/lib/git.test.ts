@@ -10,6 +10,8 @@ import {
   git,
   hasCommitsSince,
   landedOn,
+  type Landing,
+  type LandingVerdicts,
   mainCheckout,
   neverCommitted,
   parseWorktrees,
@@ -258,7 +260,7 @@ describe("landedOn", () => {
     expect(cherryCalls).toBe(callsAfterFirstVerdict);
   });
 
-  it("does not cache an unknown landing verdict", async () => {
+  it("caches a negative landing verdict for unchanged tips", async () => {
     const r = repo();
     g(r, "checkout", "-q", "-b", "unknown");
     commitFile(r, "unknown.txt", "unknown\n");
@@ -272,10 +274,47 @@ describe("landedOn", () => {
         },
       }),
     );
-    expect(await runWith(landedOn(r, "unknown", ["main"]), layer)).toBe(undefined);
+    const cache: LandingVerdicts = new Map();
+    expect(
+      await runWith(landedOn(r, "unknown", ["main"], undefined, undefined, cache), layer),
+    ).toBe(undefined);
     const afterFirst = cherryCalls;
-    expect(await runWith(landedOn(r, "unknown", ["main"]), layer)).toBe(undefined);
-    expect(cherryCalls).toBeGreaterThan(afterFirst);
+    expect(afterFirst).toBeGreaterThan(0);
+    expect(
+      await runWith(landedOn(r, "unknown", ["main"], undefined, undefined, cache), layer),
+    ).toBe(undefined);
+    expect(cherryCalls).toBe(afterFirst);
+  });
+
+  it("checks identical base tips only once", async () => {
+    const r = repo();
+    g(r, "branch", "same-main", "main");
+    g(r, "checkout", "-q", "-b", "unknown");
+    commitFile(r, "unknown.txt", "unknown\n");
+    let logCalls = 0;
+    const layer = Layer.succeed(
+      Proc,
+      Proc.of({
+        run: (argv, options) => {
+          if (argv.includes("log")) logCalls += 1;
+          return realProc.run(argv, options);
+        },
+      }),
+    );
+    expect(
+      await runWith(
+        landedOn(
+          r,
+          "unknown",
+          ["main", "same-main"],
+          undefined,
+          undefined,
+          new Map<string, Landing | undefined>(),
+        ),
+        layer,
+      ),
+    ).toBe(undefined);
+    expect(logCalls).toBe(1);
   });
 
   it("reports unlanded work as undefined", async () => {

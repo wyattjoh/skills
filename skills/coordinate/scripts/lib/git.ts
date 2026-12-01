@@ -297,13 +297,19 @@ export const landedOn = Effect.fn("landedOn")(function* (
   const tip = yield* gitTry(repo, ["rev-parse", "--verify", "-q", branch]);
   if (!tip) return undefined;
   const baseTips: string[] = [];
+  const uniqueBases: string[] = [];
+  const seenBaseTips = new Set<string>();
   for (const base of bases) {
-    baseTips.push((yield* gitTry(repo, ["rev-parse", "--verify", "-q", base])) ?? "?");
+    const baseTip = yield* gitTry(repo, ["rev-parse", "--verify", "-q", base]);
+    baseTips.push(baseTip ?? "?");
+    if (baseTip === undefined || seenBaseTips.has(baseTip)) continue;
+    seenBaseTips.add(baseTip);
+    uniqueBases.push(base);
   }
   const cacheKey = `${repo}\0${tip}\0${baseTips.join("\0")}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey);
   let verdict: Landing | undefined;
-  for (const base of bases) {
+  for (const base of uniqueBases) {
     if (yield* isAncestor(repo, tip, base)) {
       verdict = "ancestor";
       break;
@@ -313,7 +319,7 @@ export const landedOn = Effect.fn("landedOn")(function* (
     cache.set(cacheKey, verdict);
     return verdict;
   }
-  for (const base of bases) {
+  for (const base of uniqueBases) {
     const cherry = yield* gitTry(repo, ["cherry", base, branch]);
     const lines = (cherry ?? "").split("\n").filter((line) => line !== "");
     if (cherry !== undefined && lines.length > 0 && lines.every((line) => line.startsWith("-"))) {
@@ -340,7 +346,7 @@ export const landedOn = Effect.fn("landedOn")(function* (
       break;
     }
   }
-  if (verdict !== undefined) cache.set(cacheKey, verdict);
+  cache.set(cacheKey, verdict);
   return verdict;
 });
 

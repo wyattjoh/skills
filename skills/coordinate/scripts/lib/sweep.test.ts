@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { resolveConfig } from "./config.ts";
 import {
   commitFile,
@@ -13,7 +13,15 @@ import {
   runWith,
   tempDir,
 } from "./fixture.ts";
-import { ok, type RunOutput } from "./proc.ts";
+import {
+  coreStatus,
+  FAKE_CORE,
+  isCoreNameRead,
+  ok,
+  Proc,
+  realProc,
+  type RunOutput,
+} from "./proc.ts";
 import type { RemoteSweepWire } from "./remote-sweep.ts";
 import { real } from "./git.ts";
 import { herdrCorePids, parseLsof, parsePs, type StopOptions } from "./processes.ts";
@@ -617,6 +625,48 @@ describe("remote report batching", () => {
 });
 
 describe("read-only report", () => {
+  it("persists negative landing verdicts without changing the report", async () => {
+    const { repo, wt } = repoWithWorktree();
+    const state = track(tempDir());
+    const cfg = await config(state);
+    const answer = fakes();
+    let cherryCalls = 0;
+    let logCalls = 0;
+    const layer = Layer.succeed(
+      Proc,
+      Proc.of({
+        run: (argv, options) => {
+          if (argv[0] === "git") {
+            if (argv.includes("cherry")) cherryCalls += 1;
+            if (argv.includes("log")) logCalls += 1;
+            return realProc.run(argv, options);
+          }
+          if (isCoreNameRead(argv)) return Effect.succeed(coreStatus(FAKE_CORE));
+          return Effect.succeed(answer(argv));
+        },
+      }),
+    );
+    const runReport = () =>
+      runWith(report(cfg, [repo], { bases: [], keep: [], sizes: false, nowMs: Date.now() }), layer);
+    const firstRows = await runReport();
+    const firstCounts = [cherryCalls, logCalls];
+    expect(firstCounts[0]).toBeGreaterThan(0);
+    expect(firstCounts[1]).toBeGreaterThan(0);
+    expect(firstRows.filter((row) => row.path === real(wt)).map((row) => row.verdict)).toEqual([
+      "ASK",
+    ]);
+    const cached = JSON.parse(
+      readFileSync(join(state, "landing-verdicts.json"), "utf8"),
+    ) as unknown[];
+    expect(cached.some((entry) => Array.isArray(entry) && entry[1] === null)).toBe(true);
+
+    const secondRows = await runReport();
+    expect(secondRows.filter((row) => row.path === real(wt)).map((row) => row.verdict)).toEqual([
+      "ASK",
+    ]);
+    expect([cherryCalls, logCalls]).toEqual(firstCounts);
+  });
+
   it("leaves the fixture's Git object count unchanged after a squash verdict", async () => {
     const { repo, wt } = repoWithWorktree();
     commitFile(wt, "second.txt", "second\n");
