@@ -378,14 +378,14 @@ describe("domainStatus branch commits", () => {
   it("reports a live delegate with no commits without calling it landed", async () => {
     const lines = await liveStatus(false);
     expect(lines[1]).toBe(
-      "  live t2 working ? · wyattjoh/live · no commits yet · PRs unknown · next: delegate: working",
+      "  live t2 working ? · wyattjoh/live · no commits yet · PR discovery unavailable: no remote · next: delegate: working",
     );
   });
 
   it("reports a live delegate with landed commits as ready to sweep", async () => {
     const lines = await liveStatus(true);
     expect(lines[1]).toBe(
-      "  live t2 working ? · wyattjoh/live · PRs unknown · landed (ancestor) · next: coordinator: landed, sweep it",
+      "  live t2 working ? · wyattjoh/live · PR discovery unavailable: no remote · landed (ancestor) · next: coordinator: landed, sweep it",
     );
   });
 });

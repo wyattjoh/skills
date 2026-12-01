@@ -19,7 +19,7 @@ Take the user's ideas, gripes, links and requests for one domain, often half-for
 
 ## The CLI
 
-`coordinate` below means the `coordinate` command when `command -v coordinate` finds it, otherwise `bun $SKILL_DIR/scripts/coordinate.ts`. Briefs, the notify line and anything a delegate runs use the absolute `bun <skill path>/scripts/coordinate.ts`, since a delegate may run another harness or machine. `--help` on each subcommand is the manual for flags and output.
+`coordinate` below means the `coordinate` command when `command -v coordinate` finds it, otherwise `bun "$SKILL_DIR/scripts/coordinate.ts"`. Briefs, the notify line and anything a delegate runs use the absolute `bun <skill path>/scripts/coordinate.ts`, since a delegate may run another harness or machine. `--help` on each subcommand is the manual for flags and output.
 
 - Exit 0 is done, 1 is a refusal (fix what it prints and run again), 2 is a check that could not run. Read every call's exit code and output; a call that never started prints nothing.
 - Run it from a folder that outlives the work, such as the main checkout, not a worktree you are about to remove.
@@ -70,7 +70,7 @@ Invoking this skill is the user's request for delegate sessions and their spaces
 coordinate delegate <name> --item <id> --task "<few words>" --repo <path> --brief <file> [--harness pi|claude] [--role <name>]
 ```
 
-It makes `<repo>/.claude/worktrees/<name>` on `<branch_prefix><name>`, records the delegate on the item and sets it to delegated. `--worktree <path>` starts a fresh session in an existing linked worktree; `--cwd` is for a domain with no repo; `--no-space` uses a tab in your space. `--item` is required from your terminal. Done when the delegate shows a status and `backlog show` lists it under the item.
+It makes `<repo>/.claude/worktrees/<name>` on `<branch_prefix><name>`. The branch prefix defaults to empty; configure `branch_prefix` in coordinate config to add one. It records the delegate on the item and sets it to delegated. `--worktree <path>` starts a fresh session in an existing linked worktree; `--cwd` is for a domain with no repo; `--no-space` uses a tab in your space. `--item` is required from your terminal. Done when the delegate shows a status and `backlog show` lists it under the item.
 
 - **Brief** it from [brief.md](references/brief.md). A skill the user names for the delegate (`pr-review`, `retro`, an implement skill) goes in `--skill <name> --args "..."`, since only a first message can start a user-invoked skill. For a spec use `--skill implement-spec`, for one ticket `--skill implement`, with `--args "<ref>. <rest>"`: `<ref>` is a file path or `<UUID> via Tasks MCP` (look the UUID up to tell a Spec from a Task), and `<rest>` condenses the request plus the decisions and policies that bind the delegate. Pass `--brief` too, with Boundary, Stop points and Report filled.
 - **Harness and role**: `--harness` may be omitted only when the policy has an enabled default; pass `--role` whenever roles are configured (the role picks the model; `--model` overrides it). Read [harness-policy.md](references/harness-policy.md) before changing roles or models, or when policy refuses a launch or resume.

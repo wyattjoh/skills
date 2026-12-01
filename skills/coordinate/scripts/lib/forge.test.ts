@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { failureOf, runWith } from "./fixture.ts";
 import {
   forgeKind,
@@ -14,7 +14,7 @@ import {
   prSummary,
   type PullRequest,
 } from "./forge.ts";
-import { fakeProc, ok } from "./proc.ts";
+import { fakeProc, ok, Proc, SpawnError } from "./proc.ts";
 
 const testdata = (name: string) =>
   readFileSync(join(import.meta.dir, "..", "testdata", name), "utf8");
@@ -129,6 +129,34 @@ describe("listPullRequests", () => {
     expect(fake.calls[0]?.argv.slice(0, 5)).toEqual(["gh", "pr", "list", "-R", "github.com/o/r"]);
     expect(fake.calls[0]?.argv.at(-1)).toBe(
       "number,url,state,headRefName,headRefOid,baseRefName,reviewDecision",
+    );
+  });
+
+  it("diagnoses a missing gh executable as unavailable PR discovery", async () => {
+    const missing = Layer.succeed(
+      Proc,
+      Proc.of({
+        run: (argv) =>
+          Effect.fail(new SpawnError({ argv: [...argv], message: "gh: executable not found" })),
+      }),
+    );
+    const error = await failureOf(
+      listPullRequests({ host: "github.com", slug: "o/r" }, "github"),
+      missing,
+    );
+    expect(error instanceof Error ? error.message : String(error)).toContain(
+      "GitHub PR discovery unavailable: gh: executable not found. Install gh and authenticate with 'gh auth login'",
+    );
+  });
+
+  it("diagnoses failed gh authentication instead of treating it as an empty PR list", async () => {
+    const fake = fakeProc(() => ({ exitCode: 4, stdout: "", stderr: "not logged in" }));
+    const error = await failureOf(
+      listPullRequests({ host: "github.com", slug: "o/r" }, "github"),
+      fake.layer,
+    );
+    expect(error instanceof Error ? error.message : String(error)).toContain(
+      "GitHub PR discovery unavailable: not logged in. Check 'gh auth status' and authenticate with 'gh auth login'",
     );
   });
 

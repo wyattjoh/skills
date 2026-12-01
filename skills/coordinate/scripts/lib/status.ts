@@ -302,7 +302,10 @@ export const domainStatus = Effect.fn("domainStatus")(function* (
       creationBase,
     );
     const open = state.prs.find((pr) => pr.state === "open");
-    const prText = state.prLabel || (prsByRepo.get(repo)?.ok === false ? "PRs unknown" : "no PR");
+    const repoPrs = prsByRepo.get(repo);
+    const prText =
+      state.prLabel ||
+      (repoPrs?.ok === false ? `PR discovery unavailable: ${repoPrs.error}` : "no PR");
     const noCommits =
       state.hasCommits === false
         ? status === "ended"

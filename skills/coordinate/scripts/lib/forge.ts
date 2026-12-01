@@ -265,9 +265,21 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
         ];
   const out = yield* proc
     .run(argv, { timeoutMs: 60_000, env: ENV() })
-    .pipe(Effect.mapError((error) => fail(error.message)));
-  if (kind === "github" && out.exitCode !== 0)
-    return yield* fail((out.stderr || out.stdout).trim().slice(0, 300));
+    .pipe(
+      Effect.mapError((error) =>
+        fail(
+          kind === "github"
+            ? `GitHub PR discovery unavailable: ${error.message}. Install gh and authenticate with 'gh auth login', then retry.`
+            : error.message,
+        ),
+      ),
+    );
+  if (kind === "github" && out.exitCode !== 0) {
+    const detail = (out.stderr || out.stdout).trim().slice(0, 300) || `gh exited ${out.exitCode}`;
+    return yield* fail(
+      `GitHub PR discovery unavailable: ${detail}. Check 'gh auth status' and authenticate with 'gh auth login', then retry.`,
+    );
+  }
   const parsed = yield* Effect.try({
     try: () => (kind === "github" ? parseGhPrs(out.stdout) : parseForgejoPrs(out.stdout)),
     catch: (cause) => fail(`unreadable output: ${String(cause).slice(0, 200)}`),

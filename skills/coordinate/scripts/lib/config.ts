@@ -289,7 +289,7 @@ export const resolveConfig = Effect.fn("resolveConfig")(function* (
     forges: { ...DEFAULT_FORGES, ...file.forges },
     buildOutput: [...DEFAULT_BUILD_OUTPUT, ...(file.build_output ?? [])],
     quietHours: file.quiet_hours ?? 24,
-    branchPrefix: file.branch_prefix ?? "wyattjoh/",
+    branchPrefix: file.branch_prefix ?? "",
   } satisfies Config;
 });
 

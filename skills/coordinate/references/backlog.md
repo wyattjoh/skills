@@ -14,7 +14,7 @@ One JSON document per domain, written only by the `coordinate` CLI through `back
 | `lease`    | The coordinator holding the domain ([leases](#coordinator-leases))                                                             |
 | `edits`    | The user's edits from outside a terminal not yet delivered (see Edits)                                                         |
 
-**Reader version**: `minimumReaderVersion` (missing reads as 1) is checked before anything else; an older CLI refuses with "run `atk sources update skills`, then `coordinate watch --arm`", and its watcher exits. Raise `CURRENT_READER_VERSION` only for an incompatible change such as a new status or required field.
+**Reader version**: `minimumReaderVersion` (missing reads as 1) is checked before anything else; an older CLI refuses with instructions to update coordinate using the installation's own method, then run `coordinate watch --arm`. For Agent Toolkit installs, `atk sources update skills` is an example. The old watcher's process exits. Raise `CURRENT_READER_VERSION` only for an incompatible change such as a new status or required field.
 
 **Policies**: `backlog policy add --md "<policy>" [--wiki <page>]` prints the new id. `--wiki` names a page in the domain wiki or the shared wiki and is refused (nothing written) when neither has it, so write the page first. `policy replace <id>` keeps the id, and the citation unless `--wiki` names another page.
 

@@ -1906,6 +1906,16 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         lastForge = clock();
         const prs = yield* snapshotPrs(config, repos, snapshot.prs);
         lines.push(...prEvents(snapshot.prs, prs.snapshot));
+        lines.push(
+          ...prs.blind.map((repo) => {
+            const separator = repo.indexOf(": ");
+            return watchEvent(
+              "pr-unavailable",
+              { repo: separator < 0 ? repo : repo.slice(0, separator) },
+              separator < 0 ? "PR discovery unavailable" : repo.slice(separator + 2),
+            );
+          }),
+        );
         snapshot.prs = prs.snapshot;
       }
       if (options.owner !== undefined)

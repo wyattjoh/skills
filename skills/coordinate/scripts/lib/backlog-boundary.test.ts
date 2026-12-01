@@ -677,7 +677,7 @@ describe("remote ended records", () => {
     ).layer;
     expect(await runWith(domainStatus(cfg, "app", false, Date.parse(NOW)), layer)).toEqual([
       "app: 0 live delegates, 2 ended",
-      "  far [strix] ended 2026-11-17 · far · PRs unknown · resume: coordinate resume far",
+      "  far [strix] ended 2026-11-17 · far · PR discovery unavailable: no remote · resume: coordinate resume far",
       "  stray [strix] ended 2026-11-17 · stray · repo /home/w/code/other is outside the owned Boundary · resume: coordinate resume stray",
       `repo ${owned.repo}: could not read PRs: no remote`,
     ]);

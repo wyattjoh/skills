@@ -15,12 +15,17 @@ describe("resolveConfig", () => {
     expect(config.forges).toEqual({ "github.com": "github", "codeberg.org": "forgejo" });
     expect(config.buildOutput).toEqual([...DEFAULT_BUILD_OUTPUT]);
     expect(config.quietHours).toBe(24);
-    expect(config.branchPrefix).toBe("wyattjoh/");
+    expect(config.branchPrefix).toBe("");
     expect(config.cores).toBe(8);
     expect(config.maxFleetDelegates).toBe(2);
     expect(config.maxFleetDelegatesOverride).toBe(undefined);
     expect(config.maxFleetDelegatesByMachine).toEqual({});
     expect([config.stateBackend, config.stateHome]).toEqual(["files", undefined]);
+  });
+
+  it("preserves a configured branch prefix", async () => {
+    const config = await resolve({ branch_prefix: "team/" });
+    expect(config.branchPrefix).toBe("team/");
   });
 
   it("selects the herdr-doc backend with its home machine", async () => {

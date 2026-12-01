@@ -186,7 +186,7 @@ describe("delegate --item", () => {
       {
         name: "fix-a",
         session,
-        branch: "wyattjoh/fix-a",
+        branch: "fix-a",
         worktree,
         brief: join(worktree, ".scratch", "BRIEF.md"),
         report: join(worktree, ".scratch", "REPORT.md"),
@@ -476,7 +476,7 @@ describe("delegate --repo worktree setup", () => {
 
     const worktree = join(repo, ".claude", "worktrees", "fix-a");
     expect(g(worktree, "rev-parse", "HEAD")).toBe(defaultSha);
-    expect(lines).toContain(`worktree ${worktree} on wyattjoh/fix-a from main`);
+    expect(lines).toContain(`worktree ${worktree} on fix-a from main`);
     expect(g(repo, "branch", "--show-current")).toBe("feature");
   });
 
@@ -496,7 +496,7 @@ describe("delegate --repo worktree setup", () => {
 
     const worktree = join(repo, ".claude", "worktrees", "fix-a");
     expect(g(worktree, "rev-parse", "HEAD")).toBe(remoteSha);
-    expect(lines).toContain(`worktree ${worktree} on wyattjoh/fix-a from origin/stable`);
+    expect(lines).toContain(`worktree ${worktree} on fix-a from origin/stable`);
     expect(g(repo, "branch", "--show-current")).toBe("feature");
   });
 

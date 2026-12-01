@@ -1786,7 +1786,7 @@ eachBackend("backlog reader version", () => {
     });
     const error = await failureOf(readDocument(cfg, "app"));
     const expected =
-      "this backlog requires coordinate reader version 2; run `atk sources update skills`, then re-arm the watcher with `coordinate watch --arm`";
+      "this backlog requires coordinate reader version 2; update coordinate using the installation's update method, then re-arm the watcher with `coordinate watch --arm` (for Agent Toolkit installs, run `atk sources update skills`)";
     expect(error instanceof BacklogError).toBe(true);
     expect(error instanceof BacklogError ? error.minimumReaderVersion : undefined).toBe(2);
     expect(error instanceof BacklogError ? error.message.endsWith(expected) : false).toBe(true);

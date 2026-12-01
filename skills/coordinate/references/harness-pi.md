@@ -7,7 +7,7 @@ Read this when this session runs in pi and a command reports `watcher unavailabl
 Run one-shot `watch` unawaited (adding `--role manager` in the manager domain) and act on its output when it arrives. It exits on the first event batch, so run it again after handling each batch:
 
 ```js
-$`bun $SKILL_DIR/scripts/coordinate.ts watch`
+$`bun "$SKILL_DIR/scripts/coordinate.ts" watch`
   .timeout(7_200_000)
   .nothrow()
   .then((out) => log(out.stdout));

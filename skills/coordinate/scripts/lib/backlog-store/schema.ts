@@ -21,7 +21,7 @@ const isReaderVersion = (value: unknown): value is number =>
  * @returns A message with the update and watcher restart steps.
  */
 export const readerVersionMessage = (minimumReaderVersion: number): string =>
-  `this backlog requires coordinate reader version ${minimumReaderVersion}; run \`atk sources update skills\`, then re-arm the watcher with \`coordinate watch --arm\``;
+  `this backlog requires coordinate reader version ${minimumReaderVersion}; update coordinate using the installation's update method, then re-arm the watcher with \`coordinate watch --arm\` (for Agent Toolkit installs, run \`atk sources update skills\`)`;
 
 /**
  * The required reader version when it exceeds this reader's support. Documents from before this

@@ -43,6 +43,7 @@ import {
   prEvents,
   renderEvent,
   statusBeat,
+  snapshotPrs,
   watch,
   withoutEndedGone,
   type IdleReminder,
@@ -356,6 +357,34 @@ describe("idleEvents", () => {
         { delegate: "unasked", address: "t3", age: "0m" },
         "read its REPORT.md and give it a next step or end it",
       ),
+    ]);
+  });
+});
+
+describe("snapshotPrs", () => {
+  it("keeps the last PR state when gh discovery fails and reports why the repo is blind", async () => {
+    const state = tempDir("coordinate-pr-watch-");
+    made.push(state);
+    const config = await Effect.runPromise(
+      resolveConfig(
+        {
+          state_dir: state,
+          backlog_dir: join(state, "backlogs"),
+          forges: { "github.com": "github" },
+        },
+        "/c",
+      ),
+    );
+    const previous = { "github.com/o/r#7": seenPr("open") };
+    const fake = fakeProc((argv) => {
+      if (argv[0] === "git") return ok("git@github.com:o/r.git\\n");
+      if (argv[0] === "gh") return { exitCode: 1, stdout: "", stderr: "not logged in" };
+      return ok();
+    });
+    const result = await runWith(snapshotPrs(config, ["/repo"], previous), fake.layer);
+    expect(result.snapshot).toEqual(previous);
+    expect(result.blind).toEqual([
+      "/repo: GitHub PR discovery unavailable: not logged in. Check 'gh auth status' and authenticate with 'gh auth login', then retry.",
     ]);
   });
 });
@@ -988,7 +1017,7 @@ describe("watch reader version", () => {
       fakeProc(quietHc).layer,
     );
     const expected =
-      "this backlog requires coordinate reader version 2; run `atk sources update skills`, then re-arm the watcher with `coordinate watch --arm`";
+      "this backlog requires coordinate reader version 2; update coordinate using the installation's update method, then re-arm the watcher with `coordinate watch --arm` (for Agent Toolkit installs, run `atk sources update skills`)";
     expect(error instanceof Error ? error.message.endsWith(expected) : false).toBe(true);
   });
 });
