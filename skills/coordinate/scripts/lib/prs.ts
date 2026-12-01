@@ -9,7 +9,15 @@ import {
   type PullRequest,
   type RepoRef,
 } from "./forge.ts";
-import { gitTry, hasCommitsSince, isAncestor, type Landing, landedOn, remoteUrl } from "./git.ts";
+import {
+  gitTry,
+  hasCommitsSince,
+  isAncestor,
+  type Landing,
+  type LandingVerdicts,
+  landedOn,
+  remoteUrl,
+} from "./git.ts";
 
 /**
  * A checkout's pull requests, or why they could not be read. Never a silent empty list.
@@ -17,6 +25,12 @@ import { gitTry, hasCommitsSince, isAncestor, type Landing, landedOn, remoteUrl 
 export type RepoPrs =
   | { ok: true; repo: string; ref: RepoRef; kind: string; prs: PullRequest[] }
   | { ok: false; repo: string; error: string };
+
+/** Run repository-scoped forge work with a small concurrency bound. */
+export const forEachRepo = <A, E, R>(
+  repos: readonly string[],
+  f: (repo: string) => Effect.Effect<A, E, R>,
+): Effect.Effect<readonly A[], E, R> => Effect.forEach(f, { concurrency: 4 })(repos);
 
 /**
  * Read a checkout's pull requests from the forge its remote names.
@@ -74,6 +88,7 @@ export const branchState = Effect.fn("branchState")(function* (
   bases: readonly string[],
   prs: readonly PullRequest[],
   creationBase: string | undefined = undefined,
+  landingVerdicts: LandingVerdicts | undefined = undefined,
 ) {
   const tip = yield* gitTry(repo, ["rev-parse", "--verify", "-q", `refs/heads/${branch}`]);
   if (!tip)
@@ -93,7 +108,7 @@ export const branchState = Effect.fn("branchState")(function* (
       ? undefined
       : summary.state === "merged"
         ? "pr-merged"
-        : yield* landedOn(repo, branch, bases, creationBase, hasCommits);
+        : yield* landedOn(repo, branch, bases, creationBase, hasCommits, landingVerdicts);
   return {
     tip,
     hasCommits,

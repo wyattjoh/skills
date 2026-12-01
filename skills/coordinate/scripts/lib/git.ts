@@ -239,6 +239,10 @@ export const defaultBases = Effect.fn("defaultBases")(function* (
  */
 export type Landing = "ancestor" | "rebase" | "squash";
 
+export type LandingVerdicts = Map<string, Landing | undefined>;
+
+const landingVerdicts: LandingVerdicts = new Map();
+
 /**
  * Whether a branch's work is already on one of the bases: as an ancestor (fast-forward or merge commit),
  * as patch-equivalent commits (rebase merge, via `git cherry`), or as one squashed commit whose patch
@@ -256,17 +260,36 @@ export const landedOn = Effect.fn("landedOn")(function* (
   bases: readonly string[],
   creationBase: string | undefined = undefined,
   hasCommits: boolean | undefined = undefined,
+  cache: LandingVerdicts = landingVerdicts,
 ) {
   if ((hasCommits ?? (yield* hasCommitsSince(repo, branch, creationBase))) !== true)
     return undefined;
+  const tip = yield* gitTry(repo, ["rev-parse", "--verify", "-q", branch]);
+  if (!tip) return undefined;
+  const baseTips: string[] = [];
   for (const base of bases) {
-    if (yield* isAncestor(repo, branch, base)) return "ancestor" satisfies Landing;
+    baseTips.push((yield* gitTry(repo, ["rev-parse", "--verify", "-q", base])) ?? "?");
+  }
+  const cacheKey = `${repo}\0${tip}\0${baseTips.join("\0")}`;
+  if (cache.has(cacheKey)) return cache.get(cacheKey);
+  let verdict: Landing | undefined;
+  for (const base of bases) {
+    if (yield* isAncestor(repo, tip, base)) {
+      verdict = "ancestor";
+      break;
+    }
+  }
+  if (verdict !== undefined) {
+    cache.set(cacheKey, verdict);
+    return verdict;
   }
   for (const base of bases) {
     const cherry = yield* gitTry(repo, ["cherry", base, branch]);
     const lines = (cherry ?? "").split("\n").filter((line) => line !== "");
-    if (cherry !== undefined && lines.length > 0 && lines.every((line) => line.startsWith("-")))
-      return "rebase" satisfies Landing;
+    if (cherry !== undefined && lines.length > 0 && lines.every((line) => line.startsWith("-"))) {
+      verdict = "rebase";
+      break;
+    }
     const mergeBase = yield* gitTry(repo, ["merge-base", base, branch]);
     if (!mergeBase) continue;
     const tree = yield* gitTry(repo, ["rev-parse", `${branch}^{tree}`]);
@@ -289,9 +312,13 @@ export const landedOn = Effect.fn("landedOn")(function* (
     ]);
     if (!squashed) continue;
     const squashCherry = yield* gitTry(repo, ["cherry", base, squashed]);
-    if (squashCherry?.startsWith("-")) return "squash" satisfies Landing;
+    if (squashCherry?.startsWith("-")) {
+      verdict = "squash";
+      break;
+    }
   }
-  return undefined;
+  if (verdict !== undefined) cache.set(cacheKey, verdict);
+  return verdict;
 });
 
 /**

@@ -94,6 +94,51 @@ describe("landedOn", () => {
     expect(await runWith(landedOn(r, "fresh", ["main"]))).toBe(undefined);
   });
 
+  it("reuses landing verdicts while branch and base tips are unchanged", async () => {
+    const r = repo();
+    g(r, "checkout", "-q", "-b", "cached");
+    commitFile(r, "cached.txt", "cached\n");
+    const cachedTip = g(r, "rev-parse", "cached");
+    g(r, "checkout", "-q", "main");
+    commitFile(r, "other.txt", "other\n");
+    g(r, "cherry-pick", cachedTip);
+    let cherryCalls = 0;
+    const layer = Layer.succeed(
+      Proc,
+      Proc.of({
+        run: (argv, options) => {
+          if (argv.includes("cherry")) cherryCalls += 1;
+          return realProc.run(argv, options);
+        },
+      }),
+    );
+    expect(await runWith(landedOn(r, "cached", ["main"]), layer)).toBe("rebase");
+    const callsAfterFirstVerdict = cherryCalls;
+    expect(callsAfterFirstVerdict).toBeGreaterThan(0);
+    expect(await runWith(landedOn(r, "cached", ["main"]), layer)).toBe("rebase");
+    expect(cherryCalls).toBe(callsAfterFirstVerdict);
+  });
+
+  it("does not cache an unknown landing verdict", async () => {
+    const r = repo();
+    g(r, "checkout", "-q", "-b", "unknown");
+    commitFile(r, "unknown.txt", "unknown\n");
+    let cherryCalls = 0;
+    const layer = Layer.succeed(
+      Proc,
+      Proc.of({
+        run: (argv, options) => {
+          if (argv.includes("cherry")) cherryCalls += 1;
+          return realProc.run(argv, options);
+        },
+      }),
+    );
+    expect(await runWith(landedOn(r, "unknown", ["main"]), layer)).toBe(undefined);
+    const afterFirst = cherryCalls;
+    expect(await runWith(landedOn(r, "unknown", ["main"]), layer)).toBe(undefined);
+    expect(cherryCalls).toBeGreaterThan(afterFirst);
+  });
+
   it("reports unlanded work as undefined", async () => {
     const r = repo();
     g(r, "checkout", "-q", "-b", "wip");

@@ -1027,7 +1027,7 @@ eachBackend("coordinate CLI parity", () => {
       {
         exit: 0,
         stdout:
-          "labelled t1: fleet.role=coordinator fleet.domain=app\\ncreated backlog <state>/backlogs/app.json\\nwatcher starting (t-watch)\\nharness policy revision 0 (<state>/delegate-harness-policy.json)\\nglobal (legacy): enabled pi, claude; default none\\ndomain app (inherit): enabled pi, claude; default none\\n\\napp: 0 live delegates, 0 ended\\n\\nsweep:\\nnothing to sweep: no worktrees, landed branches, stale scratch or stray processes\\n\\nno delegate of app has been quiet for 24h\\nshort name coordinate unavailable: <state>/home/.local/bin is not on PATH; add it and run coordinate start again\\n",
+          "labelled t1: fleet.role=coordinator fleet.domain=app\\ncreated backlog <state>/backlogs/app.json\\nwatcher starting (t-watch)\\nharness policy revision 0 (<state>/delegate-harness-policy.json)\\nglobal (legacy): enabled pi, claude; default none\\ndomain app (inherit): enabled pi, claude; default none\\n\\napp: 0 live delegates, 0 ended\\n\\nsweep:\\nrun coordinate sweep report for the full worktree and branch review\\n\\nno delegate of app has been quiet for 24h\\nshort name coordinate unavailable: <state>/home/.local/bin is not on PATH; add it and run coordinate start again\\n",
         stderr: "",
       },
       {

@@ -30,7 +30,7 @@ Take the user's ideas, gripes, links and requests for one domain, often half-for
 
 ## Start
 
-Run `coordinate start <domain>`. It labels this terminal, creates the backlog if missing, takes the domain's coordinator lease, arms the watcher, and prints status, the sweep report and quiet delegates. While another coordinator holds a live lease it refuses and names that terminal: go there, or start once the lease lapses ([leases](references/backlog.md#coordinator-leases)). A legacy Markdown backlog it names is context only; record what still matters through the commands.
+Run `coordinate start <domain>`. It labels this terminal, creates the backlog if missing, takes the domain's coordinator lease, arms the watcher, and prints status, quiet delegates and a pointer to `coordinate sweep report` (it no longer runs the full sweep). While another coordinator holds a live lease it refuses and names that terminal: go there, or start once the lease lapses ([leases](references/backlog.md#coordinator-leases)). A legacy Markdown backlog it names is context only; record what still matters through the commands.
 
 - **Boundary**: `coordinate backlog boundary add <path>` for each repo or folder the domain owns, `--adjacent` for ones it only reads. Only owned paths feed status, watch and sweep. Ask once when either list is unclear. Done when `backlog show` lists both and the user has seen them in two lines.
 - Read every open item and finding in `backlog show`. Set the focus with `coordinate backlog focus --md "<what the domain is doing now>"` and keep it current; it also titles your tab.
@@ -128,7 +128,7 @@ A status question ("sitrep", "where are we") gets `coordinate status` and at mos
 
 ## Clean up
 
-Sweep at Start, after compaction, when the watcher fires, and in the turn a task finishes (integrated, delivered, dismissed or parked); [sweep.md](references/sweep.md) says what each verdict asks of you. `coordinate end <name>` also stops what the delegate left running and prints it. `coordinate end --list-idle` lists delegates quiet for a day to end; `coordinate resume <name>` brings one back when a review or answer arrives.
+Run `coordinate sweep report` after Start, after compaction, when the watcher fires, and in the turn a task finishes (integrated, delivered, dismissed or parked); [sweep.md](references/sweep.md) says what each verdict asks of you. `coordinate end <name>` also stops what the delegate left running and prints it. `coordinate end --list-idle` lists delegates quiet for a day to end; `coordinate resume <name>` brings one back when a review or answer arrives.
 
 ## Backlog
 

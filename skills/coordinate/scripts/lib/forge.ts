@@ -221,7 +221,7 @@ const ENV = (): Record<string, string> => ({ ...process.env }) as Record<string,
  * The user's pull requests in a repository, newest first.
  * @param repo Repository.
  * @param kind Forge kind.
- * @param withChecks Also fetch Forgejo check state for open PRs (one call each).
+ * @param withChecks Also fetch check state for open PRs.
  * @returns Pull requests.
  */
 export const listPullRequests = Effect.fn("listPullRequests")(function* (
@@ -247,7 +247,7 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
           "--limit",
           "200",
           "--json",
-          "number,url,state,headRefName,headRefOid,baseRefName,reviewDecision,statusCheckRollup",
+          "number,url,state,headRefName,headRefOid,baseRefName,reviewDecision",
         ]
       : [
           "forgejo",
@@ -273,32 +273,57 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
     catch: (cause) => fail(`unreadable output: ${String(cause).slice(0, 200)}`),
   });
   if (!Array.isArray(parsed)) return yield* fail(parsed.error);
-  if (kind !== "forgejo" || !withChecks) return parsed;
-  return yield* Effect.forEach(parsed, (pr) =>
-    pr.state !== "open"
-      ? Effect.succeed(pr)
-      : proc
+  if (!withChecks) return parsed;
+  return yield* Effect.forEach(
+    parsed,
+    (pr) => {
+      if (pr.state !== "open") return Effect.succeed(pr);
+      if (kind === "github")
+        return proc
           .run(
-            [
-              "forgejo",
-              "--agent",
-              "pr",
-              "checks",
-              String(pr.number),
-              "--host",
-              repo.host,
-              "--repo",
-              repo.slug,
-            ],
+            ["gh", "pr", "view", String(pr.number), "-R", label, "--json", "statusCheckRollup"],
             {
               timeoutMs: 30_000,
               env: ENV(),
             },
           )
           .pipe(
-            Effect.map((checks) => ({ ...pr, checks: parseForgejoChecks(checks.stdout) })),
+            Effect.flatMap((result) =>
+              Effect.try({
+                try: () => {
+                  const response = Schema.decodeUnknownSync(
+                    Schema.Struct({
+                      statusCheckRollup: Schema.optionalKey(Schema.NullOr(Schema.Array(GhCheck))),
+                    }),
+                  )(JSON.parse(result.stdout));
+                  return { ...pr, checks: ghChecks(response.statusCheckRollup) };
+                },
+                catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+              }),
+            ),
             Effect.catch(() => Effect.succeed(pr)),
-          ),
+          );
+      return proc
+        .run(
+          [
+            "forgejo",
+            "--agent",
+            "pr",
+            "checks",
+            String(pr.number),
+            "--host",
+            repo.host,
+            "--repo",
+            repo.slug,
+          ],
+          { timeoutMs: 30_000, env: ENV() },
+        )
+        .pipe(
+          Effect.map((checks) => ({ ...pr, checks: parseForgejoChecks(checks.stdout) })),
+          Effect.catch(() => Effect.succeed(pr)),
+        );
+    },
+    { concurrency: 4 },
   );
 });
 

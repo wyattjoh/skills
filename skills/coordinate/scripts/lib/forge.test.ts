@@ -127,6 +127,40 @@ describe("listPullRequests", () => {
     );
     expect(prs.length).toBe(2);
     expect(fake.calls[0]?.argv.slice(0, 5)).toEqual(["gh", "pr", "list", "-R", "github.com/o/r"]);
+    expect(fake.calls[0]?.argv.at(-1)).toBe(
+      "number,url,state,headRefName,headRefOid,baseRefName,reviewDecision",
+    );
+  });
+
+  it("fetches GitHub checks only for open PRs, after listing without rollups", async () => {
+    const fake = fakeProc((argv) =>
+      argv[2] === "view"
+        ? ok('{"statusCheckRollup":[{"conclusion":"SUCCESS","status":"COMPLETED"}]}')
+        : ok(testdata("gh-pr-list.json")),
+    );
+    const prs = await runWith(
+      listPullRequests({ host: "github.com", slug: "o/r" }, "github", true),
+      fake.layer,
+    );
+    expect(prs.map((item) => item.checks)).toEqual(["pass", "pass"]);
+    expect(fake.calls.map((call) => call.argv.slice(0, 3))).toEqual([
+      ["gh", "pr", "list"],
+      ["gh", "pr", "view"],
+    ]);
+    expect(fake.calls[0]?.argv.at(-1)).not.toContain("statusCheckRollup");
+  });
+
+  it("keeps the PR when GitHub check output is invalid", async () => {
+    const fake = fakeProc((argv) =>
+      argv[2] === "view"
+        ? ok('{"statusCheckRollup":[{"conclusion":42}]}')
+        : ok(testdata("gh-pr-list.json")),
+    );
+    const prs = await runWith(
+      listPullRequests({ host: "github.com", slug: "o/r" }, "github", true),
+      fake.layer,
+    );
+    expect(prs.map((item) => item.checks)).toEqual(["pass", "pass"]);
   });
 
   it("fetches forgejo checks for open PRs only", async () => {

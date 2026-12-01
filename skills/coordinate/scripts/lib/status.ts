@@ -11,7 +11,7 @@ import { currentBranch, defaultBases, mainCheckout } from "./git.ts";
 import { requireBacklog } from "./lifecycle.ts";
 import { readSession, type SessionState } from "./sessions.ts";
 import { optionUnlessOffline } from "./state-store.ts";
-import { branchState, type RepoPrs, repoPullRequests } from "./prs.ts";
+import { branchState, forEachRepo, type RepoPrs, repoPullRequests } from "./prs.ts";
 import { watcherInfo, watcherInfoLine, type WatcherInfo } from "./watch-terminal.ts";
 
 const age = (fromMs: number | undefined, nowMs: number): string => {
@@ -249,11 +249,18 @@ export const domainStatus = Effect.fn("domainStatus")(function* (
       machineOf(delegate) === undefined ? yield* repoOf(delegate.cwd) : undefined,
     );
 
+  const repoResults = yield* forEachRepo(owned, (repo) =>
+    Effect.gen(function* () {
+      const prs = yield* repoPullRequests(config, repo, true);
+      const bases = yield* defaultBases(repo, []);
+      return [repo, prs, bases] as const;
+    }),
+  );
   const prsByRepo = new Map<string, RepoPrs>();
   const basesByRepo = new Map<string, string[]>();
-  for (const repo of owned) {
-    prsByRepo.set(repo, yield* repoPullRequests(config, repo, true));
-    basesByRepo.set(repo, yield* defaultBases(repo, []));
+  for (const [repo, prs, bases] of repoResults) {
+    prsByRepo.set(repo, prs);
+    basesByRepo.set(repo, bases);
   }
   const prsOf = (repo: string | undefined) => {
     const found = repo ? prsByRepo.get(repo) : undefined;

@@ -624,17 +624,7 @@ const startCommand = Command.make(
         lines.push(
           "",
           "sweep:",
-          ...renderRows(
-            yield* Effect.gen(function* () {
-              const repos = yield* domainRepos(config, domain);
-              return yield* report(
-                config,
-                repos,
-                { bases: [], keep: [], sizes: false, nowMs: Date.now() },
-                yield* domainRemotes(config, domain, repos),
-              );
-            }),
-          ),
+          "run coordinate sweep report for the full worktree and branch review",
         );
         lines.push("", ...(yield* listIdle(config, domain, Date.now())));
         lines.push(...(yield* pathWrapper(SKILL_DIR)));

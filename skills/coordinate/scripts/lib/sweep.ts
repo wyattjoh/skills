@@ -1,4 +1,12 @@
-import { existsSync, lstatSync, readdirSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Effect } from "effect";
@@ -19,6 +27,7 @@ import {
   real,
   statusLines,
   unsavedCommits,
+  type LandingVerdicts,
   type Worktree,
   worktrees,
 } from "./git.ts";
@@ -35,9 +44,17 @@ import {
   stopProcesses,
 } from "./processes.ts";
 import { Proc } from "./proc.ts";
-import { branchState, repoPullRequests, type RepoPrs } from "./prs.ts";
+import {
+  branchState,
+  forEachRepo,
+  repoPullRequests,
+  type BranchState,
+  type RepoPrs,
+} from "./prs.ts";
+import { prSummary, type PullRequest } from "./forge.ts";
 import { copyScratch } from "./remote-fetch.ts";
 import { remoteFolderExists, remoteProc } from "./remote-launch.ts";
+import { shellWord, UNSET_GIT } from "./git-env.ts";
 
 /**
  * SAFE: remove now. CLOSE: finished but a session still runs there. ASK: work would be lost.
@@ -104,6 +121,7 @@ export type SweepContext = {
   ended: Set<string>;
   creationBases: Map<string, string>;
   remotes: RemotePlace[];
+  landingVerdicts: LandingVerdicts;
 };
 
 /**
@@ -253,14 +271,17 @@ export const context = Effect.fn("sweepContext")(function* (
   keep: readonly string[],
   remotes: readonly RemoteCheckout[] = [],
 ) {
+  const repoResults = yield* forEachRepo(repos, (repo) =>
+    Effect.gen(function* () {
+      const [bases, prs] = yield* Effect.all(
+        [defaultBases(repo, extraBases), repoPullRequests(config, repo)],
+        { concurrency: "unbounded" },
+      );
+      return [repo, { bases, prs }] as const;
+    }),
+  );
   const seen = yield* observe();
-  const map = new Map<string, { bases: string[]; prs: RepoPrs }>();
-  for (const repo of repos) {
-    map.set(repo, {
-      bases: yield* defaultBases(repo, extraBases),
-      prs: yield* repoPullRequests(config, repo),
-    });
-  }
+  const map = new Map(repoResults);
   const endedRecords = (yield* readEnded(config.stateDir)).records;
   const machineOf = yield* endedRecordMachines(endedRecords);
   const keyOf = (record: EndedRecord): string => {
@@ -277,6 +298,21 @@ export const context = Effect.fn("sweepContext")(function* (
   );
   const places: RemotePlace[] = [];
   for (const remote of remotes) places.push(yield* readRemote(remote, extraBases));
+  const landingVerdicts: LandingVerdicts = new Map();
+  const landingCachePath = join(config.stateDir, "landing-verdicts.json");
+  try {
+    const stored: unknown = JSON.parse(readFileSync(landingCachePath, "utf8"));
+    if (Array.isArray(stored))
+      for (const entry of stored)
+        if (
+          Array.isArray(entry) &&
+          typeof entry[0] === "string" &&
+          (entry[1] === "ancestor" || entry[1] === "rebase" || entry[1] === "squash")
+        )
+          landingVerdicts.set(entry[0], entry[1]);
+  } catch {
+    // Missing or malformed cache starts empty; the report recomputes its verdicts.
+  }
   return {
     ...seen,
     repos: map,
@@ -284,6 +320,7 @@ export const context = Effect.fn("sweepContext")(function* (
     ended,
     creationBases,
     remotes: places,
+    landingVerdicts,
   } satisfies SweepContext;
 });
 
@@ -298,11 +335,20 @@ const label = (entries: readonly Held[]): string[] =>
  * @param remote The checkout on another machine it belongs to; its git and processes are read there.
  * @returns Its row.
  */
+type RemoteFacts = {
+  processPath: string;
+  exists: boolean;
+  dirty: string[] | undefined;
+  unsaved: number | undefined;
+  branchState: BranchState | undefined;
+};
+
 const judgeWorktree = Effect.fn("judgeWorktree")(function* (
   repo: string,
   worktree: Worktree,
   ctx: SweepContext,
   remote: RemotePlace | undefined = undefined,
+  facts: RemoteFacts | undefined = undefined,
 ) {
   const local = ctx.repos.get(remote?.repo ?? repo);
   const info =
@@ -315,21 +361,38 @@ const judgeWorktree = Effect.fn("judgeWorktree")(function* (
   const machine = remote?.machine;
   const path = remote === undefined ? real(worktree.path) : worktree.path.replace(/\/+$/, "");
   const processPath =
-    remote === undefined ? path : (yield* remoteRealPath(remote.machine, path)).trim();
+    facts?.processPath ??
+    (remote === undefined ? path : (yield* remoteRealPath(remote.machine, path)).trim());
   const key = placeKey(machine, path);
   const there =
-    remote === undefined
+    facts?.exists ??
+    (remote === undefined
       ? existsSync(path)
       : yield* remoteFolderExists(remote.machine, path).pipe(
           Effect.catch(() => Effect.succeed(true)),
-        );
+        ));
   const branch = worktree.branch;
   const prs = info.prs.ok ? info.prs.prs : [];
-  const state = branch
-    ? yield* onPlace(remote, branchState(repo, branch, info.bases, prs, ctx.creationBases.get(key)))
-    : undefined;
-  const dirty = there ? yield* onPlace(remote, statusLines(path)) : undefined;
-  const unsaved = there ? yield* onPlace(remote, unsavedCommits(path, info.bases)) : undefined;
+  const state =
+    branch === undefined
+      ? undefined
+      : facts === undefined
+        ? yield* onPlace(
+            remote,
+            branchState(
+              repo,
+              branch,
+              info.bases,
+              prs,
+              ctx.creationBases.get(key),
+              ctx.landingVerdicts,
+            ),
+          )
+        : facts.branchState;
+  const dirty = facts?.dirty ?? (there ? yield* onPlace(remote, statusLines(path)) : undefined);
+  const unsaved =
+    facts?.unsaved ??
+    (there ? yield* onPlace(remote, unsavedCommits(path, info.bases)) : undefined);
   const gone = !there;
   const gitFailed = there && (dirty === undefined || unsaved === undefined);
   // A remote branch fetched and landed here: its exact tip is on a base of the repo on this machine,
@@ -480,7 +543,7 @@ export const landedBranches = Effect.fn("landedBranches")(function* (
   for (const line of refs.split("\n").filter(Boolean)) {
     const [branch = "", sha = ""] = line.split(" ");
     if (checkedOut.has(branch) || baseNames.has(branch) || PROTECTED_BRANCHES.has(branch)) continue;
-    const state = yield* branchState(repo, branch, bases, prs);
+    const state = yield* branchState(repo, branch, bases, prs, undefined, ctx.landingVerdicts);
     if (state.prState === "open" || state.landed === undefined) continue;
     found.push({
       branch,
@@ -595,6 +658,20 @@ export const report = Effect.fn("sweepReport")(function* (
     for (const remote of ctx.remotes.filter((candidate) => candidate.repo === repo))
       rows.push(...(yield* remoteRows(remote, ctx)));
   }
+  const landingCachePath = join(config.stateDir, "landing-verdicts.json");
+  try {
+    mkdirSync(config.stateDir, { recursive: true });
+    const temporary = `${landingCachePath}.${process.pid}.tmp`;
+    writeFileSync(
+      temporary,
+      `${JSON.stringify(
+        [...ctx.landingVerdicts].filter(([, verdict]) => verdict !== undefined).slice(-10_000),
+      )}\n`,
+    );
+    renameSync(temporary, landingCachePath);
+  } catch {
+    // A cache write failure must not make a read-only sweep fail.
+  }
   return rows.toSorted((a, b) => ORDER[a.verdict] - ORDER[b.verdict]);
 });
 
@@ -606,6 +683,148 @@ const infoRow = (text: string): Row[] => [{ verdict: "INFO", path: undefined, st
  * @param ctx Sweep context.
  * @returns Rows, or one INFO row when the machine or git there did not answer.
  */
+const decodeBase64 = (value: string) => Buffer.from(value, "base64").toString("utf8");
+
+export const remoteFacts = Effect.fn("remoteFacts")(function* (
+  remote: RemotePlace,
+  worktreeList: readonly Worktree[],
+  bases: readonly string[],
+  prs: readonly PullRequest[] = [],
+  creationBases: ReadonlyMap<string, string> = new Map(),
+  execOn: typeof hc.execOn = hc.execOn,
+) {
+  const paths = worktreeList
+    .filter((worktree) => !worktree.prunable)
+    .map((worktree) => worktree.path);
+  if (paths.length === 0) return new Map<string, RemoteFacts>();
+  const baseArgs = bases.map(shellWord).join(" ");
+  const commands = paths.map((path) => {
+    const quoted = shellWord(path);
+    const worktree = worktreeList.find((candidate) => candidate.path === path);
+    const branch = worktree?.branch;
+    const creationBase = branch ? creationBases.get(placeKey(remote.machine, path)) : undefined;
+    const branchWord = shellWord(branch ?? "");
+    const creationWord = shellWord(creationBase ?? "");
+    const basesWord = bases.map(shellWord).join(" ");
+    const prChecks = prs
+      .map((pr, index) => {
+        if (!branch) return "";
+        if (pr.state === "open" && pr.headRef === branch)
+          return `if [ -n "$tip" ]; then matched="$matched ${index}"; fi`;
+        if (pr.headSha === "") return "";
+        const head = shellWord(pr.headSha);
+        if (pr.headRef === branch && pr.state !== "open")
+          return `if [ -n "$tip" ] && { [ "$tip" = ${head} ] || git -C "$path" merge-base --is-ancestor "$tip" ${head} >/dev/null 2>&1; }; then matched="$matched ${index}"; fi`;
+        return `if [ -n "$tip" ] && [ "$tip" = ${head} ]; then matched="$matched ${index}"; fi`;
+      })
+      .filter(Boolean);
+    const landingScript = [
+      "landed=",
+      'if [ "$has_commits" = 1 ]; then',
+      `  for base in ${basesWord}; do`,
+      '    if git -C "$path" merge-base --is-ancestor "$branch" "$base" >/dev/null 2>&1; then landed=ancestor; break; fi',
+      "  done",
+      '  if [ -z "$landed" ]; then',
+      `    for base in ${basesWord}; do`,
+      '      cherry=$(git -C "$path" cherry "$base" "$branch" 2>/dev/null) || continue',
+      '      if [ -n "$cherry" ] && printf "%s\\n" "$cherry" | awk \'$1 != "-" { bad=1 } END { exit bad }\'; then landed=rebase; break; fi',
+      '      merge_base=$(git -C "$path" merge-base "$base" "$branch" 2>/dev/null) || continue',
+      '      tree=$(git -C "$path" rev-parse "$branch^{tree}" 2>/dev/null) || continue',
+      '      base_tree=$(git -C "$path" rev-parse "$merge_base^{tree}" 2>/dev/null) || continue',
+      '      [ "$tree" = "$base_tree" ] && continue',
+      '      squashed=$(git -C "$path" -c user.name=coordinate -c user.email=coordinate@localhost commit-tree "$tree" -p "$merge_base" -m squash 2>/dev/null) || continue',
+      '      squash_cherry=$(git -C "$path" cherry "$base" "$squashed" 2>/dev/null) || continue',
+      '      case "$squash_cherry" in -* ) landed=squash; break;; esac',
+      "    done",
+      "  fi",
+      "fi",
+    ];
+    return [
+      `path=${quoted}`,
+      `branch=${branchWord}`,
+      `creation=${creationWord}`,
+      'encoded=$(printf "%s" "$path" | base64 | tr -d "\\n")',
+      'if [ -d "$path" ]; then',
+      '  real=$(cd "$path" && pwd -P) || real=$path',
+      '  dirty=$(git -C "$path" status --porcelain 2>/dev/null) || dirty=__ERROR__',
+      `  unsaved=$(git -C "$path" rev-list --count HEAD --not --remotes ${baseArgs} 2>/dev/null) || unsaved=__ERROR__`,
+      "  tip=",
+      "  has_commits=?",
+      "  landed=",
+      "  matched=",
+      '  if [ -n "$branch" ]; then',
+      '    tip=$(git -C "$path" rev-parse --verify -q "refs/heads/$branch" 2>/dev/null) || tip=',
+      '    if [ -n "$tip" ]; then',
+      '      if [ -z "$creation" ]; then creation=$(git -C "$path" reflog show --format=%H "refs/heads/$branch" 2>/dev/null | tail -n 1); fi',
+      '      if [ -n "$creation" ]; then',
+      '        count=$(git -C "$path" rev-list --count "$creation..refs/heads/$branch" 2>/dev/null) || count=__ERROR__',
+      '        case "$count" in *[!0-9]*|"") has_commits=?;; 0) has_commits=0;; *) has_commits=1;; esac',
+      "      fi",
+      "    fi",
+      ...prChecks.map((line) => `    ${line}`),
+      ...landingScript.map((line) => `    ${line}`),
+      "  fi",
+      '  printf "%s\\t1\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" "$encoded" "$(printf "%s" "$real" | base64 | tr -d "\\n")" "$(printf "%s" "$dirty" | base64 | tr -d "\\n")" "$unsaved" "$(printf "%s" "$tip" | base64 | tr -d "\\n")" "$has_commits" "$landed" "$(printf "%s" "$matched" | base64 | tr -d "\\n")"',
+      'else printf "%s\\t0\\t%s\\t%s\\t%s\\t\\t?\\t\\t\\n" "$encoded" "$encoded" "" ""; fi',
+    ].join("\n");
+  });
+  const output = yield* execOn(remote.machine, `${UNSET_GIT}\n${commands.join("\n")}`, 60);
+  const result = new Map<string, RemoteFacts>();
+  for (const line of output.split("\n").filter(Boolean)) {
+    const [
+      encodedPath = "",
+      exists = "0",
+      encodedReal = "",
+      encodedDirty = "",
+      unsaved = "",
+      encodedTip = "",
+      hasCommits = "?",
+      landed = "",
+      encodedMatched = "",
+    ] = line.split("\t");
+    const path = decodeBase64(encodedPath);
+    const dirtyText = encodedDirty === "" ? "" : decodeBase64(encodedDirty);
+    result.set(path, {
+      processPath: decodeBase64(encodedReal),
+      exists: exists === "1",
+      dirty:
+        exists !== "1" || dirtyText === "__ERROR__"
+          ? undefined
+          : dirtyText.split("\n").filter(Boolean),
+      unsaved:
+        exists !== "1" || unsaved === "" || unsaved === "__ERROR__" ? undefined : Number(unsaved),
+      branchState: (() => {
+        const tip = decodeBase64(encodedTip) || undefined;
+        if (!tip) return undefined;
+        const matchedIndices = decodeBase64(encodedMatched)
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+          .map(Number);
+        const matched = matchedIndices.flatMap((index) => (prs[index] ? [prs[index]] : []));
+        const summary = prSummary(matched);
+        const commits = hasCommits === "1" ? true : hasCommits === "0" ? false : undefined;
+        return {
+          tip,
+          hasCommits: commits,
+          prs: matched,
+          prState: summary.state,
+          prLabel: summary.label,
+          landed:
+            commits !== true
+              ? undefined
+              : summary.state === "merged"
+                ? "pr-merged"
+                : landed === "ancestor" || landed === "rebase" || landed === "squash"
+                  ? landed
+                  : undefined,
+        } satisfies BranchState;
+      })(),
+    });
+  }
+  return result;
+});
+
 const remoteRows = Effect.fn("remoteRows")(function* (remote: RemotePlace, ctx: SweepContext) {
   if (remote.down !== undefined)
     return infoRow(
@@ -618,8 +837,17 @@ const remoteRows = Effect.fn("remoteRows")(function* (remote: RemotePlace, ctx: 
     return infoRow(
       `git worktree list failed in ${placeKey(remote.machine, remote.checkout)}: ${listed}`,
     );
+  const entries = listed.slice(1);
+  const repoPrs = ctx.repos.get(remote.repo)?.prs;
+  const facts = yield* remoteFacts(
+    remote,
+    entries,
+    remote.bases,
+    repoPrs?.ok ? repoPrs.prs : [],
+    ctx.creationBases,
+  ).pipe(Effect.catch(() => Effect.succeed(new Map<string, RemoteFacts>())));
   const rows: Row[] = [];
-  for (const worktree of listed.slice(1)) {
+  for (const worktree of entries) {
     if (worktree.prunable) {
       const path = placeKey(remote.machine, worktree.path);
       rows.push({
@@ -630,7 +858,9 @@ const remoteRows = Effect.fn("remoteRows")(function* (remote: RemotePlace, ctx: 
       });
       continue;
     }
-    rows.push(yield* worktreeRow(remote.checkout, worktree, ctx, remote));
+    rows.push(
+      yield* judgeWorktree(remote.checkout, worktree, ctx, remote, facts.get(worktree.path)),
+    );
   }
   return rows;
 });
