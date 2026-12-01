@@ -83,6 +83,7 @@ import {
 } from "./watch-terminal.ts";
 import { writeDelegateWiki } from "./wiki.ts";
 import { localSetupHost, remoteSetupHost, runWorktreeSetup } from "./worktree-setup.ts";
+import { shouldTrustWorktree } from "./claude-trust.ts";
 import {
   capacityItemEligible,
   enqueueCapacityWait,
@@ -1214,6 +1215,16 @@ export const delegate = Effect.fn("delegate")(function* (
           away === undefined ? "" : ` on ${away.machine}`,
         )),
       );
+    }
+    if (
+      harness === "claude" &&
+      checkout !== undefined &&
+      (options.repo !== undefined || linkedWorktree !== undefined)
+    ) {
+      const local = yield* Proc;
+      const host =
+        away === undefined ? localSetupHost(local) : remoteSetupHost(away.machine, local);
+      yield* shouldTrustWorktree(host, checkout, cwd);
     }
     const report = brief ? join(scratch, "REPORT.md") : undefined;
     const session = crypto.randomUUID();

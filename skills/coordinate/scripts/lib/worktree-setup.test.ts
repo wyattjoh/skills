@@ -88,6 +88,18 @@ const fakeHerdr: Proc["Service"] = {
     }),
 };
 
+describe("raw-byte host reads", () => {
+  it("reports a failed base64 read as unreadable", async () => {
+    const host = localSetupHost({
+      run: () => Effect.succeed({ exitCode: 1, stdout: "present:", stderr: "read failed" }),
+    } as Proc["Service"]);
+    const result = await Effect.runPromise(
+      host.readBytes("/tmp/settings.json").pipe(Effect.provideService(Proc, fakeHerdr)),
+    );
+    expect(result).toEqual({ kind: "unreadable" });
+  });
+});
+
 describe("parseSetup", () => {
   it.each([
     [

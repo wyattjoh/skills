@@ -37,6 +37,23 @@ it("refuses non-question dialogs without sending keys or recording", async () =>
   expect(calls).toEqual([]);
 });
 
+it("never sends answer keys into a delegate folder-trust dialog", async () => {
+  const calls: string[] = [];
+  const result = await Effect.runPromiseExit(
+    answerDialog({
+      target: "t1",
+      choice: "1",
+      item: "i1",
+      source: "brief",
+      read: () => Effect.succeed("Do you trust this folder?\n1. Yes, I trust this folder"),
+      keys: () => Effect.sync(() => calls.push("keys")),
+      record: () => Effect.sync(() => calls.push("record")),
+    }),
+  );
+  expect(ExitFailureMessage(result)).toContain("does not show a confirmed question dialog");
+  expect(calls).toEqual([]);
+});
+
 it("uses the displayed option, verifies closure, then records the sourced decision", async () => {
   const calls: string[] = [];
   let reads = 0;

@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import { Refused } from "./fleet.ts";
 import { cleanGitEnv } from "./git-env.ts";
 import * as hc from "./herdr.ts";
-import type { Proc } from "./proc.ts";
+import type { Proc, SpawnError } from "./proc.ts";
 import { remoteProc } from "./remote-launch.ts";
 
 // A repo declares the commands that prepare a fresh worktree (install dependencies, hooks) in a
@@ -45,6 +45,13 @@ const STEP = [
 export type SetupHost = {
   run: Proc["Service"];
   read: (path: string) => Effect.Effect<string | undefined, hc.HerdrError, Proc>;
+  readBytes: (
+    path: string,
+  ) => Effect.Effect<
+    { kind: "present"; base64: string } | { kind: "missing" } | { kind: "unreadable" },
+    hc.HerdrError | SpawnError,
+    Proc
+  >;
 };
 
 /**
@@ -52,10 +59,33 @@ export type SetupHost = {
  * @param local This machine's `Proc`.
  * @returns The host.
  */
+const readBytes = (run: Proc["Service"], path: string) =>
+  run
+    .run([
+      "sh",
+      "-c",
+      'if [ -f "$1" ] && [ -r "$1" ]; then printf present:; base64 < "$1"; elif [ -e "$1" ] || [ -L "$1" ]; then printf unreadable; elif [ ! -e "$(dirname "$1")" ]; then printf missing; elif [ ! -r "$(dirname "$1")" ] || [ ! -x "$(dirname "$1")" ]; then printf unreadable; else printf missing; fi',
+      "sh",
+      path,
+    ])
+    .pipe(
+      Effect.map((result) => {
+        if (result.exitCode !== 0) return { kind: "unreadable" as const };
+        if (result.stdout === "missing") return { kind: "missing" as const };
+        if (result.stdout.startsWith("present:"))
+          return {
+            kind: "present" as const,
+            base64: result.stdout.slice("present:".length).replace(/\s/gu, ""),
+          };
+        return { kind: "unreadable" as const };
+      }),
+    );
+
 export const localSetupHost = (local: Proc["Service"]): SetupHost => ({
   run: local,
   read: (path) =>
     Effect.promise(() => readFile(path, "utf8").catch((): string | undefined => undefined)),
+  readBytes: (path) => readBytes(local, path),
 });
 
 /**
@@ -65,10 +95,14 @@ export const localSetupHost = (local: Proc["Service"]): SetupHost => ({
  * @param local The `Proc` that runs `hc` here.
  * @returns The host.
  */
-export const remoteSetupHost = (machine: string, local: Proc["Service"]): SetupHost => ({
-  run: remoteProc(machine, local),
-  read: (path) => hc.readFileOn(machine, path),
-});
+export const remoteSetupHost = (machine: string, local: Proc["Service"]): SetupHost => {
+  const run = remoteProc(machine, local);
+  return {
+    run,
+    read: (path) => hc.readFileOn(machine, path),
+    readBytes: (path) => readBytes(run, path),
+  };
+};
 
 /**
  * The setup commands a declaration lists.
