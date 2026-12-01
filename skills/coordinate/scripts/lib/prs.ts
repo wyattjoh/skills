@@ -43,6 +43,7 @@ export const repoPullRequests = Effect.fn("repoPullRequests")(function* (
   config: Config,
   repo: string,
   withChecks = false,
+  withHistory = false,
 ) {
   const url = yield* remoteUrl(repo);
   if (!url) return { ok: false, repo, error: "no remote" } satisfies RepoPrs;
@@ -51,7 +52,7 @@ export const repoPullRequests = Effect.fn("repoPullRequests")(function* (
     return { ok: false, repo, error: `remote ${url} has no owner/name path` } satisfies RepoPrs;
   const result = yield* Effect.gen(function* () {
     const kind = yield* forgeKind(ref.host, config.forges);
-    const prs = yield* listPullRequests(ref, kind, withChecks);
+    const prs = yield* listPullRequests(ref, kind, withChecks, withHistory);
     return { ok: true, repo, ref, kind, prs } satisfies RepoPrs;
   }).pipe(
     Effect.catch((error) =>
@@ -71,6 +72,7 @@ export type BranchState = {
   prState: PullRequest["state"] | undefined;
   prLabel: string;
   landed: Landing | "pr-merged" | undefined;
+  mirroredPr?: PullRequest;
 };
 
 /**
@@ -99,10 +101,27 @@ export const branchState = Effect.fn("branchState")(function* (
       prState: undefined,
       prLabel: "",
       landed: undefined,
+      mirroredPr: undefined,
     } satisfies BranchState;
   const hasCommits = yield* hasCommitsSince(repo, branch, creationBase);
   const matched = yield* prsForBranch(prs, branch, tip, (sha) => isAncestor(repo, tip, sha));
-  const summary = prSummary(matched);
+  const tipTree = prs.some((pr) => pr.state === "open" && pr.history !== undefined)
+    ? yield* gitTry(repo, ["rev-parse", "--verify", "-q", `${tip}^{tree}`])
+    : undefined;
+  const mirroredPr =
+    prs.find(
+      (pr) =>
+        pr.state === "open" &&
+        (pr.headSha === tip ||
+          (pr.history?.some(({ sha, treeSha }) => sha === tip || treeSha === tipTree) ?? false) ||
+          (tipTree !== undefined &&
+            pr.history?.some(({ treeSha }) => treeSha === tipTree) === true)),
+    ) ?? undefined;
+  const joined =
+    mirroredPr !== undefined && !matched.some((pr) => pr.number === mirroredPr.number)
+      ? [...matched, mirroredPr]
+      : matched;
+  const summary = prSummary(joined);
   const landed: BranchState["landed"] =
     hasCommits !== true
       ? undefined
@@ -112,9 +131,10 @@ export const branchState = Effect.fn("branchState")(function* (
   return {
     tip,
     hasCommits,
-    prs: matched,
+    prs: joined,
     prState: summary.state,
-    prLabel: summary.label,
+    prLabel: mirroredPr ? `mirrored by #${mirroredPr.number}` : summary.label,
     landed,
+    mirroredPr,
   } satisfies BranchState;
 });

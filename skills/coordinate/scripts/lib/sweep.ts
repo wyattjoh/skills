@@ -288,7 +288,7 @@ export const context = Effect.fn("sweepContext")(function* (
   const repoResults = yield* forEachRepo(repos, (repo) =>
     Effect.gen(function* () {
       const [bases, prs] = yield* Effect.all(
-        [defaultBases(repo, extraBases), repoPullRequests(config, repo)],
+        [defaultBases(repo, extraBases), repoPullRequests(config, repo, false, true)],
         { concurrency: "unbounded" },
       );
       return [repo, { bases, prs }] as const;
@@ -452,7 +452,9 @@ const judgeWorktree = Effect.fn("judgeWorktree")(function* (
       (state?.hasCommits !== false && state?.prState === "closed") ||
       endedNoCommits);
   // Squash and rebase merges leave the branch's own commits off every base; the base holds the work.
-  const lost = landed === undefined && landedHere === undefined ? (unsaved ?? 0) : 0;
+  const mirroredClean = state?.mirroredPr !== undefined && (dirty?.length ?? 0) === 0;
+  const lost =
+    landed === undefined && landedHere === undefined && !mirroredClean ? (unsaved ?? 0) : 0;
   const openPr = state?.prState === "open";
 
   let verdict: Verdict;
@@ -533,6 +535,52 @@ export const worktreeRow = (
   ctx: SweepContext,
   remote: RemotePlace | undefined = undefined,
 ) => judgeWorktree(repo, worktree, ctx, remote);
+
+/**
+ * Local branches contained in a remote branch or open PR head.
+ * @param repo Main checkout.
+ * @param ctx Sweep context.
+ * @returns Branch, sha and containing ref.
+ */
+export const prunableBranches = Effect.fn("prunableBranches")(function* (
+  repo: string,
+  ctx: SweepContext,
+) {
+  const info = ctx.repos.get(repo);
+  const prs = info?.prs.ok ? info.prs.prs.filter((pr) => pr.state === "open") : [];
+  const baseNames = new Set((info?.bases ?? []).map((base) => base.split("/").at(-1)));
+  const refs =
+    (yield* gitTry(repo, [
+      "for-each-ref",
+      "--format=%(refname) %(objectname)",
+      "refs/heads",
+      "refs/remotes",
+    ])) ?? "";
+  const targets = refs
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [ref = "", sha = ""] = line.split(" ");
+      return { ref, sha };
+    })
+    .filter(({ ref }) => ref.startsWith("refs/remotes/"))
+    .filter(({ ref }) => !ref.endsWith("/HEAD"));
+  for (const pr of prs) targets.push({ ref: `PR #${pr.number}`, sha: pr.headSha });
+  const found: Array<{ branch: string; sha: string; containedBy: string }> = [];
+  for (const line of refs.split("\n").filter(Boolean)) {
+    const [branch = "", sha = ""] = line.split(" ");
+    if (!branch.startsWith("refs/heads/")) continue;
+    const name = branch.slice("refs/heads/".length);
+    if (baseNames.has(name) || PROTECTED_BRANCHES.has(name)) continue;
+    for (const target of targets) {
+      if (target.sha && (yield* isAncestor(repo, branch, target.sha))) {
+        found.push({ branch: name, sha, containedBy: target.ref.replace(/^refs\/remotes\//, "") });
+        break;
+      }
+    }
+  }
+  return found;
+});
 
 /**
  * Local branches whose work is on a base or whose PR merged, not checked out and with no open PR.
@@ -1061,7 +1109,17 @@ export const pruneBranches = Effect.fn("pruneBranches")(function* (
   branches: readonly string[],
   list: boolean,
   ctx: SweepContext,
+  prunable = false,
 ) {
+  if (prunable) {
+    const found = yield* prunableBranches(repo, ctx);
+    return found.length === 0
+      ? [`no prunable branches in ${repo}`]
+      : found.map(
+          ({ branch, sha, containedBy }) =>
+            `${branch} ${sha.slice(0, 7)} contained in ${containedBy}`,
+        );
+  }
   const landed = yield* landedBranches(repo, ctx);
   if (list)
     return landed.length === 0

@@ -183,6 +183,9 @@ const Pr = Schema.Struct({
   base: Schema.String,
   checks: Schema.Literals(["pass", "fail", "pending", "none", "unknown"]),
   review: Schema.Literals(["approved", "changes_requested", "none"]),
+  history: Schema.optional(
+    Schema.Array(Schema.Struct({ sha: Schema.String, treeSha: Schema.String })),
+  ),
 });
 const State = Schema.Struct({
   tip: Schema.optional(Schema.String),
@@ -191,6 +194,7 @@ const State = Schema.Struct({
   prState: Schema.optional(Schema.Literals(["open", "merged", "closed"])),
   prLabel: Schema.String,
   landed: Schema.optional(Schema.Literals(["ancestor", "rebase", "squash", "pr-merged"])),
+  mirroredPr: Schema.optional(Pr),
 });
 const Facts = Schema.Struct({
   processPath: Schema.String,

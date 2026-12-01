@@ -254,6 +254,19 @@ describe("readRemoteSweep", () => {
       const path = join(folder, "worker ' quoted");
       g(repo, "worktree", "add", "-q", "-b", "task", path);
       const before = metadata(repo);
+      const tip = g(path, "rev-parse", "HEAD");
+      const treeSha = g(path, "rev-parse", "HEAD^{tree}");
+      const pr: PullRequest = {
+        number: 42,
+        url: "https://example.test/pr/42",
+        state: "open",
+        headRef: "feature",
+        headSha: "f".repeat(40),
+        base: "main",
+        checks: "none",
+        review: "none",
+        history: [{ sha: tip, treeSha }],
+      };
       let count = 0;
       const layer = Layer.succeed(
         Proc,
@@ -278,12 +291,18 @@ describe("readRemoteSweep", () => {
         }),
       );
       const result = await Effect.runPromise(
-        readRemoteSweep("pretend-remote", [request(repo)]).pipe(Effect.provide(layer)),
+        readRemoteSweep("pretend-remote", [{ ...request(repo), prs: [pr] }]).pipe(
+          Effect.provide(layer),
+        ),
       );
       expect(count).toBe(1);
       expect(result.checkouts[0]?.facts[0]?.[0]).toBe(path);
       expect(result.checkouts[0]?.facts[0]?.[1].dirty).toEqual([]);
       expect(result.checkouts[0]?.facts[0]?.[1].unsaved).toBe(0);
+      expect(result.checkouts[0]?.facts[0]?.[1].state?.mirroredPr?.number).toBe(42);
+      expect(result.checkouts[0]?.facts[0]?.[1].state?.prs[0]?.history).toEqual([
+        { sha: tip, treeSha },
+      ]);
       expect(readdirSync(folder)).toEqual(["worker ' quoted"]);
       expect(metadata(repo)).toEqual(before);
     } finally {

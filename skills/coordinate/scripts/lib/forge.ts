@@ -33,11 +33,13 @@ export type PullRequest = {
   /**
    * Head branch name; undefined for Forgejo AGit PRs, whose head is `refs/pull/<n>/head`.
    */
-  headRef: string | undefined;
+  headRef?: string | undefined;
   headSha: string;
   base: string;
   checks: "pass" | "fail" | "pending" | "none" | "unknown";
   review: "approved" | "changes_requested" | "none";
+  /** Commit and tree ids in the PR history, when GitHub history discovery succeeded. */
+  history?: readonly { sha: string; treeSha: string }[];
 };
 
 /**
@@ -152,6 +154,34 @@ export const parseGhPrs = (text: string): PullRequest[] =>
           : "none",
   }));
 
+const parseGhOpenPrs = (text: string): PullRequest[] =>
+  text
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => {
+      const [number, url, headRef, headSha, base] = line.split(String.fromCharCode(9));
+      if (
+        !number ||
+        !/^[0-9]+$/.test(number) ||
+        !url ||
+        !headRef ||
+        !headSha ||
+        !/^[0-9a-f]{40}$/i.test(headSha) ||
+        !base
+      )
+        throw new Error("malformed GitHub open PR row");
+      return {
+        number: Number(number),
+        url,
+        state: "open",
+        headRef,
+        headSha,
+        base,
+        checks: "none",
+        review: "none",
+      } satisfies PullRequest;
+    });
+
 const FjPr = Schema.Struct({
   index: Schema.Number,
   web_url: Schema.String,
@@ -228,6 +258,7 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
   repo: RepoRef,
   kind: ForgeKind,
   withChecks = false,
+  withHistory = false,
 ) {
   const proc = yield* Proc;
   const label = `${repo.host}/${repo.slug}`;
@@ -285,9 +316,83 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
     catch: (cause) => fail(`unreadable output: ${String(cause).slice(0, 200)}`),
   });
   if (!Array.isArray(parsed)) return yield* fail(parsed.error);
-  if (!withChecks) return parsed;
+  const allOpenPrs =
+    kind === "github" && withHistory
+      ? yield* proc
+          .run(
+            [
+              "gh",
+              "api",
+              "--hostname",
+              repo.host,
+              "--paginate",
+              `repos/${repo.slug}/pulls?state=open&per_page=100`,
+              "--jq",
+              ".[] | [.number, .html_url, .head.ref, .head.sha, .base.ref] | @tsv",
+            ],
+            { timeoutMs: 60_000, env: ENV() },
+          )
+          .pipe(
+            Effect.flatMap((result) =>
+              Effect.try({
+                try: () => {
+                  if (result.exitCode !== 0) return parsed;
+                  const supplemental = parseGhOpenPrs(result.stdout);
+                  const merged = new Map(parsed.map((pr) => [pr.number, pr]));
+                  for (const pr of supplemental) {
+                    const existing = merged.get(pr.number);
+                    merged.set(pr.number, existing ? { ...pr, ...existing } : pr);
+                  }
+                  return [...merged.values()];
+                },
+                catch: () => parsed,
+              }),
+            ),
+            Effect.catch(() => Effect.succeed(parsed)),
+          )
+      : parsed;
+  const prsWithHistory = withHistory
+    ? yield* Effect.forEach(
+        allOpenPrs,
+        (pr) => {
+          if (kind !== "github" || pr.state !== "open") return Effect.succeed(pr);
+          return proc
+            .run(
+              [
+                "gh",
+                "api",
+                "--hostname",
+                repo.host,
+                "--paginate",
+                `repos/${repo.slug}/pulls/${pr.number}/commits`,
+                "--jq",
+                ".[] | [.sha, .commit.tree.sha] | @tsv",
+              ],
+              { timeoutMs: 60_000, env: ENV() },
+            )
+            .pipe(
+              Effect.flatMap((result) => {
+                if (result.exitCode !== 0) return Effect.succeed(pr);
+                const history = result.stdout.split(/\r?\n/).flatMap((line) => {
+                  const [sha, treeSha] = line.split(String.fromCharCode(9));
+                  return sha &&
+                    treeSha &&
+                    /^[0-9a-f]{40}$/i.test(sha) &&
+                    /^[0-9a-f]{40}$/i.test(treeSha)
+                    ? [{ sha, treeSha }]
+                    : [];
+                });
+                return Effect.succeed(history.length > 0 ? { ...pr, history } : pr);
+              }),
+              Effect.catch(() => Effect.succeed(pr)),
+            );
+        },
+        { concurrency: 4 },
+      )
+    : parsed;
+  if (!withChecks) return prsWithHistory;
   return yield* Effect.forEach(
-    parsed,
+    prsWithHistory,
     (pr) => {
       if (pr.state !== "open") return Effect.succeed(pr);
       if (kind === "github")

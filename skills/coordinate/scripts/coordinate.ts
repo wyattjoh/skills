@@ -2848,6 +2848,10 @@ const sweepPruneBranchesCommand = Command.make(
       .pipe(Argument.withDescription("landed branches to delete with git branch -d"))
       .pipe(Argument.variadic()),
     list: booleanFlag("list", "list landed branches"),
+    prunable: booleanFlag(
+      "prunable",
+      "list local branches contained in a remote branch or PR head",
+    ),
     base: repeatedStringFlag("base", "extra base ref (repeatable)"),
   },
   (options) =>
@@ -2858,14 +2862,15 @@ const sweepPruneBranchesCommand = Command.make(
         return yield* pruneBranches(
           repo ?? options.repoPath,
           options.branches,
-          options.list || options.branches.length === 0,
+          options.list || options.branches.length === 0 || options.prunable,
           ctx,
+          options.prunable,
         );
       }),
     ),
 ).pipe(
   Command.withDescription(
-    "list or delete local branches whose work is on a base or whose PR merged",
+    "list or delete landed branches, or list mirrored local branches with --prunable (listing only)",
   ),
 );
 

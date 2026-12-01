@@ -23,12 +23,14 @@ import {
   type RunOutput,
 } from "./proc.ts";
 import type { RemoteSweepWire } from "./remote-sweep.ts";
+import type { PullRequest } from "./forge.ts";
 import { real } from "./git.ts";
 import { herdrCorePids, parseLsof, parsePs, type StopOptions } from "./processes.ts";
 import {
   context,
   pruneBranches,
   pruneEnded,
+  prunableBranches,
   removeMany,
   report,
   stopDeletedFolders,
@@ -105,6 +107,7 @@ const worktreeRows = async (
   sessions: Array<{ address: string; cwd: string }> = [],
   ended: { cwd: string; branch: string } | undefined = undefined,
   processPath: string | undefined = undefined,
+  pr: PullRequest | undefined = undefined,
 ) => {
   const state = track(tempDir());
   if (ended) {
@@ -121,7 +124,45 @@ const worktreeRows = async (
       }),
     );
   }
-  const fake = gitAndFake(fakes(sessions, processPath));
+  if (pr !== undefined) {
+    if (g(repo, "remote"))
+      g(repo, "remote", "set-url", "origin", "https://github.com/example/repo.git");
+    else g(repo, "remote", "add", "origin", "https://github.com/example/repo.git");
+  }
+  const fake = gitAndFake((argv) => {
+    if (argv[0] === "gh" && argv[1] === "pr" && argv[2] === "list")
+      return ok(
+        JSON.stringify([
+          {
+            number: pr?.number,
+            url: pr?.url,
+            state: "OPEN",
+            headRefName: pr?.headRef,
+            headRefOid: pr?.headSha,
+            baseRefName: pr?.base,
+          },
+        ]),
+      );
+    if (
+      argv[0] === "gh" &&
+      argv[1] === "api" &&
+      argv.some((arg) => arg.includes("repos/example/repo/pulls?state=open&per_page=100"))
+    )
+      return ok(
+        `${pr?.number}${String.fromCharCode(9)}${pr?.url}${String.fromCharCode(9)}${pr?.headRef}${String.fromCharCode(9)}${pr?.headSha}${String.fromCharCode(9)}${pr?.base}${String.fromCharCode(10)}`,
+      );
+    if (
+      argv[0] === "gh" &&
+      argv[1] === "api" &&
+      argv.some((arg) => arg.includes(`pulls/${pr?.number}/commits`))
+    )
+      return ok(
+        (pr?.history ?? [])
+          .map(({ sha, treeSha }) => `${sha}${String.fromCharCode(9)}${treeSha}`)
+          .join(String.fromCharCode(10)),
+      );
+    return fakes(sessions, processPath)(argv);
+  });
   const rows = await runWith(
     report(await config(state), [repo], {
       bases: [],
@@ -316,6 +357,36 @@ describe("report", () => {
     rmSync(wt, { recursive: true, force: true });
     expect((await worktreeRows(repo)).map((row) => [row.verdict, row.text])).toEqual([
       ["ASK", `worktree ${wt} [x] PRs unknown: no remote · no commits yet · folder gone here`],
+    ]);
+  });
+
+  it("keeps a clean mirrored PR worktree despite its unsaved local commit, but still asks for dirty or active work", async () => {
+    const { repo, wt } = repoWithWorktree();
+    const sha = g(wt, "rev-parse", "HEAD");
+    const treeSha = g(wt, "rev-parse", "HEAD^{tree}");
+    const pr: PullRequest = {
+      number: 42,
+      url: "https://github.com/example/repo/pull/42",
+      state: "open",
+      headRef: "feature",
+      headSha: "f".repeat(40),
+      base: "main",
+      checks: "none",
+      review: "none",
+      history: [{ sha, treeSha }],
+    };
+    const clean = await worktreeRows(repo, [], undefined, undefined, pr);
+    expect(clean.map((row) => [row.verdict, row.text])).toEqual([
+      ["KEEP", `worktree ${wt} [x] mirrored by #42`],
+    ]);
+
+    writeFileSync(join(wt, "feature.txt"), "edited\n");
+    expect(
+      (await worktreeRows(repo, [], undefined, undefined, pr)).map((row) => row.verdict),
+    ).toEqual(["ASK"]);
+    writeFileSync(join(wt, "feature.txt"), "feature\n");
+    expect((await worktreeRows(repo, [], undefined, wt, pr)).map((row) => row.verdict)).toEqual([
+      "ASK",
     ]);
   });
 
@@ -676,6 +747,56 @@ describe("read-only report", () => {
     expect(rows.map((row) => row.verdict)).toEqual(["SAFE"]);
     expect(rows[0]?.text.includes("on base (squash)")).toBe(true);
     expect(g(repo, "count-objects", "-v")).toBe(before);
+  });
+});
+
+describe("prunableBranches", () => {
+  it("lists local branch tips contained in a remote or open PR without deleting them", async () => {
+    const repo = track(initRepo());
+    commitFile(repo, "base.txt", "base\n");
+    g(repo, "branch", "backup/restack-run");
+    g(repo, "branch", "protect-review-2");
+    g(repo, "update-ref", "refs/remotes/origin/main", "refs/heads/main");
+    g(repo, "checkout", "-q", "-b", "pr-42-review");
+    commitFile(repo, "review.txt", "review\n");
+    const prHead = g(repo, "rev-parse", "HEAD");
+    const cfg = await config(track(tempDir()));
+    const fake = gitAndFake(fakes());
+    const result = await runWith(
+      Effect.flatMap(context(cfg, [repo], [], []), (ctx) => {
+        const entry = ctx.repos.get(repo);
+        if (entry)
+          ctx.repos.set(repo, {
+            ...entry,
+            prs: {
+              ok: true,
+              repo,
+              ref: { host: "github.com", slug: "acme/widgets" },
+              kind: "github",
+              prs: [
+                {
+                  number: 42,
+                  url: "",
+                  state: "open",
+                  headRef: "feature",
+                  headSha: prHead,
+                  base: "main",
+                  checks: "none",
+                  review: "none",
+                },
+              ],
+            },
+          });
+        return prunableBranches(repo, ctx);
+      }),
+      fake.layer,
+    );
+    expect(result.map(({ branch, containedBy }) => [branch, containedBy])).toEqual([
+      ["backup/restack-run", "origin/main"],
+      ["pr-42-review", "PR #42"],
+      ["protect-review-2", "origin/main"],
+    ]);
+    expect(g(repo, "branch", "--list", "backup/restack-run")).toBe("backup/restack-run");
   });
 });
 

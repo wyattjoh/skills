@@ -19,6 +19,11 @@ import { fakeProc, ok, Proc, SpawnError } from "./proc.ts";
 const testdata = (name: string) =>
   readFileSync(join(import.meta.dir, "..", "testdata", name), "utf8");
 
+const row = (number: number, headSha: string) =>
+  [number, `https://github.com/o/r/pull/${number}`, `feature-${number}`, headSha, "main"].join(
+    String.fromCharCode(9),
+  );
+
 describe("parseRemote", () => {
   it("reads scp, ssh and https URLs", () => {
     expect(parseRemote("forgejo@git.example.net:owner/app.git")).toEqual({
@@ -158,6 +163,61 @@ describe("listPullRequests", () => {
     expect(error instanceof Error ? error.message : String(error)).toContain(
       "GitHub PR discovery unavailable: not logged in. Check 'gh auth status' and authenticate with 'gh auth login'",
     );
+  });
+
+  it("merges paginated all-open PRs with existing all-state PRs and preserves prior fields", async () => {
+    const sha = "a".repeat(40);
+    const treeSha = "b".repeat(40);
+    const fake = fakeProc((argv) => {
+      if (argv[1] === "api" && argv.includes("repos/o/r/pulls?state=open&per_page=100"))
+        return ok(
+          `${row(99, "c".repeat(40))}${String.fromCharCode(10)}${row(42, "d".repeat(40))}${String.fromCharCode(10)}`,
+        );
+      if (argv[1] === "api" && argv.some((arg) => arg.includes("pulls/99/commits")))
+        return ok(`${sha}${String.fromCharCode(9)}${treeSha}${String.fromCharCode(10)}`);
+      if (argv[1] === "api" && argv.some((arg) => arg.includes("pulls/42/commits")))
+        return ok(
+          `${"e".repeat(40)}${String.fromCharCode(9)}${"f".repeat(40)}${String.fromCharCode(10)}`,
+        );
+      return ok(testdata("gh-pr-list.json"));
+    });
+    const prs = await runWith(
+      listPullRequests({ host: "github.com", slug: "o/r" }, "github", false, true),
+      fake.layer,
+    );
+    expect(prs.map((pr) => [pr.number, pr.state])).toEqual([
+      [99, "open"],
+      [98, "merged"],
+      [42, "open"],
+    ]);
+    expect(prs[0]?.headSha).toBe("31900b4b5c1a7f3b50667aba20a50e9b11b0e626");
+    expect(prs[0]?.history).toEqual([{ sha, treeSha }]);
+    expect(fake.calls.some((call) => call.argv.includes("--paginate"))).toBe(true);
+    expect(
+      fake.calls
+        .filter((call) => call.argv.includes("--hostname"))
+        .map((call) => call.argv[call.argv.indexOf("--hostname") + 1]),
+    ).toEqual(["github.com", "github.com", "github.com"]);
+    expect(
+      fake.calls.every((call) => !call.argv.includes("--author") || call.argv[1] === "pr"),
+    ).toBe(true);
+  });
+
+  it("keeps the original all-state PR list when supplemental open discovery fails", async () => {
+    const fake = fakeProc((argv) =>
+      argv[1] === "api"
+        ? { exitCode: 4, stdout: "", stderr: "not logged in" }
+        : ok(testdata("gh-pr-list.json")),
+    );
+    const prs = await runWith(
+      listPullRequests({ host: "github.com", slug: "o/r" }, "github", false, true),
+      fake.layer,
+    );
+    expect(prs.map((pr) => [pr.number, pr.state])).toEqual([
+      [99, "open"],
+      [98, "merged"],
+    ]);
+    expect(prs[0]?.history).toBe(undefined);
   });
 
   it("fetches GitHub checks only for open PRs, after listing without rollups", async () => {
