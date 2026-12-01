@@ -782,9 +782,8 @@ declare const COORDINATE_BUN: string | undefined;
 // The hc the build found, baked in the same way; the CLI runs it in place of a bare `hc` (its
 // COORDINATE_HC override), since the app's PATH may not hold it either. Unset: no override.
 declare const COORDINATE_HC: string | undefined;
-// The build's CLAUDE_CONFIG_DIR, baked in the same way: where the coordinate skill is installed
-// when Claude Code runs from another config folder. Unset: ~/.claude.
-declare const COORDINATE_CLAUDE_DIR: string | undefined;
+// Absolute path to the coordinate CLI selected by the build script.
+declare const COORDINATE_CLI: string | undefined;
 
 // The /usr/bin/env arguments before the CLI's own: unset HC_TERMINAL_ID, pass the baked hc, then
 // the baked bun and the CLI.
@@ -805,7 +804,9 @@ const cliPrefix = (home: string): string[] => [
  * @returns Its absolute path.
  */
 export const coordinateCli = (home: string): string =>
-  `${typeof COORDINATE_CLAUDE_DIR === "string" && COORDINATE_CLAUDE_DIR !== "" ? COORDINATE_CLAUDE_DIR : `${home}/.claude`}/skills/coordinate/scripts/coordinate.ts`;
+  typeof COORDINATE_CLI === "string" && COORDINATE_CLI !== ""
+    ? COORDINATE_CLI
+    : `${home}/.claude/skills/coordinate/scripts/coordinate.ts`;
 
 // The deployed mod's folder name: the harness policy dialog opens another copy of this same mod.
 const PANEL_MOD = "coordinate-panel";

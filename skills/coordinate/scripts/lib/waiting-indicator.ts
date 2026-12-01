@@ -4,8 +4,6 @@ import { readDocument } from "./backlog-doc.ts";
 import { L } from "./fleet.ts";
 import * as hc from "./herdr.ts";
 
-const INDICATOR = "finbar.indicator.coordinate-waiting";
-
 /** Recompute the waiting label from current persisted state, never from a watcher's cached snapshot. */
 export const updateWaitingIndicator = Effect.fn("updateWaitingIndicator")(function* (
   config: Config,
@@ -24,8 +22,8 @@ export const updateWaitingIndicator = Effect.fn("updateWaitingIndicator")(functi
       terminal.labels[L.domain] !== domain
     )
       continue;
-    if ((terminal.labels[INDICATOR] ?? "") === value) continue;
-    yield* hc.label(listed.address, { [INDICATOR]: value });
+    if ((terminal.labels[config.waitingIndicator] ?? "") === value) continue;
+    yield* hc.label(listed.address, { [config.waitingIndicator]: value });
   }
 });
 

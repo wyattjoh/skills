@@ -2,8 +2,9 @@
 // validation never reads or writes the live Herdr home. Installing is a separate, explicit step.
 import { checkMods } from "@wyattjoh/herdr-dev";
 import { copyIcons, copyNotices } from "@wyattjoh/herdr-ui/assets";
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { access, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { join, resolve } from "node:path";
 import { root, run } from "./tools.ts";
 
 /**
@@ -44,31 +45,69 @@ const bunDefine = (): string[] => {
   return ["--define", `COORDINATE_BUN=${JSON.stringify(bun)}`];
 };
 
-/**
- * The hc the coordinate CLI runs for the panel, baked into the bundle as `COORDINATE_HC` and passed
- * to the CLI as its `COORDINATE_HC` override, for the same reason as bun. A build with no hc on
- * its PATH bakes none, and the CLI then runs a bare `hc` as before.
- * @returns The define flags.
- */
-export const hcDefine = (which: (name: string) => string | null = Bun.which): string[] => {
-  const hc = which("hc");
-  return hc === null ? [] : ["--define", `COORDINATE_HC=${JSON.stringify(hc)}`];
+/** Bake an executable absolute hc path, failing clearly when discovery or validation fails. */
+export const hcDefine = async (
+  which: (name: string) => string | null = Bun.which,
+  executable: (path: string) => Promise<boolean> = async (path) => {
+    try {
+      await access(path, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+): Promise<string[]> => {
+  const found = which("hc");
+  if (found === null || found === "")
+    throw new Error("hc is not on PATH, so the panel cannot run the Coordinate CLI");
+  const hc = resolve(found);
+  if (!(await executable(hc)))
+    throw new Error(`hc is not executable at ${hc}, so the panel cannot run the Coordinate CLI`);
+  return ["--define", `COORDINATE_HC=${JSON.stringify(hc)}`];
 };
 
-/**
- * The Claude Code config folder the coordinate skill is installed under, baked into the bundle as
- * `COORDINATE_CLAUDE_DIR`: the build's `CLAUDE_CONFIG_DIR` when set, since the app's environment
- * may not carry it. A build without it bakes none, and the panel uses `~/.claude`.
- * @returns The define flags.
- */
-export const claudeDirDefine = (
+/** Resolve the coordinate CLI from an explicit file path, then installed Pi and Claude skills. */
+export const coordinateCliPath = async (
   env: Record<string, string | undefined> = process.env,
-): string[] => {
-  const dir = env.CLAUDE_CONFIG_DIR?.replace(/\/+$/, "");
-  return dir === undefined || dir === ""
-    ? []
-    : ["--define", `COORDINATE_CLAUDE_DIR=${JSON.stringify(dir)}`];
+  home = process.env.HOME ?? "",
+  exists: (path: string) => Promise<boolean> = async (path) => {
+    try {
+      await access(path);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+): Promise<string> => {
+  if (env.COORDINATE_CLI !== undefined) {
+    if (env.COORDINATE_CLI === "") throw new Error("COORDINATE_CLI is set but empty");
+    const path = resolve(env.COORDINATE_CLI);
+    if (!(await exists(path))) throw new Error(`COORDINATE_CLI does not exist: ${path}`);
+    return path;
+  }
+  const candidates = [
+    ...(env.PI_CODING_AGENT_DIR
+      ? [`${env.PI_CODING_AGENT_DIR}/skills/coordinate/scripts/coordinate.ts`]
+      : []),
+    ...(env.CLAUDE_CONFIG_DIR
+      ? [`${env.CLAUDE_CONFIG_DIR}/skills/coordinate/scripts/coordinate.ts`]
+      : []),
+    `${home}/.pi/agent/skills/coordinate/scripts/coordinate.ts`,
+    `${home}/.claude/skills/coordinate/scripts/coordinate.ts`,
+  ].filter((path): path is string => typeof path === "string" && path !== "");
+  for (const candidate of candidates) {
+    const path = resolve(candidate);
+    if (await exists(path)) return path;
+  }
+  throw new Error(
+    `Coordinate CLI not found. Set COORDINATE_CLI or install the coordinate skill in Pi or Claude Code (checked: ${candidates.join(", ")}).`,
+  );
 };
+
+export const coordinateCliDefine = async (): Promise<string[]> => [
+  "--define",
+  `COORDINATE_CLI=${JSON.stringify(await coordinateCliPath())}`,
+];
 
 /**
  * Finish a successful build, optionally removing its uniquely-owned stage.
@@ -101,8 +140,8 @@ export const build = async (cleanupOnSuccess = false): Promise<string> => {
       join(folder, "main.js"),
       ...FLAGS,
       ...bunDefine(),
-      ...hcDefine(),
-      ...claudeDirDefine(),
+      ...(await hcDefine()),
+      ...(await coordinateCliDefine()),
     ]);
     if (built !== 0) throw new Error(`Bundling ${mod.name} failed (${built})`);
     await copyIcons(folder);

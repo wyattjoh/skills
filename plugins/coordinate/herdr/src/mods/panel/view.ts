@@ -149,6 +149,8 @@ export type IdLinks = {
 
 export type PanelModel = {
   domain: string | undefined;
+  // A failed coordinate CLI or hc invocation, shown until a later successful call.
+  cliFailure: string | undefined;
   // The user's home folder, shown as ~ at the start of a displayed path; "" when unknown.
   home: string;
   // The ids prose links to, and what a clicked one opens.
@@ -3296,6 +3298,17 @@ export const panel = (t: Theme, model: PanelModel): Element => {
     .text_size(13)
     .child(toolbar(t, model))
     .child(trailBand(t, model.trail, model.go))
+    .when(model.cliFailure !== undefined, (root) =>
+      root.child(
+        message(
+          t,
+          "coordinate-cli-error",
+          "Coordinate CLI or hc failed",
+          model.cliFailure!,
+          "error",
+        ),
+      ),
+    )
     .when(attention !== undefined, (root) => root.child(attention!))
     .child(
       panelBody({

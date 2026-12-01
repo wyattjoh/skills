@@ -42,7 +42,7 @@ eachBackend("coordinate CLI waiting indicator refresh", () => {
         state: "live",
         labels: {
           ...COORDINATOR,
-          "finbar.indicator.coordinate-waiting": '{"text":"Waiting","count":3,"color":"purple"}',
+          "coordinate.indicator.waiting": '{"text":"Waiting","count":3,"color":"purple"}',
         },
       },
     };
@@ -99,11 +99,11 @@ eachBackend("coordinate CLI waiting indicator refresh", () => {
     const calls = readFileSync(join(state, "bin", "calls.log"), "utf8");
     const labelCalls = calls
       .split("\n")
-      .filter((line) => line.startsWith("label t9 finbar.indicator.coordinate-waiting="));
+      .filter((line) => line.startsWith("label t9 coordinate.indicator.waiting="));
     expect(labelCalls).toHaveLength(3);
     expect(labelCalls[0]).toContain('"count":2');
     expect(labelCalls[1]).toContain('"count":1');
-    expect(labelCalls[2]).toBe("label t9 finbar.indicator.coordinate-waiting= --json");
+    expect(labelCalls[2]).toBe("label t9 coordinate.indicator.waiting= --json");
   }, 30_000);
 
   it("keeps an item answer successful when updating the label fails", () => {

@@ -154,6 +154,7 @@ const policyWatch = () => latestWatch(STATE);
 // watchReads, so host.execs keeps only the calls a test is about.
 const watchReads: string[][] = [];
 const watchData = new Map<string, string>();
+const watchFailures = new Map<string, { code: number; stderr: string }>();
 const watchReadKey = (args: string[]): string | undefined => {
   if (args.includes("attention")) return "attention";
   const domain = args[args.indexOf("--domain") + 1];
@@ -185,6 +186,8 @@ const watchAwareExec = (command: string, args: string[] = []) => {
   watchReads.push(args);
   const [kind, domain, name] = key.split(":");
   const stored = watchData.get(key);
+  const failure = watchFailures.get(key);
+  if (failure !== undefined) return { stdout: "", ...failure };
   if (kind === "wiki-show")
     return stored === undefined
       ? { code: 1, stdout: "", stderr: `refused: no page [[${name}]] in the ${domain} wiki` }
@@ -219,6 +222,7 @@ beforeEach(() => {
   useRenderer({ herdr: { exec: watchAwareExec } });
   watchReads.length = 0;
   watchData.clear();
+  watchFailures.clear();
   overlays.length = 0;
   closedOverlays.length = 0;
   textareaAutoGrow = undefined;
@@ -5943,6 +5947,15 @@ const OUTBOX = JSON.stringify({
     },
     { id: "5", kind: "legacy", attrs: {}, fields: {}, text: "an old line" },
   ],
+});
+
+test("shows a visible error when a CLI read reports that hc cannot run", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withQueue()));
+  watchFailures.set("outbox:alpha", { code: 127, stderr: "hc: executable not found" });
+  const { render } = await mount();
+  await settle();
+  expect(text(get(render(), "coordinate-cli-error"))).toContain("hc: executable not found");
 });
 
 test("reads the capacity queue, outbox and wiki through the CLI after each load of the shown domain", async () => {

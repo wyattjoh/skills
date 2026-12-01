@@ -15,12 +15,18 @@ describe("resolveConfig", () => {
     expect(config.forges).toEqual({ "github.com": "github", "codeberg.org": "forgejo" });
     expect(config.buildOutput).toEqual([...DEFAULT_BUILD_OUTPUT]);
     expect(config.quietHours).toBe(24);
+    expect(config.waitingIndicator).toBe("coordinate.indicator.waiting");
     expect(config.branchPrefix).toBe("");
     expect(config.cores).toBe(8);
     expect(config.maxFleetDelegates).toBe(2);
     expect(config.maxFleetDelegatesOverride).toBe(undefined);
     expect(config.maxFleetDelegatesByMachine).toEqual({});
     expect([config.stateBackend, config.stateHome]).toEqual(["files", undefined]);
+  });
+
+  it("accepts a custom waiting indicator label key", async () => {
+    const config = await resolve({ waiting_indicator: "finbar.indicator.coordinate-waiting" });
+    expect(config.waitingIndicator).toBe("finbar.indicator.coordinate-waiting");
   });
 
   it("preserves a configured branch prefix", async () => {

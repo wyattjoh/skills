@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { mkdtemp, mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { claudeDirDefine, finishBuild, hcDefine } from "./build.ts";
+import { join, resolve } from "node:path";
+import { coordinateCliPath, finishBuild, hcDefine } from "./build.ts";
 
 test("verification removes its successful stage without touching a sibling stage", async () => {
   const parent = await mkdtemp(join(tmpdir(), "coordinate-build-test-"));
@@ -27,19 +27,65 @@ test("standalone build keeps its successful stage", async () => {
   await rm(parent, { recursive: true });
 });
 
-test("bakes the hc the build finds, and nothing when it finds none", () => {
-  expect(hcDefine(() => "/Users/test/.local/bin/hc")).toEqual([
-    "--define",
-    'COORDINATE_HC="/Users/test/.local/bin/hc"',
-  ]);
-  expect(hcDefine(() => null)).toEqual([]);
+test("bakes an executable absolute hc path and rejects missing or unusable hc", async () => {
+  expect(
+    await hcDefine(
+      () => "/Users/test/.local/bin/hc",
+      async () => true,
+    ),
+  ).toEqual(["--define", `COORDINATE_HC=${JSON.stringify(resolve("/Users/test/.local/bin/hc"))}`]);
+  await expect(
+    hcDefine(
+      () => null,
+      async () => true,
+    ),
+  ).rejects.toThrow("hc is not on PATH");
+  await expect(
+    hcDefine(
+      () => "/not/executable/hc",
+      async () => false,
+    ),
+  ).rejects.toThrow("hc is not executable");
 });
 
-test("bakes the build's CLAUDE_CONFIG_DIR without a trailing slash, and nothing when unset", () => {
-  expect(claudeDirDefine({ CLAUDE_CONFIG_DIR: "/Users/test/.config/claude/" })).toEqual([
-    "--define",
-    'COORDINATE_CLAUDE_DIR="/Users/test/.config/claude"',
-  ]);
-  expect(claudeDirDefine({ CLAUDE_CONFIG_DIR: "" })).toEqual([]);
-  expect(claudeDirDefine({})).toEqual([]);
+test("discovers explicit CLI path before Pi and Claude installs", async () => {
+  const checked: string[] = [];
+  const path = await coordinateCliPath(
+    {
+      COORDINATE_CLI: "/custom/coordinate.ts",
+      PI_CODING_AGENT_DIR: "/pi",
+      CLAUDE_CONFIG_DIR: "/claude",
+    },
+    "/home/test",
+    async (candidate) => {
+      checked.push(candidate);
+      return candidate === "/custom/coordinate.ts";
+    },
+  );
+  expect(path).toBe(resolve("/custom/coordinate.ts"));
+  expect(checked).toEqual(["/custom/coordinate.ts"]);
+});
+
+test("discovers Pi-only install, rejects an invalid override, and reports missing CLI", async () => {
+  expect(
+    await coordinateCliPath(
+      { PI_CODING_AGENT_DIR: "/pi" },
+      "/home/test",
+      async (path) => path === "/pi/skills/coordinate/scripts/coordinate.ts",
+    ),
+  ).toBe("/pi/skills/coordinate/scripts/coordinate.ts");
+  await expect(
+    coordinateCliPath(
+      { COORDINATE_CLI: "./missing.ts", PI_CODING_AGENT_DIR: "/pi" },
+      "/home/test",
+      async (path) => path === "/pi/skills/coordinate/scripts/coordinate.ts",
+    ),
+  ).rejects.toThrow("COORDINATE_CLI does not exist");
+  let failure = "";
+  try {
+    await coordinateCliPath({}, "/home/test", async () => false);
+  } catch (error) {
+    failure = String(error);
+  }
+  expect(failure).toContain("Coordinate CLI not found");
 });

@@ -2983,7 +2983,7 @@ describe("watch waiting indicator", () => {
       '{"text":"Waiting","count":1,"color":"purple"}',
       "",
     ]);
-    expect(labels["finbar.indicator.coordinate-waiting"]).toBe("");
+    expect(labels["coordinate.indicator.waiting"]).toBe("");
   });
 });
 

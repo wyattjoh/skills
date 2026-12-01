@@ -21,6 +21,7 @@ export type Config = {
   forges: Record<string, ForgeKind>;
   buildOutput: string[];
   quietHours: number;
+  waitingIndicator: string;
   branchPrefix: string;
   cores: number;
   maxFleetDelegates: number;
@@ -72,6 +73,7 @@ const ConfigFile = Schema.Struct({
   forges: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(["github", "forgejo"]))),
   build_output: Schema.optionalKey(Strings),
   quiet_hours: Schema.optionalKey(Schema.Number),
+  waiting_indicator: Schema.optionalKey(Schema.String),
   branch_prefix: Schema.optionalKey(Schema.String),
   max_fleet_delegates: Schema.optionalKey(Schema.Number),
   max_fleet_delegates_by_machine: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
@@ -90,6 +92,7 @@ const KNOWN_KEYS = new Set([
   "forges",
   "build_output",
   "quiet_hours",
+  "waiting_indicator",
   "branch_prefix",
   "max_fleet_delegates",
   "max_fleet_delegates_by_machine",
@@ -289,6 +292,7 @@ export const resolveConfig = Effect.fn("resolveConfig")(function* (
     forges: { ...DEFAULT_FORGES, ...file.forges },
     buildOutput: [...DEFAULT_BUILD_OUTPUT, ...(file.build_output ?? [])],
     quietHours: file.quiet_hours ?? 24,
+    waitingIndicator: file.waiting_indicator ?? "coordinate.indicator.waiting",
     branchPrefix: file.branch_prefix ?? "",
   } satisfies Config;
 });

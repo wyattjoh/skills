@@ -76,6 +76,8 @@ A finding has `kind` (`issue` or `opportunity`), `title`, `detail`, `path`, `fro
 
 ## Storage backends
 
+`waiting_indicator` in `~/.config/coordinate/config.json` selects the Herdr terminal label key used for the optional waiting indicator. It defaults to `coordinate.indicator.waiting`; set it to `finbar.indicator.coordinate-waiting` to keep using the personal finbar mod. Without a mod that reads the label, it has no effect.
+
 `state_backend` in the config picks where the shared documents (backlogs, the harness policy, capacity queues and claims, ended records) live:
 
 - `files`, the default: everything under this machine's `state_dir`.

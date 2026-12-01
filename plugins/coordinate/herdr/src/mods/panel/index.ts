@@ -271,6 +271,7 @@ export default class Panel extends View {
   listed = false;
   // The all-domains listing, kept across opening a domain so Back shows it at once.
   listing: ListingState = { kind: "loading" };
+  cliFailure: string | undefined;
   // Bumped by every load, so a slower, older read never overwrites a newer one.
   generation = 0;
   // Fold state per domain and status, for groups the user has folded or opened.
@@ -813,10 +814,14 @@ export default class Panel extends View {
     try {
       const { command, args } = outboxShowCommand(home(), domain);
       const ran = await exec(command, args);
-      if (ran.code !== 0) return { events: [] };
+      if (ran.code !== 0) {
+        this.cliFailure = ran.stderr.trim() || `Coordinate CLI exited with code ${ran.code}`;
+        return { events: [] };
+      }
       const events = outboxOutput(ran.stdout, domain);
       return events === undefined ? { events: [] } : { events };
-    } catch {
+    } catch (error) {
+      this.cliFailure = `Could not run Coordinate CLI or hc: ${String(error)}`;
       return { events: [] };
     }
   }
@@ -828,8 +833,13 @@ export default class Panel extends View {
   ): Promise<T[]> {
     try {
       const ran = await exec(command, args);
-      return ran.code === 0 ? (parse(ran.stdout) ?? []) : [];
-    } catch {
+      if (ran.code !== 0) {
+        this.cliFailure = ran.stderr.trim() || `Coordinate CLI exited with code ${ran.code}`;
+        return [];
+      }
+      return parse(ran.stdout) ?? [];
+    } catch (error) {
+      this.cliFailure = `Could not run Coordinate CLI or hc: ${String(error)}`;
       return [];
     }
   }
@@ -2985,6 +2995,7 @@ export default class Panel extends View {
       links: this.idLinks(domain, doc),
       doc,
       listing: this.listing,
+      cliFailure: this.cliFailure,
       trail,
       go: (screen, cx) => this.go(screen, cx),
       groups:
