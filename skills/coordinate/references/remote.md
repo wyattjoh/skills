@@ -16,9 +16,9 @@ The watcher follows it like a local delegate. `coordinate status` marks it `[<ma
 
 ## Verify
 
-At settle the watcher copies its `.scratch` to `<repo>/.scratch/parked/<name>/.scratch/` here, where `<repo>` is the owned path whose checkout there holds its worktree: read REPORT.md from that parked copy first. When the `settled` event carries a `<copy-back>` child, nothing was copied and it says why; read the report with `hc file read --on <machine> <report path>` instead. A remote `settled` event lists no `<wiki>` pages.
+The worktree, `.scratch` and REPORT.md stay on the remote machine; they are not copied here. Read the report in place with `hc file read --on <machine> <report path>`. A remote `settled` event lists no `<wiki>` pages.
 
-Before you verify the diff, run `coordinate fetch <name>` (live or ended). It fetches the branch into the repo here under the same name, fast-forward only, and refreshes the parked copy; nothing is pushed and no forge is called. Then verify and land that local branch exactly as a local delegate's, fetching again after more commits there. fetch refuses when the repo here lacks the branch's base commit or the branch has no commits past it.
+Before you verify the diff, run `coordinate fetch <name>` (live or ended). It fetches the branch into the repo here under the same name, fast-forward only; nothing is pushed and no forge is called. Then verify and land that local branch exactly as a local delegate's, fetching again after more commits there. fetch refuses when the repo here lacks the branch's base commit or the branch has no commits past it.
 
 ## Delegate outbox
 

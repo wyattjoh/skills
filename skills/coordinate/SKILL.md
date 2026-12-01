@@ -116,7 +116,7 @@ When a command reports `watcher unavailable` (Herdr cannot launch the watcher te
 
 ## Verify, then report and wait
 
-When a delegate settles, verify its `REPORT.md` before telling the user: the diff stays inside the brief, the checks ran (a log and its exit status), and no stop point was crossed. For another machine, see [remote.md](references/remote.md#verify). Re-verify each wiki page the `settled` event lists in `<wiki>` with a dated superseding or confirming line, then `wiki commit`; a shared page you cannot write becomes an item in the manager domain. Record the verdict: `coordinate verify <name> --ok`, or `--problem "<why>"` for a crossed stop point, a bad review verdict or work outside the brief.
+When a delegate settles, verify its `REPORT.md` before telling the user: the diff stays inside the brief, the checks ran (a log and its exit status), and no stop point was crossed. A remote delegate's scratch stays on its machine; read REPORT.md in place with `hc file read --on <machine> <report path>`. See [remote.md](references/remote.md#verify). Re-verify each wiki page the `settled` event lists in `<wiki>` with a dated superseding or confirming line, then `wiki commit`; a shared page you cannot write becomes an item in the manager domain. Record the verdict: `coordinate verify <name> --ok`, or `--problem "<why>"` for a crossed stop point, a bad review verdict or work outside the brief.
 
 Every count, cause and PR state in a reply comes from a command run this turn, or is marked unverified. Give the outcome and what waits on the user, then wait for them to name the integration (land locally, push, open a PR) and do exactly that.
 

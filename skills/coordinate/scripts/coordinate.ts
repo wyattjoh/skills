@@ -974,7 +974,7 @@ const fetchCommand = Command.make(
     execute((config) => fetchRemoteBranch(config, target, Option.getOrUndefined(domain))),
 ).pipe(
   Command.withDescription(
-    "fetch a remote delegate's branch into its repo here as a git bundle read over Herdr, and copy back its .scratch",
+    "fetch a remote delegate's branch into its repo here as a git bundle read over Herdr",
   ),
 );
 
@@ -2839,7 +2839,7 @@ const sweepRemoveCommand = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "re-check each worktree and remove it only when SAFE: park .scratch/, drop the rest, git branch -d",
+    "re-check each worktree and remove it only when SAFE: discard ignored files, git branch -d",
   ),
 );
 

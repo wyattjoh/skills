@@ -7,16 +7,15 @@ import { readDocument } from "./backlog-doc.ts";
 import type { Config } from "./config.ts";
 import { canonicalMachine, localMachine, remoteMachineOf } from "./delegate-capacity.ts";
 import { findTerminal, L, readEnded, Refused } from "./fleet.ts";
-import { cleanGitEnv, shellWord as word, UNSET_GIT } from "./git-env.ts";
-import { excludeScratch, git, mainCheckout } from "./git.ts";
+import { shellWord as word, UNSET_GIT } from "./git-env.ts";
+import { git, mainCheckout } from "./git.ts";
 import * as hc from "./herdr.ts";
-import { Proc } from "./proc.ts";
 
 // Pulling a remote delegate's files and branch to this machine. Remotes never reach the machine, and Herdr
 // reads text only, so each artifact is built on the remote in a temporary folder, base64 encoded
 // there in fixed-width lines, read back in line chunks (under hc's 8 MB read cap), checked against
-// its sha256, and decoded here. Besides git, the remote needs only tar, gzip, base64, fold, split,
-// mktemp and sha256sum or shasum, which Linux and macOS both ship.
+// its sha256, and decoded here. Besides git, the remote needs only base64, fold, split, mktemp
+// and sha256sum or shasum, which Linux and macOS both ship.
 
 // Base64 lines of 76 characters plus a newline: 80 000 of them stay well under 8 MB.
 const CHUNK_LINES = 80_000;
@@ -24,7 +23,6 @@ const CHUNK_LINES = 80_000;
  * Remote shell command that splits base64 artifacts into chunks below Herdr's read cap.
  */
 export const artifactSplitCommand = `split -l ${CHUNK_LINES} -a 6 "$tmp/artifact.b64" "$tmp/chunk-"`;
-export const scratchTarCommand = 'COPYFILE_DISABLE=1 tar --no-xattrs -czf "$artifact" .scratch';
 
 const ioError = (command: string) => (cause: unknown) =>
   new hc.HerdrError({ command, kind: "io", message: String(cause) });
@@ -173,7 +171,7 @@ const localRepoOf = Effect.fn("localRepoOf")(function* (
 });
 
 /**
- * A delegate that runs (or ran) on another machine, as fetch and copy-back need it.
+ * A delegate that runs (or ran) on another machine, as fetch needs it.
  */
 type RemoteDelegate = {
   name: string;
@@ -202,86 +200,6 @@ const remoteDelegateOf = (
   worktree: terminal.labels[L.worktree] ?? terminal.cwd,
   branch: terminal.labels[L.branch],
   base: terminal.labels[L.base],
-});
-
-/**
- * Copy a remote delegate's `.scratch` folder into its repo's parked folder on this machine,
- * `<repo>/.scratch/parked/<name>/.scratch/`, refreshing what an earlier copy left.
- * @param repo The repo's main checkout on this machine.
- * @param delegate The remote delegate.
- * @returns Lines to print.
- */
-export const copyScratch = Effect.fn("copyScratch")(function* (
-  repo: string,
-  delegate: Pick<RemoteDelegate, "name" | "machine" | "worktree">,
-) {
-  const pulled = yield* pullArtifact(
-    delegate.machine,
-    [
-      `cd ${word(delegate.worktree)} || { echo gone; exit 0; }`,
-      `if [ -d .scratch ]; then ${scratchTarCommand}; else echo empty; fi`,
-    ].join("\n"),
-    120,
-  );
-  if (pulled.lines.includes("gone"))
-    return [`no .scratch copied: ${delegate.worktree} is gone on ${delegate.machine}`];
-  if (pulled.file === undefined || pulled.localDir === undefined)
-    return [`no .scratch copied: ${delegate.worktree} on ${delegate.machine} has none`];
-  yield* excludeScratch(repo).pipe(Effect.ignore);
-  const destination = join(repo, ".scratch", "parked", delegate.name);
-  const archive = join(repo, ".scratch", "parked", `.${delegate.name}.tgz`);
-  const file = pulled.file;
-  const localDir = pulled.localDir;
-  yield* Effect.tryPromise({
-    try: async () => {
-      await mkdir(destination, { recursive: true });
-      await copyFile(file, archive);
-    },
-    catch: ioError("copy-back"),
-  }).pipe(Effect.ensuring(Effect.promise(() => rm(localDir, { recursive: true, force: true }))));
-  const proc = yield* Proc;
-  const untar = yield* proc
-    .run(["tar", "-xzf", archive, "-C", destination], {
-      cwd: undefined,
-      env: cleanGitEnv(process.env),
-      timeoutMs: 60_000,
-      stdin: undefined,
-    })
-    .pipe(Effect.ensuring(Effect.promise(() => rm(archive, { force: true }))));
-  if (untar.exitCode !== 0)
-    return yield* new hc.HerdrError({
-      command: "tar",
-      kind: "io",
-      message: untar.stderr.trim().slice(0, 300),
-    });
-  yield* Effect.tryPromise({
-    try: () => writeFile(join(destination, ".parked-at"), `${new Date().toISOString()}\n`),
-    catch: ioError("copy-back"),
-  });
-  return [`copied .scratch of ${delegate.name} from ${delegate.machine} to ${destination}`];
-});
-
-/**
- * At settle: copy a remote delegate's `.scratch` (its REPORT.md and the rest) into its repo's
- * parked folder on this machine, so the evidence outlives the remote worktree.
- * @param config Coordinate config.
- * @param domain The watcher's domain.
- * @param terminal The settled terminal (`machine/tN`).
- * @returns Lines describing the copy.
- */
-export const copyBackSettled = Effect.fn("copyBackSettled")(function* (
-  config: Config,
-  domain: string,
-  terminal: hc.Terminal,
-) {
-  const machine = remoteMachineOf(terminal.address);
-  if (machine === undefined)
-    return yield* new Refused({
-      message: `${terminal.address} runs on this machine; there is no remote .scratch to copy back`,
-    });
-  const delegate = remoteDelegateOf(terminal, machine, domain);
-  const repo = yield* localRepoOf(config, domain, machine, delegate.worktree);
-  return yield* copyScratch(repo, delegate);
 });
 
 /**
@@ -341,8 +259,7 @@ const remoteDelegate = Effect.fn("remoteDelegate")(function* (
 /**
  * Fetch a remote delegate's branch into its repo on this machine under the same name: git on the
  * remote writes a bundle of the branch past its base, Herdr reads it here, and git fetches the
- * branch from it (fast-forward only). Also refreshes the parked copy of its `.scratch`. Never
- * pushes or calls a forge.
+ * branch from it (fast-forward only). Never pushes or calls a forge.
  * @param config Coordinate config.
  * @param target Delegate name or `machine/tN` address, live or ended.
  * @param domain When set, the delegate must belong to this domain.
@@ -366,7 +283,6 @@ export const fetchRemoteBranch = Effect.fn("fetchRemoteBranch")(function* (
     return yield* new Refused({
       message: `${repo} lacks ${branch}'s base ${short}; bring it up to date with ${delegate.machine}'s checkout first`,
     });
-  const copied = yield* copyScratch(repo, delegate);
   const ref = `refs/heads/${branch}`;
   const pulled = yield* pullArtifact(
     delegate.machine,
@@ -412,7 +328,6 @@ export const fetchRemoteBranch = Effect.fn("fetchRemoteBranch")(function* (
       message: `git fetch of ${branch} from ${bundle} failed: ${(fetched.stderr || fetched.stdout).trim()}`,
     });
   return [
-    ...copied,
     `fetched ${branch} from ${delegate.name} on ${delegate.machine} into ${repo}: ${count} commit${count === 1 ? "" : "s"} past ${short}, tip ${tip.slice(0, 7)}`,
     "land it as a local branch; nothing was pushed",
   ];

@@ -21,7 +21,6 @@ import type { Config } from "./config.ts";
 import { checkDomainName, L, readEnded, Refused, sessionOf } from "./fleet.ts";
 import * as hc from "./herdr.ts";
 import { repoPullRequests } from "./prs.ts";
-import { copyBackSettled } from "./remote-fetch.ts";
 import { domainRepos } from "./status.ts";
 import { acquireLock, releaseLock, releaseLockSync } from "./watch-lock.ts";
 import type { WatchLogEntry, WatchView } from "./watch-terminal.ts";
@@ -1854,17 +1853,13 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
             .get(event.attrs.address ?? "")
             .pipe(Effect.catch(() => Effect.succeed(undefined)));
           if (!terminal) continue;
-          // A remote delegate's folder is a path on its own machine, not one to read git in here;
-          // its .scratch is copied into the repo's parked folder on this Mac instead.
-          if (remoteMachineOf(terminal.address) !== undefined) {
-            const copied = yield* copyBackSettled(config, options.domain, terminal).pipe(
-              Effect.result,
-            );
-            if (Result.isFailure(copied))
-              events[index] = {
-                ...event,
-                fields: { ...event.fields, "copy-back": `failed: ${copied.failure.message}` },
-              };
+          const machine = remoteMachineOf(terminal.address);
+          if (machine !== undefined) {
+            const report = `${terminal.cwd}/.scratch/REPORT.md`;
+            events[index] = {
+              ...event,
+              text: `read its report with hc file read --on ${machine} ${report}, verify, then report`,
+            };
             continue;
           }
           const pages = yield* settledWikiPages(

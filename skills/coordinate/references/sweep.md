@@ -10,7 +10,7 @@
 | KEEP    | In use: an open PR (including a worktree mirrored by that PR's head or commit history), a live session with changes, a base branch, unfinished work | Nothing                                                                                                                       |
 | INFO    | Landed branches kept locally, a base checkout ahead of its remote, or PRs that could not be read                                                    | Nothing for landed branches; mention the rest when it matters to the user's next decision                                     |
 
-`remove` recomputes the verdict and keeps anything not SAFE, saying why. It stops the ended delegate's tied processes (keeping the worktree when one survives), parks `.scratch/` under `<main>/.scratch/parked/<name>`, and tries `git branch -d`. When `-d` refuses (a squash or rebase merge), it prints `kept branch <branch> <sha>`: leave the branch, since landed branches cost nothing. `coordinate sweep prune-branches` lists landed branches by default and deletes selected ones when the user asks. Add `--prunable` to list, without deleting, local branches whose tips are contained in a remote branch or an open PR head.
+`remove` recomputes the verdict and keeps anything not SAFE, saying why. It stops the ended delegate's tied processes (keeping the worktree when one survives), discards ignored files including `.scratch/` with the worktree, and tries `git branch -d`. When `-d` refuses (a squash or rebase merge), it prints `kept branch <branch> <sha>`: leave the branch, since landed branches cost nothing. `coordinate sweep prune-branches` lists landed branches by default and deletes selected ones when the user asks. Add `--prunable` to list, without deleting, local branches whose tips are contained in a remote branch or an open PR head.
 
 ## Remote worktrees
 
@@ -18,6 +18,6 @@ The report also judges worktrees of each checkout the domain's Boundary records 
 
 A branch you fetched and landed here reads SAFE (`tip on <base> on this machine`) only when its exact tip commit is on this machine's base. Landed here by squash or rebase, it is a different commit, so the worktree stays ASK until the remote checkout has the work.
 
-`coordinate sweep remove <machine>:<path> [--domain d]` removes a SAFE remote worktree on its machine, copying its `.scratch/` back to `<repo>/.scratch/parked/<name>/` here first. Its branch usually survives `-d` there (the remote base lacks commits landed only here); leave it. `--all-safe` includes remote SAFE rows.
+`coordinate sweep remove <machine>:<path> [--domain d]` removes a SAFE remote worktree on its machine, discarding ignored files including `.scratch/` with the worktree. A remote delegate's report stays on its machine; at settle read it with `hc file read --on <machine> <report path>`. Its branch usually survives `-d` there (the remote base lacks commits landed only here); leave it. `--all-safe` includes remote SAFE rows.
 
 `coordinate sweep prune-ended` deletes ended-delegate records whose worktree is gone, leaving those on a machine that does not answer. Run `remove --all-safe` first: without its record, a delegate's processes in a deleted folder are no longer tied to it.

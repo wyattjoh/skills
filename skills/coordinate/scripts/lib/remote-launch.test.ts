@@ -192,8 +192,6 @@ const machineWith = (
 };
 
 const BASE_TOOLS = [
-  "tar",
-  "gzip",
   "base64",
   "fold",
   "split",
@@ -390,13 +388,13 @@ describe("preflightRemote", () => {
     }
   });
 
-  it("refuses naming every base tool copy-back, fetch and the process scan need", async () => {
+  it("refuses naming every base tool fetch and the process scan need", async () => {
     const dir = tempDir();
     try {
       const fake = machineWith(dir, ["claude", "git", "uname"], { os: "Linux" });
       const failure = await failureOf(preflightRemote("strix", "claude", dir), fake.layer);
       expect(failure === "no failure" ? failure : failure.message).toBe(
-        `strix lacks tar, gzip, base64, fold, split, mktemp, ps, bun, tr, sed, sleep, wc, cut, tail, dirname, mkdir, sha256sum or shasum, and readlink on its login PATH${linuxRequirement}; setting up strix belongs to strix's own domain, so file it there`,
+        `strix lacks base64, fold, split, mktemp, ps, bun, tr, sed, sleep, wc, cut, tail, dirname, mkdir, sha256sum or shasum, and readlink on its login PATH${linuxRequirement}; setting up strix belongs to strix's own domain, so file it there`,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

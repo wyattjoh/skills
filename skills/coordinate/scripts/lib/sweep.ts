@@ -7,7 +7,6 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Effect } from "effect";
 import { readDocument } from "./backlog-doc.ts";
@@ -46,7 +45,6 @@ import {
 import { Proc } from "./proc.ts";
 import { branchState, forEachRepo, repoPullRequests, type RepoPrs } from "./prs.ts";
 import { readRemoteSweep, type RemoteSweepFacts } from "./remote-sweep.ts";
-import { copyScratch } from "./remote-fetch.ts";
 import { remoteFolderExists, remoteProc } from "./remote-launch.ts";
 
 /**
@@ -631,9 +629,7 @@ const scratchRows = (repo: string, nowMs: number): Row[] => {
   const scratch = join(repo, ".scratch");
   if (!existsSync(scratch)) return [];
   const stale = readdirSync(scratch).filter(
-    (name) =>
-      name !== "parked" &&
-      nowMs - lstatSync(join(scratch, name)).mtimeMs >= SCRATCH_STALE_DAYS * 86_400_000,
+    (name) => nowMs - lstatSync(join(scratch, name)).mtimeMs >= SCRATCH_STALE_DAYS * 86_400_000,
   );
   return stale.length === 0
     ? []
@@ -788,10 +784,10 @@ export const renderRows = (rows: readonly Row[]): string[] =>
     : rows.map((row) => `${row.verdict.padEnd(5)} ${row.text}`);
 
 /**
- * Ignored files of a worktree, split into `.scratch` (parked), build output (dropped) and the rest (discarded).
+ * Ignored files of a worktree, split into build output (dropped) and the rest (discarded).
  * @param path Worktree.
  * @param buildOutput Build-output names.
- * @returns The three lists, relative to the worktree.
+ * @returns The two lists, relative to the worktree.
  */
 export const ignoredFiles = Effect.fn("ignoredFiles")(function* (
   path: string,
@@ -808,60 +804,21 @@ export const ignoredFiles = Effect.fn("ignoredFiles")(function* (
   ]);
   if (out.exitCode !== 0) return undefined;
   const names = new Set(buildOutput);
-  const park: string[] = [];
   const drop: string[] = [];
   const discard: string[] = [];
   for (const entry of out.stdout.split("\0").filter(Boolean)) {
     const rel = entry.replace(/\/$/, "");
     const parts = rel.split("/");
-    if (parts.includes(".scratch")) park.push(rel);
-    else if (parts.some((part) => names.has(part)) || /\.(log|tsbuildinfo|pyc)$/.test(rel))
+    if (parts.some((part) => names.has(part)) || /\.(log|tsbuildinfo|pyc)$/.test(rel))
       drop.push(rel);
     else discard.push(rel);
   }
-  return { park, drop, discard };
+  return { drop, discard };
 });
 
 const listed = (paths: readonly string[], limit = 6): string =>
   paths.slice(0, limit).join(", ") +
   (paths.length > limit ? ` and ${paths.length - limit} more` : "");
-
-/**
- * Move `.scratch` entries to `<main>/.scratch/parked/<worktree name>`, keeping their relative paths.
- * @param path Worktree.
- * @param repo Main checkout.
- * @param rels Relative paths.
- * @returns Destination and the moves made.
- */
-const park = Effect.fn("park")(function* (path: string, repo: string, rels: readonly string[]) {
-  return yield* Effect.tryPromise({
-    try: async () => {
-      let destination = join(repo, ".scratch", "parked", basename(path));
-      if (existsSync(destination))
-        destination = `${destination}-${new Date().toISOString().replace(/[:.]/g, "")}`;
-      const moves: Array<[string, string]> = [];
-      try {
-        for (const rel of rels) {
-          const target = join(destination, rel);
-          await mkdir(dirname(target), { recursive: true });
-          await rename(join(path, rel), target);
-          moves.push([join(path, rel), target]);
-        }
-        await writeFile(join(destination, ".parked-at"), `${new Date().toISOString()}\n`);
-      } catch (error) {
-        for (const [source, target] of moves.toReversed()) await rename(target, source);
-        throw error;
-      }
-      return { destination, moves };
-    },
-    catch: (cause) => new hc.HerdrError({ command: "park", kind: "io", message: String(cause) }),
-  });
-});
-
-const unpark = (moves: ReadonlyArray<[string, string]>) =>
-  Effect.promise(async () => {
-    for (const [source, target] of moves.toReversed()) await rename(target, source);
-  });
 
 /**
  * Remove one worktree, but only when its recomputed verdict is SAFE.
@@ -912,10 +869,8 @@ export const removeOne = Effect.fn("removeOne")(function* (
       removed: false,
       lines: [`kept ${path}: git ls-files failed, so its ignored files are unknown`],
     };
-  const parked = ignored.park.length > 0 ? yield* park(path, repo, ignored.park) : undefined;
   const removal = yield* git(repo, ["worktree", "remove", path]);
   if (removal.exitCode !== 0) {
-    if (parked) yield* unpark(parked.moves);
     return {
       removed: false,
       lines: [
@@ -924,7 +879,6 @@ export const removeOne = Effect.fn("removeOne")(function* (
     };
   }
   const lines = [`removed worktree ${path}`, ...stopped.lines.map((line) => `  ${line}`)];
-  if (parked) lines.push(`  parked ${listed(ignored.park)} in ${parked.destination}`);
   if (ignored.drop.length > 0) lines.push(`  dropped build output: ${listed(ignored.drop)}`);
   if (ignored.discard.length > 0)
     lines.push(`  discarded ignored files: ${listed(ignored.discard)}`);
@@ -954,7 +908,7 @@ export const removeOne = Effect.fn("removeOne")(function* (
 /**
  * Remove one worktree on another machine, with git there, but only when its recomputed verdict is
  * SAFE and it is a linked worktree of a checkout the Boundary records on that machine. Its
- * `.scratch` is copied to this machine's parked folder first, and the branch is deleted with
+ * ignored files are discarded with the worktree, and the branch is deleted with
  * `git branch -d` there.
  * @param config Config.
  * @param target Machine and worktree path there.
@@ -997,22 +951,10 @@ const removeRemote = Effect.fn("removeRemote")(function* (
     };
   const ignored = yield* onPlace(remote, ignoredFiles(path, config.buildOutput));
   if (!ignored) return kept("git ls-files failed, so its ignored files are unknown");
-  // Removing the worktree deletes its ignored .scratch there: keep a copy on this machine first.
-  const parked =
-    ignored.park.length === 0
-      ? []
-      : yield* copyScratch(remote.repo, { name: basename(path), machine, worktree: path }).pipe(
-          Effect.catch((error) => Effect.succeed(error.message)),
-        );
-  if (typeof parked === "string") return kept(`its .scratch could not be copied here: ${parked}`);
   const removal = yield* onPlace(remote, git(remote.checkout, ["worktree", "remove", path]));
   if (removal.exitCode !== 0)
     return kept(`git worktree remove failed: ${(removal.stderr || removal.stdout).trim()}`);
-  const lines = [
-    `removed worktree ${key}`,
-    ...stopped.lines.map((line) => `  ${line}`),
-    ...parked.map((line) => `  ${line}`),
-  ];
+  const lines = [`removed worktree ${key}`, ...stopped.lines.map((line) => `  ${line}`)];
   if (ignored.drop.length > 0) lines.push(`  dropped build output: ${listed(ignored.drop)}`);
   if (ignored.discard.length > 0)
     lines.push(`  discarded ignored files: ${listed(ignored.discard)}`);

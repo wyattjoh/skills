@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -1011,7 +1010,7 @@ describe.skipIf(!ready)("strix: draining a remote delegate's outbox", () => {
   }, 600_000);
 });
 
-describe.skipIf(!ready)("strix: copy-back and bundle fetch", () => {
+describe.skipIf(!ready)("strix: remote settle and bundle fetch", () => {
   let run: StrixRun | undefined;
   let local = "";
   let remote = "";
@@ -1040,7 +1039,7 @@ describe.skipIf(!ready)("strix: copy-back and bundle fetch", () => {
     expect(left).toEqual([]);
   }, 180_000);
 
-  it("copies the settled delegate's .scratch here and fetches its branch as a bundle", () => {
+  it("reads the settled report in place and fetches the branch as a bundle", () => {
     if (!run) return;
     expect(watchEvents(run, () => true, 0, 3)).toEqual([]);
     const name = `sf-${run.id}`;
@@ -1070,15 +1069,8 @@ describe.skipIf(!ready)("strix: copy-back and bundle fetch", () => {
     if (address !== "") run.trackTerminal(address);
     if (space !== "") run.trackSpace(space);
     expect([launched.exitCode, address.startsWith(`${STRIX}/t`)]).toEqual([0, true]);
-    // A binary file deeper in .scratch: the copy-back must carry exact bytes, not text.
-    expect(
-      onStrix(
-        `mkdir -p ${shellWord(`${worktree}/.scratch/nested`)} && printf '\\000\\377bin\\n' > ${shellWord(`${worktree}/.scratch/nested/blob.bin`)}`,
-        20,
-      ).exitCode,
-    ).toBe(0);
-
-    const settled = `<event kind="settled" delegate="${name}" address="${address}">read its REPORT.md, verify, then report</event>`;
+    const reportPath = `${worktree}/.scratch/REPORT.md`;
+    const settled = `<event kind="settled" delegate="${name}" address="${address}">read its report with hc file read --on ${STRIX} ${reportPath}, verify, then report</event>`;
     const { env } = run;
     const screen = () =>
       Bun.spawnSync(["hc", "read", address, "--lines", "40"], {
@@ -1107,12 +1099,15 @@ describe.skipIf(!ready)("strix: copy-back and bundle fetch", () => {
       `KEEP  worktree strix:${worktree} [${branch}] PRs unknown: no remote · 1 commit on no remote or base · session ${name}`,
     ]);
 
-    // At settle the watcher copied the remote .scratch into this Mac's parked folder for it.
-    const parked = join(local, ".scratch", "parked", name);
-    expect(readFileSync(join(parked, ".scratch", "REPORT.md"), "utf8")).toBe("done\n");
-    expect([...readFileSync(join(parked, ".scratch", "nested", "blob.bin"))]).toEqual([
-      0, 255, 98, 105, 110, 10,
-    ]);
+    const report = Bun.spawnSync(["hc", "file", "read", "--on", STRIX, reportPath, "--json"], {
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 15_000,
+    });
+    expect(report.exitCode).toBe(0);
+    expect(JSON.parse(report.stdout.toString()).text).toBe("done\n");
+    expect(existsSync(join(local, ".scratch", "parked", name))).toBe(false);
     expect(g(local, "status", "--porcelain")).toBe("");
 
     const base = g(local, "rev-parse", "main").trim();
@@ -1127,7 +1122,6 @@ describe.skipIf(!ready)("strix: copy-back and bundle fetch", () => {
     expect(fetched).toEqual({
       exitCode: 0,
       output: [
-        `copied .scratch of ${name} from strix to ${parked}`,
         `fetched ${branch} from ${name} on strix into ${local}: 1 commit past ${base.slice(0, 7)}, tip ${(tip ?? "").slice(0, 7)}`,
         "land it as a local branch; nothing was pushed",
         // The suite's coordinator has no watcher armed, so the CLI's stderr banner says so.
@@ -1154,7 +1148,7 @@ describe.skipIf(!ready)("strix: copy-back and bundle fetch", () => {
     });
   }, 900_000);
 
-  it("fetches an ended remote delegate's branch and a .scratch larger than one read chunk", () => {
+  it("fetches an ended remote delegate's large branch bundle across read chunks", () => {
     if (!run) return;
     // No session: a hand-made worktree on strix and its ended record stand in for an ended delegate.
     const base = g(local, "rev-parse", "main").trim();
@@ -1165,25 +1159,23 @@ describe.skipIf(!ready)("strix: copy-back and bundle fetch", () => {
           `cd ${shellWord(remote)}`,
           `git worktree add -q -b ${shellWord(`wyattjoh/${name}`)} ${shellWord(worktree)} main`,
           `cd ${shellWord(worktree)}`,
-          "mkdir -p .scratch",
-          // About 6 MB of random bytes: over 100 000 base64 lines, so more than one read chunk.
-          "head -c 6000000 /dev/urandom > .scratch/big.bin",
+          // A 6 MB blob spans more than one 80,000-line artifact read chunk.
+          "head -c 6000000 /dev/urandom > big.bin",
           ...(commit
-            ? ["printf 'x\\n' > x.txt", "git add x.txt", "git commit -q -m 'test: x'"]
+            ? ["printf 'x\\n' > x.txt", "git add big.bin x.txt", "git commit -q -m 'test: x'"]
             : []),
-          "sha256sum .scratch/big.bin | cut -d ' ' -f 1",
           "git rev-parse HEAD",
         ].join(" && "),
         60,
       );
       expect(ran.exitCode).toBe(0);
-      const [sha, tip] = ran.output.trim().split("\n");
+      const [tip] = ran.output.trim().split("\n");
       const session = crypto.randomUUID();
       writeFileSync(
         join(run?.stateDir ?? "", "ended", `${session}.json`),
         `${JSON.stringify({ name, domain: run?.domain, session, cwd: worktree, branch: `wyattjoh/${name}`, base_sha: base, ended_at: new Date().toISOString(), machine: STRIX })}\n`,
       );
-      return { sha: sha ?? "", tip: tip ?? "" };
+      return { tip: tip ?? "" };
     };
     mkdirSync(join(run.stateDir, "ended"), { recursive: true });
     // Whether the CLI prints the watcher-down banner depends on what ran before; leave it out.
@@ -1194,22 +1186,16 @@ describe.skipIf(!ready)("strix: copy-back and bundle fetch", () => {
     };
     const name = `se-${run.id}`;
     const ended = made(name, true);
-    const parked = join(local, ".scratch", "parked", name);
     expect(fetch(name)).toEqual({
       exitCode: 0,
       output: [
-        `copied .scratch of ${name} from strix to ${parked}`,
         `fetched wyattjoh/${name} from ${name} on strix into ${local}: 1 commit past ${base.slice(0, 7)}, tip ${ended.tip.slice(0, 7)}`,
         "land it as a local branch; nothing was pushed",
         "",
       ].join("\n"),
     });
     expect(g(local, "rev-parse", `wyattjoh/${name}`).trim()).toBe(ended.tip);
-    expect(
-      createHash("sha256")
-        .update(readFileSync(join(parked, ".scratch", "big.bin")))
-        .digest("hex"),
-    ).toBe(ended.sha);
+    expect(g(local, "cat-file", "-s", `wyattjoh/${name}:big.bin`)).toBe("6000000");
 
     const still = `sb-${run.id}`;
     made(still, false);
@@ -1317,14 +1303,12 @@ describe.skipIf(!ready)("strix: sweep remote worktrees", () => {
     expect(
       [...targets, outside].map((target) => target.startsWith(`strix:${run?.remoteRoot}/`)),
     ).toEqual([true, true, true]);
-    const parked = join(local, ".scratch", "parked", safe);
     const askKept = `strix:${worktree(ask)}: ASK, [wyattjoh/${ask}] PRs unknown: no remote · no commits yet · 1 uncommitted`;
     const outsideKept = `${outside}: in no checkout the Boundary records on strix`;
     expect(cli(["sweep", "remove", ...targets, outside])).toEqual({
       exitCode: 0,
       output: [
         `removed worktree strix:${worktree(safe)}`,
-        `  copied .scratch of ${safe} from strix to ${parked}`,
         `  deleted branch wyattjoh/${safe} ${sha}`,
         `  pruned ended record ${safe}`,
         `kept ${askKept}`,
@@ -1333,7 +1317,7 @@ describe.skipIf(!ready)("strix: sweep remote worktrees", () => {
         "",
       ].join("\n"),
     });
-    expect(readFileSync(join(parked, ".scratch", "REPORT.md"), "utf8")).toBe("done\n");
+    expect(existsSync(join(local, ".scratch", "parked", safe))).toBe(false);
     expect(existsSync(safeRecord)).toBe(false);
     expect(
       onStrix(
@@ -1444,18 +1428,17 @@ describe.skipIf(!ready)("strix: sweep a remote worktree fetched and landed here"
       ].join("\n"),
     });
 
-    const parked = join(local, ".scratch", "parked", name);
     expect(cli(["sweep", "remove", `strix:${worktree}`])).toEqual({
       exitCode: 0,
       output: [
         `removed worktree strix:${worktree}`,
-        `  copied .scratch of ${name} from strix to ${parked}`,
         `  kept branch ${branch} ${sha}`,
         `  pruned ended record ${name}`,
         "removed 1 of 1",
         "",
       ].join("\n"),
     });
+    expect(existsSync(join(local, ".scratch", "parked", name))).toBe(false);
     expect(existsSync(record)).toBe(false);
     expect(
       onStrix(

@@ -471,7 +471,7 @@ describe("report", () => {
 });
 
 describe("remove", () => {
-  it("drops .devenv, parks .scratch, and quietly keeps the squash branch", async () => {
+  it("discards ignored files including .scratch and quietly keeps the squash branch", async () => {
     const { repo, wt } = repoWithWorktree();
     squashIntoMain(repo);
     mkdirSync(join(wt, ".devenv", "state"), { recursive: true });
@@ -485,19 +485,20 @@ describe("remove", () => {
       fake.layer,
     );
     expect(lines[0]).toBe(`removed worktree ${wt}`);
-    expect(lines[1]).toBe(`  parked .scratch in ${join(repo, ".scratch", "parked", "x")}`);
-    expect(lines[2]).toBe("  dropped build output: .devenv");
+    expect(lines[1]).toBe("  dropped build output: .devenv");
+    expect(lines[2]).toBe("  discarded ignored files: .scratch");
     expect(lines[3]).toBe(`  kept branch x ${g(repo, "rev-parse", "--short", "x")}`);
     expect(lines.at(-1)).toBe("removed 1 of 1");
     expect(existsSync(wt)).toBe(false);
-    expect(
-      readFileSync(join(repo, ".scratch", "parked", "x", ".scratch", "REPORT.md"), "utf8"),
-    ).toBe("report\n");
+    expect(existsSync(join(repo, ".scratch", "parked", "x"))).toBe(false);
     expect(g(repo, "branch", "--list", "x")).toBe("x");
   });
 
-  it("refuses anything but SAFE", async () => {
+  it("refuses dirty worktrees even when .scratch is ignored", async () => {
     const { repo, wt } = repoWithWorktree();
+    mkdirSync(join(wt, ".scratch"), { recursive: true });
+    writeFileSync(join(wt, ".scratch", "REPORT.md"), "keep\n");
+    writeFileSync(join(wt, "important.txt"), "keep\n");
     const cfg = await config(track(tempDir()));
     const fake = gitAndFake(fakes());
     const lines = await runWith(

@@ -3,24 +3,11 @@ import { spawnSync } from "node:child_process";
 import { createReadStream, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { Effect } from "effect";
-import { resolveConfig } from "./config.ts";
-import { failureOf, tempDir } from "./fixture.ts";
-import { fakeProc } from "./proc.ts";
+import { tempDir } from "./fixture.ts";
 import { shellWord } from "./git-env.ts";
-import {
-  artifactSplitCommand,
-  artifactWriter,
-  copyBackSettled,
-  copyScratch,
-  scratchTarCommand,
-} from "./remote-fetch.ts";
+import { artifactSplitCommand, artifactWriter } from "./remote-fetch.ts";
 
 describe("remote artifact commands", () => {
-  it("writes a tar without macOS extended attributes for cross-platform extraction", () => {
-    expect(scratchTarCommand).toBe('COPYFILE_DISABLE=1 tar --no-xattrs -czf "$artifact" .scratch');
-  });
-
   it("splits artifacts into 80,000-line chunks for bounded reads", () => {
     const state = tempDir();
     try {
@@ -69,68 +56,6 @@ describe("artifactWriter", () => {
       const actual = createHash("sha256");
       for await (const part of createReadStream(path)) actual.update(part);
       expect(actual.digest("hex")).toBe(digest);
-    } finally {
-      rmSync(state, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("copyScratch", () => {
-  it("treats a missing remote .scratch as nothing to copy", async () => {
-    const repo = tempDir();
-    try {
-      const fake = fakeProc((argv) =>
-        argv[1] === "exec"
-          ? { exitCode: 0, stdout: "tmp /tmp/remote\nempty\n", stderr: "" }
-          : { exitCode: 0, stdout: "", stderr: "" },
-      );
-      const lines = await Effect.runPromise(
-        copyScratch(repo, { name: "fix-a", machine: "strix", worktree: "/w/fix-a" }).pipe(
-          Effect.provide(fake.layer),
-        ),
-      );
-      expect(lines).toEqual(["no .scratch copied: /w/fix-a on strix has none"]);
-      expect(fake.calls.length).toBe(2);
-      expect(fake.calls[0]?.argv.at(-1)).toContain("if [ -d .scratch ]; then");
-      expect(fake.calls[0]?.argv.at(-1)).toContain("else echo empty; fi");
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("copyBackSettled", () => {
-  it("refuses a terminal address that names no other machine, calling nothing", async () => {
-    const state = tempDir();
-    try {
-      const config = await Effect.runPromise(
-        resolveConfig({ state_dir: state, backlog_dir: join(state, "backlogs") }, "/c"),
-      );
-      const fake = fakeProc(() => ({ exitCode: 1, stdout: "", stderr: "unexpected" }));
-      const failure = await failureOf(
-        copyBackSettled(config, "app", {
-          address: "t5",
-          name: "fix-a",
-          cwd: "/w/fix-a",
-          parent: undefined,
-          live: true,
-          turn: 1,
-          statusMs: undefined,
-          status: "idle",
-          app: "claude",
-          labels: {},
-          argv: [],
-          pid: undefined,
-        }),
-        fake.layer,
-      );
-      expect(failure).toEqual(
-        expect.objectContaining({
-          _tag: "Refused",
-          message: "t5 runs on this machine; there is no remote .scratch to copy back",
-        }),
-      );
-      expect(fake.calls).toEqual([]);
     } finally {
       rmSync(state, { recursive: true, force: true });
     }
