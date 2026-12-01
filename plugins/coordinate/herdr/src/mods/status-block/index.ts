@@ -4,7 +4,7 @@ import { h_flex } from "gpui-base";
 import { checking, exec, home } from "herdr";
 import type { AttentionSummary } from "../../lib/attention.ts";
 import { attentionCommand } from "../panel/model.ts";
-import { attentionOutput } from "./model.ts";
+import { attentionOutput, coalesceAttentionRead } from "./model.ts";
 
 const REFRESH_MS = 30_000;
 
@@ -14,7 +14,9 @@ const emptySnapshot = (): AttentionSummary => ({ counts: { ...EMPTY_COUNTS }, do
 const loadSnapshot = async (): Promise<AttentionSummary> => {
   try {
     const command = attentionCommand(home());
-    const result = await exec(command.command, command.args);
+    const result = await coalesceAttentionRead(JSON.stringify(command), () =>
+      exec(command.command, command.args),
+    );
     return result.code === 0
       ? (attentionOutput(result.stdout) ?? emptySnapshot())
       : emptySnapshot();

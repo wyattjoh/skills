@@ -1956,6 +1956,18 @@ test("rereads the document on the slow timer and rearms a reclaimed watch", asyn
   expect(host.watches).toHaveLength(2);
 });
 
+test("coalesces concurrent identical snapshot reads into one CLI launch", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  const { ctx, view } = await mount();
+  const before = watchReads.length;
+  const cx = ctx.cx as never;
+  view.loadPanelSnapshot(STATE, "alpha", cx);
+  view.loadPanelSnapshot(STATE, "alpha", cx);
+  await settle();
+  expect(watchReads.length - before).toBe(1);
+});
+
 test("idle domain panel spawns exactly two snapshot reads per minute", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(everyStatus()));

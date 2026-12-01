@@ -98,11 +98,7 @@ import {
   formatFindingCounts,
   groupFindings,
   idLinkTarget,
-  inlineMarkdown,
   isWebUrl,
-  linkIds,
-  linkProse,
-  markdownPlain,
   promotedItemId,
   rankedOptions,
   tildePath,
@@ -129,6 +125,12 @@ import type {
   WaitingAsk,
 } from "./model.ts";
 import { layoutAnswerFlowCards } from "./answer-flow.ts";
+import {
+  memoizedInlineMarkdown,
+  memoizedLinkMarkdown,
+  memoizedLinkProse,
+  memoizedMarkdownPlain,
+} from "./markdown-cache.ts";
 
 export type { Theme } from "@wyattjoh/herdr-ui";
 
@@ -498,9 +500,9 @@ const proseChild = (
   links: IdLinks,
   options: { inline?: boolean; size?: number; color?: Color } = {},
 ): Element | string => {
-  const shown = linkProse(value, links.known);
+  const shown = memoizedLinkProse(value, links.known);
   return shown.markdown
-    ? linkedMarkdown(id, options.inline ? inlineMarkdown(shown.value) : shown.value, links)
+    ? linkedMarkdown(id, options.inline ? memoizedInlineMarkdown(shown.value) : shown.value, links)
         .selectable()
         .text_size(options.size ?? TEXT.body)
         .text_color(options.color ?? t.foreground)
@@ -509,7 +511,7 @@ const proseChild = (
 
 // A prose field with the shown domain's ids linked, for a caller that draws plain text itself.
 const linkedProse = (value: Prose | null, links: IdLinks): Prose | null =>
-  value === null ? null : linkProse(value, links.known);
+  value === null ? null : memoizedLinkProse(value, links.known);
 
 // Native Markdown whose links open in the panel: an id link opens its record, a web link the
 // system browser, and anything else nothing.
@@ -2297,7 +2299,7 @@ const captionOf = (ask: Ask | undefined): string => {
   if (ask === undefined) return "Answered";
   return ask.questionMarkdown === undefined
     ? questionOf(ask) || "Answered"
-    : markdownPlain(ask.questionMarkdown);
+    : memoizedMarkdownPlain(ask.questionMarkdown);
 };
 
 const flowPreviewBody = (
@@ -2809,7 +2811,7 @@ const wikiPageScreen = (
           detailRow(t, "wiki-page-body-row").child(
             linkedMarkdown(
               `wiki-page-markdown-${page.name}`,
-              linkIds(body!, links.known, true) ?? body!,
+              memoizedLinkMarkdown(body!, links.known) ?? body!,
               links,
             )
               .selectable()

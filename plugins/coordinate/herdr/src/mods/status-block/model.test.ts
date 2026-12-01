@@ -1,5 +1,29 @@
 import { describe, expect, it } from "bun:test";
-import { attentionOutput } from "./model.ts";
+import { attentionOutput, coalesceAttentionRead } from "./model.ts";
+
+describe("coalesceAttentionRead", () => {
+  it("shares only in-flight reads with the same key", async () => {
+    let resolveAlpha: ((value: string) => void) | undefined;
+    let resolveBeta: ((value: string) => void) | undefined;
+    const alpha = coalesceAttentionRead(
+      "alpha",
+      () => new Promise<string>((resolve) => (resolveAlpha = resolve)),
+    );
+    const sameAlpha = coalesceAttentionRead("alpha", async () => "unused");
+    const beta = coalesceAttentionRead(
+      "beta",
+      () => new Promise<string>((resolve) => (resolveBeta = resolve)),
+    );
+
+    expect(alpha).toBe(sameAlpha);
+    expect(alpha === beta).toBe(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    resolveAlpha?.("alpha");
+    resolveBeta?.("beta");
+    expect(await Promise.all([alpha, sameAlpha, beta])).toEqual(["alpha", "alpha", "beta"]);
+  });
+});
 
 describe("attentionOutput", () => {
   const summary = {

@@ -167,6 +167,22 @@ const MODEL_CATALOG_TTL_MS = 60_000;
 let modelCatalogCache: { catalog: HarnessModelCatalog; readAt: number } | undefined;
 const ROW_PAGE_SIZE = 10;
 
+// Watch and timer callbacks can request an identical CLI read concurrently. Share the running
+// process only; later refreshes still execute and preserve the 30-second freshness guarantee.
+const inFlightCliReads = new Map<string, Promise<Awaited<ReturnType<typeof exec>>>>();
+const readCliProcess = (command: string, args: string[]) => {
+  const key = JSON.stringify([command, args]);
+  const current = inFlightCliReads.get(key);
+  if (current !== undefined) return current;
+  const pending = Promise.resolve().then(() => exec(command, args));
+  inFlightCliReads.set(key, pending);
+  const clear = () => {
+    if (inFlightCliReads.get(key) === pending) inFlightCliReads.delete(key);
+  };
+  void pending.then(clear, clear);
+  return pending;
+};
+
 const emptyAttentionSummary = (): AttentionSummary => ({
   counts: { asks: 0, delegates: 0, queued: 0, unreachable: 0 },
   domains: [],
@@ -782,7 +798,7 @@ export default class Panel extends View {
     parse: (text: string) => T[] | undefined,
   ): Promise<T[]> {
     try {
-      const ran = await exec(command, args);
+      const ran = await readCliProcess(command, args);
       if (ran.code !== 0) {
         this.cliFailure = ran.stderr.trim() || `Coordinate CLI exited with code ${ran.code}`;
         return [];
