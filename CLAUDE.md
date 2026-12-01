@@ -56,6 +56,10 @@ Claude edits matching files:
 - One Markdown file per agent under `agents/`. Restart Claude Code to load agent changes.
 - Follow the frontmatter conventions in [`.claude/rules/agents.md`](.claude/rules/agents.md).
 
+## Coordinate MCP pilot
+
+`.mcp.json` registers the coordinate MCP server (`skills/coordinate/scripts/mcp-server.ts`) for this repo only, as a pilot. Its typed tools (`backlog_show`, `status`, `item_add`, `item_update`, `item_close`, `finding_add`) call the same library code as the CLI. The CLI stays canonical for delegates, the panel, the question hook and remote outboxes.
+
 ## Plugin packaging
 
 The repository root is a Claude Code plugin (`wyattjoh`) and the marketplace

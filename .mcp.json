@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "coordinate": {
+      "command": "bun",
+      "args": ["skills/coordinate/scripts/mcp-server.ts"]
+    }
+  }
+}
