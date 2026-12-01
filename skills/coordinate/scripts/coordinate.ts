@@ -1466,10 +1466,13 @@ const harnessPolicyShowCommand = Command.make(
 
 const harnessPolicyModelsCommand = Command.make(
   "models",
-  { json: booleanFlag("json", "print the harness model catalog as JSON") },
+  {
+    cwd: optionalStringFlag("cwd", "directory whose environment is used for model discovery"),
+    json: booleanFlag("json", "print the harness model catalog as JSON"),
+  },
   (options) =>
     execute(() =>
-      Effect.map(readHarnessModelCatalog(), (catalog) =>
+      Effect.map(readHarnessModelCatalog(options.cwd), (catalog) =>
         renderHarnessModelCatalog(catalog, options.json),
       ),
     ),

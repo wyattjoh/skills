@@ -172,7 +172,7 @@ const FOLLOW_MS = 1_000;
 const REFRESH_MS = 30_000;
 const FILE_FALLBACK_MS = 5 * 60_000;
 const MODEL_CATALOG_TTL_MS = 60_000;
-let modelCatalogCache: { catalog: HarnessModelCatalog; readAt: number } | undefined;
+const modelCatalogCache = new Map<string, { catalog: HarnessModelCatalog; readAt: number }>();
 const ROW_PAGE_SIZE = 10;
 
 const sortedNames = (names: Iterable<string>): string[] => {
@@ -562,9 +562,46 @@ export default class Panel extends View {
   }
 
   loadHarnessModelCatalog(cx: Context) {
+    const domain = this.target();
+    const document =
+      domain === undefined ? undefined : domain === this.domain ? this.doc : this.docs.get(domain);
+    const stateDir = this.stateDir;
+    if (
+      domain !== undefined &&
+      (document === undefined || document.kind === "loading") &&
+      stateDir !== undefined
+    ) {
+      if (this.modelCatalogLoading) return;
+      this.modelCatalogLoading = true;
+      this.harnessModelCatalogState = { kind: "loading" };
+      cx.spawn(async (task) => {
+        const read = await this.readDomain(stateDir, domain, false);
+        this.modelCatalogLoading = false;
+        if (this.policyDialog === undefined) return;
+        if (this.target() !== domain) {
+          if (this.policyModelMenu !== undefined) this.loadHarnessModelCatalog(task);
+          return;
+        }
+        this.cacheDomain(domain, read);
+        if (domain === this.domain) this.doc = read.document;
+        if (read.document.kind !== "loaded") {
+          const message =
+            read.document.kind === "invalid" || read.document.kind === "unreadable"
+              ? read.document.reason
+              : "The selected domain has no readable backlog.";
+          this.harnessModelCatalogState = { kind: "error", message };
+          task.notify();
+          return;
+        }
+        this.loadHarnessModelCatalog(task);
+      });
+      return;
+    }
     const now = Date.now();
-    if (modelCatalogCache !== undefined && now - modelCatalogCache.readAt < MODEL_CATALOG_TTL_MS) {
-      this.harnessModelCatalogState = { kind: "loaded", catalog: modelCatalogCache.catalog };
+    const cwd = this.policyCwd(domain);
+    const cached = modelCatalogCache.get(cwd);
+    if (cached !== undefined && now - cached.readAt < MODEL_CATALOG_TTL_MS) {
+      this.harnessModelCatalogState = { kind: "loaded", catalog: cached.catalog };
       cx.notify();
       return;
     }
@@ -574,7 +611,7 @@ export default class Panel extends View {
     cx.spawn(async (task) => {
       let state: HarnessModelCatalogState;
       try {
-        const command = harnessModelCatalogCommand(home());
+        const command = harnessModelCatalogCommand(home(), cwd);
         const result = await exec(command.command, command.args);
         if (result.code !== 0) state = { kind: "error", message: harnessPolicyFailure(result) };
         else {
@@ -582,7 +619,7 @@ export default class Panel extends View {
           if (catalog === undefined)
             state = { kind: "error", message: "Coordinate returned an invalid model catalog." };
           else {
-            modelCatalogCache = { catalog, readAt: Date.now() };
+            modelCatalogCache.set(cwd, { catalog, readAt: Date.now() });
             state = { kind: "loaded", catalog };
           }
         }
@@ -591,6 +628,10 @@ export default class Panel extends View {
       }
       this.modelCatalogLoading = false;
       if (this.policyDialog === undefined) return;
+      if (this.target() !== domain) {
+        if (this.policyModelMenu !== undefined) this.loadHarnessModelCatalog(task);
+        return;
+      }
       this.harnessModelCatalogState = state;
       task.notify();
     });
@@ -1473,6 +1514,12 @@ export default class Panel extends View {
       this.rebasePolicyDraft(domain);
       task.notify();
     });
+  }
+
+  policyCwd(domain: string | undefined): string {
+    if (domain === undefined) return home();
+    const doc = domain === this.domain ? this.doc : cachedDocument(this.docs, domain);
+    return doc.kind === "loaded" ? (doc.backlog.boundary.owned[0] ?? home()) : home();
   }
 
   async readHarnessPolicy(domain: string | undefined): Promise<HarnessPolicyState> {

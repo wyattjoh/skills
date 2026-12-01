@@ -4745,6 +4745,53 @@ test("builds scoped policy CLI commands with revision checks", () => {
   ]);
 });
 
+test("uses the selected domain's first owned boundary for model discovery", async () => {
+  focusDomain("alpha");
+  host.files.set(
+    DOC,
+    JSON.stringify({
+      ...emptyBacklog("alpha", null),
+      boundary: { owned: ["/repo/first", "/repo/second"], adjacent: [] },
+    }),
+  );
+  const { view } = await mount();
+  expect([view.policyCwd("alpha"), view.policyCwd(undefined)]).toEqual([
+    "/repo/first",
+    "/Users/test",
+  ]);
+});
+
+test("model discovery uses the newly selected domain's first owned boundary", async () => {
+  focusDomain("alpha");
+  host.files.set(
+    DOC,
+    JSON.stringify({
+      ...emptyBacklog("alpha", null),
+      boundary: { owned: ["/repo/alpha"], adjacent: [] },
+    }),
+  );
+  host.files.set(
+    `${STATE}/backlogs/beta.json`,
+    JSON.stringify({
+      ...emptyBacklog("beta", null),
+      boundary: { owned: ["/repo/beta", "/repo/other"], adjacent: [] },
+    }),
+  );
+  setPolicyOutput(policyOutput({ revision: 4, domain: "alpha" }));
+  const { ctx, view } = await mountDialog("alpha");
+  view.setPolicyModelMenu("reviewer", "pi", ctx.cx);
+  await settle();
+  view.selectPolicyDomain("beta", ctx.cx);
+  setPolicyOutput(policyOutput({ revision: 4, domain: "beta" }));
+  await settle();
+  view.setPolicyModelMenu("reviewer", "pi", ctx.cx);
+  await settle();
+  expect(policyWrites().filter((args) => args.includes("models"))).toEqual([
+    ["harness-policy", "models", "--cwd", "/repo/alpha", "--json"],
+    ["harness-policy", "models", "--cwd", "/repo/beta", "--json"],
+  ]);
+});
+
 test("validates canonical policy views and classifies stale and older CLI errors", () => {
   const global = harnessPolicyOutput(policyOutput(), undefined);
   expect(global?.global).toEqual({ source: "legacy", policy: LEGACY_POLICY });
@@ -4860,7 +4907,7 @@ test("manages roles and per-harness model mappings through the revision-checked 
   await settle();
   root = render();
   expect(policyWrites().filter((args) => args.includes("models"))).toEqual([
-    ["harness-policy", "models", "--json"],
+    ["harness-policy", "models", "--cwd", "/Users/test", "--json"],
   ]);
   get(root, "harness-policy-role-reviewer-pi-openai/gpt-5").click!({}, ctx.cx);
 
@@ -4889,7 +4936,7 @@ test("manages roles and per-harness model mappings through the revision-checked 
   await settle();
   expect(policyWrites()).toEqual([
     showArgs(),
-    ["harness-policy", "models", "--json"],
+    ["harness-policy", "models", "--cwd", "/Users/test", "--json"],
     setArgs(undefined, { ...LEGACY_POLICY, roles }, 4),
     showArgs(),
   ]);

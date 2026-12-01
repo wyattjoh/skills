@@ -23,7 +23,7 @@ A selection's machines say where delegates may start: `any` (the default) or a l
 
 ## Models and harness quirks
 
-A role maps to one model per harness. A role with no model for the chosen harness launches without `--model` on that harness's default and says so; an explicit `--model` overrides the role. `coordinate harness-policy models --json` lists the choices: Pi's `provider/model` IDs from `pi --list-models`, and Claude Code's aliases `opus`, `sonnet`, `haiku` and `fable` (or a full model ID).
+A role maps to one model per harness. A role with no model for the chosen harness launches without `--model` on that harness's default and says so; an explicit `--model` overrides the role. `coordinate harness-policy models --json` lists the choices: Pi's `provider/model` IDs from `pi --list-models`, and Claude Code's aliases `opus`, `sonnet`, `haiku` and `fable` (or a full model ID). Pi discovery runs in the caller's directory environment through the login-shell and direnv wrapper; pass `--cwd <dir>` to choose the directory. The JSON includes the resolved `cwd` and effective `PI_CODING_AGENT_DIR`; a blocked `.envrc` is reported in Pi's error.
 
 - Pi without a mapping keeps its `auto` model. Pass an explicit Pi `--model` only for a concrete reason, after checking the ID in `pi --list-models`.
 - Claude Code worktree launches (`--repo` and `--worktree`) may inherit project trust only when the main checkout is already trusted in that machine's Claude config and `.claude/settings.json`, `.claude/settings.local.json`, and `.mcp.json` are byte-identical between checkout and worktree. Ancestor `.mcp.json` files are also in Claude's trust boundary. Propagation is refused if `.claude/.mcp.json` or `.claude/worktrees/.mcp.json` exists in the checkout, because these are ancestors of the nested worktree but not the main checkout. The config write is fail-closed for malformed JSON and preserves unrelated project entries. This does not apply to `--cwd` or Pi. If the conditions are not met, Claude's dialog remains for the user to answer.
@@ -45,6 +45,7 @@ coordinate harness-policy domain-set <domain> --enabled claude --default claude 
 coordinate harness-policy global-set --machines nuc,studio --default-machine nuc --expected-revision <revision>
 coordinate harness-policy global-set --roles-json '[{"name":"implementer","models":{"pi":"openai/gpt-5","claude":"opus"}}]' --expected-revision <revision>
 coordinate harness-policy models --json
+coordinate harness-policy models --cwd <dir> --json
 coordinate harness-policy domain-reset <domain> --expected-revision <revision>
 ```
 

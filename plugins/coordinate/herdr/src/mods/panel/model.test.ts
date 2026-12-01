@@ -853,6 +853,15 @@ test("reads a cached model catalog only from the Coordinate CLI", () => {
   expect(harnessModelCatalogCommand("/Users/test").args.slice(4)).toEqual([
     "harness-policy",
     "models",
+    "--cwd",
+    "/Users/test",
+    "--json",
+  ]);
+  expect(harnessModelCatalogCommand("/Users/test", "/repo/owned").args.slice(4)).toEqual([
+    "harness-policy",
+    "models",
+    "--cwd",
+    "/repo/owned",
     "--json",
   ]);
   expect(harnessModelCatalogOutput(JSON.stringify(catalog))).toEqual(catalog);

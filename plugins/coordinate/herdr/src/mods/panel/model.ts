@@ -1037,8 +1037,8 @@ export const harnessPolicyShowCommand = (home: string, domain: string | undefine
  * @param home The user's home directory.
  * @returns The program and its arguments.
  */
-export const harnessModelCatalogCommand = (home: string) =>
-  runner(home, ["harness-policy", "models", "--json"]);
+export const harnessModelCatalogCommand = (home: string, cwd = home) =>
+  runner(home, ["harness-policy", "models", "--cwd", cwd, "--json"]);
 
 /**
  * Build a revision-checked complete replacement policy command.
