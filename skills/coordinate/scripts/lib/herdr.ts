@@ -315,6 +315,23 @@ export const coresOn = Effect.fn("hc.coresOn")(function* (machine: string) {
 });
 
 /**
+ * POSIX setup that reads the user's login PATH without consuming a streamed program's stdin.
+ */
+export const LOGIN_PATH_SCRIPT = [
+  "read_path() {",
+  '  login_env=$("$1" -lc env </dev/null 2>/dev/null) || return 1',
+  "  printf '%s\\n' \"$login_env\" | while IFS= read -r line; do",
+  '    case "$line" in PATH=*) printf \'%s\\n\' "${line#PATH=}"; break;; esac',
+  "  done",
+  "}",
+  "login_path=",
+  'if [ -n "$SHELL" ]; then login_path=$(read_path "$SHELL") || login_path=; fi',
+  'if [ -z "$login_path" ]; then login_path=$(read_path sh) || login_path=; fi',
+  'if [ -n "$login_path" ]; then PATH=$login_path; fi',
+  "export PATH",
+].join("\n");
+
+/**
  * Run a POSIX shell script on another Herdr machine through `hc exec`, using the user's login PATH
  * for the harness, git and base tools. A non-zero exit is a `HerdrError`, so
  * scripts that report a finding print it and exit 0.
@@ -339,20 +356,7 @@ export const execOn = Effect.fn("hc.execOn")(function* (
       "--",
       "sh",
       "-lc",
-      [
-        "read_path() {",
-        '  login_env=$("$1" -lc env 2>/dev/null) || return 1',
-        "  printf '%s\\n' \"$login_env\" | while IFS= read -r line; do",
-        '    case "$line" in PATH=*) printf \'%s\\n\' "${line#PATH=}"; break;; esac',
-        "  done",
-        "}",
-        "login_path=",
-        'if [ -n "$SHELL" ]; then login_path=$(read_path "$SHELL") || login_path=; fi',
-        'if [ -z "$login_path" ]; then login_path=$(read_path sh) || login_path=; fi',
-        'if [ -n "$login_path" ]; then PATH=$login_path; fi',
-        "export PATH",
-        'exec /bin/sh -c "$1"',
-      ].join("\n"),
+      [LOGIN_PATH_SCRIPT, 'exec /bin/sh -c "$1"'].join("\n"),
       "sh",
       script,
     ],

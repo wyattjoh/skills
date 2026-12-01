@@ -45,9 +45,9 @@ import {
 } from "./processes.ts";
 import { Proc } from "./proc.ts";
 import { branchState, forEachRepo, repoPullRequests, type RepoPrs } from "./prs.ts";
+import { readRemoteSweep, type RemoteSweepFacts } from "./remote-sweep.ts";
 import { copyScratch } from "./remote-fetch.ts";
 import { remoteFolderExists, remoteProc } from "./remote-launch.ts";
-import { shellWord, UNSET_GIT } from "./git-env.ts";
 
 /**
  * SAFE: remove now. CLOSE: finished but a session still runs there. ASK: work would be lost.
@@ -86,6 +86,9 @@ export type RemotePlace = RemoteCheckout & {
   down: string | undefined;
   table: ProcessTable | undefined;
   tableError: string | undefined;
+  listed: Worktree[];
+  listingError: string | undefined;
+  facts: Map<string, RemoteSweepFacts>;
 };
 
 const ORDER: Record<Verdict, number> = { SAFE: 0, CLOSE: 1, ASK: 2, KEEP: 3, INFO: 4 };
@@ -176,39 +179,57 @@ const onPlace = <A, E, R>(remote: RemotePlace | undefined, effect: Effect.Effect
   });
 
 /**
- * Read one remote checkout: whether its machine answers, its bases and its process table.
- * @param remote The checkout.
- * @param extraBases Extra base refs.
- * @returns The place.
+ * Read every recorded checkout with one remote execution per machine.
  */
-const readRemote = Effect.fn("readRemote")(function* (
-  remote: RemoteCheckout,
+const readRemotes = Effect.fn("readRemotes")(function* (
+  remotes: readonly RemoteCheckout[],
   extraBases: readonly string[],
+  repos: SweepContext["repos"],
+  creationBases: Map<string, string>,
 ) {
-  const proc = remoteProc(remote.machine, yield* Proc);
-  const down = yield* hc.execOn(remote.machine, "true", 15).pipe(
-    Effect.map(() => undefined),
-    Effect.catch((error) => Effect.succeed(error.message)),
-  );
-  const place: RemotePlace = {
-    ...remote,
-    proc,
-    bases: [],
-    down,
-    table: undefined,
-    tableError: "not read",
-  };
-  if (down !== undefined) return place;
-  place.bases = yield* onPlace(place, defaultBases(remote.checkout, extraBases));
-  const scanned = yield* remoteHost(remote.machine)
-    .scan()
-    .pipe(
-      Effect.map((table) => ({ table, error: undefined })),
-      Effect.catch((error) => Effect.succeed({ table: undefined, error: error.message })),
+  const local = yield* Proc;
+  const machines = new Map<string, RemoteCheckout[]>();
+  for (const remote of remotes) {
+    const checkouts = machines.get(remote.machine) ?? [];
+    checkouts.push(remote);
+    machines.set(remote.machine, checkouts);
+  }
+  const places: RemotePlace[] = [];
+  for (const [machine, checkouts] of machines) {
+    const requests = checkouts.map((remote) => {
+      const prs = repos.get(remote.repo)?.prs;
+      return {
+        checkout: remote.checkout,
+        extraBases,
+        prs: prs?.ok ? prs.prs : [],
+        creationBases: Object.fromEntries(
+          [...creationBases]
+            .filter(([key]) => key.startsWith(`${machine}:`))
+            .map(([key, sha]) => [key.slice(machine.length + 1), sha]),
+        ),
+      };
+    });
+    const read = yield* readRemoteSweep(machine, requests).pipe(
+      Effect.map((snapshot) => ({ snapshot, down: undefined })),
+      Effect.catch((error) => Effect.succeed({ snapshot: undefined, down: error.message })),
     );
-  place.table = scanned.table;
-  place.tableError = scanned.error;
-  return place;
+    for (const remote of checkouts) {
+      const checkout = read.snapshot?.checkouts.find((entry) => entry.checkout === remote.checkout);
+      places.push({
+        ...remote,
+        proc: remoteProc(machine, local),
+        bases: checkout?.bases ?? [],
+        down: read.down,
+        table: read.snapshot?.table,
+        tableError: read.snapshot?.tableError,
+        listed: checkout?.worktrees ?? [],
+        listingError:
+          checkout?.error ?? (checkout === undefined ? "checkout not returned" : undefined),
+        facts: new Map(checkout?.facts ?? []),
+      });
+    }
+  }
+  return places;
 });
 
 const ENV = (): Record<string, string> => ({ ...process.env }) as Record<string, string>;
@@ -289,8 +310,7 @@ export const context = Effect.fn("sweepContext")(function* (
       .filter((entry) => entry.record.base_sha)
       .map((entry) => [keyOf(entry.record), entry.record.base_sha ?? ""]),
   );
-  const places: RemotePlace[] = [];
-  for (const remote of remotes) places.push(yield* readRemote(remote, extraBases));
+  const places = yield* readRemotes(remotes, extraBases, map, creationBases);
   const landingVerdicts: LandingVerdicts = new Map();
   const landingCachePath = join(config.stateDir, "landing-verdicts.json");
   try {
@@ -328,19 +348,12 @@ const label = (entries: readonly Held[]): string[] =>
  * @param remote The checkout on another machine it belongs to; its git and processes are read there.
  * @returns Its row.
  */
-type RemoteFacts = {
-  processPath: string;
-  exists: boolean;
-  dirty: string[] | undefined;
-  unsaved: number | undefined;
-};
-
 const judgeWorktree = Effect.fn("judgeWorktree")(function* (
   repo: string,
   worktree: Worktree,
   ctx: SweepContext,
   remote: RemotePlace | undefined = undefined,
-  facts: RemoteFacts | undefined = undefined,
+  facts: RemoteSweepFacts | undefined = undefined,
 ) {
   const local = ctx.repos.get(remote?.repo ?? repo);
   const info =
@@ -366,23 +379,33 @@ const judgeWorktree = Effect.fn("judgeWorktree")(function* (
   const branch = worktree.branch;
   const prs = info.prs.ok ? info.prs.prs : [];
   const state =
-    branch === undefined
-      ? undefined
-      : yield* onPlace(
-          remote,
-          branchState(
-            repo,
-            branch,
-            info.bases,
-            prs,
-            ctx.creationBases.get(key),
-            ctx.landingVerdicts,
-          ),
-        );
-  const dirty = facts?.dirty ?? (there ? yield* onPlace(remote, statusLines(path)) : undefined);
+    facts !== undefined
+      ? facts.state
+      : branch === undefined
+        ? undefined
+        : yield* onPlace(
+            remote,
+            branchState(
+              repo,
+              branch,
+              info.bases,
+              prs,
+              ctx.creationBases.get(key),
+              ctx.landingVerdicts,
+            ),
+          );
+  const dirty =
+    facts !== undefined
+      ? facts.dirty
+      : there
+        ? yield* onPlace(remote, statusLines(path))
+        : undefined;
   const unsaved =
-    facts?.unsaved ??
-    (there ? yield* onPlace(remote, unsavedCommits(path, info.bases)) : undefined);
+    facts !== undefined
+      ? facts.unsaved
+      : there
+        ? yield* onPlace(remote, unsavedCommits(path, info.bases))
+        : undefined;
   const gone = !there;
   const gitFailed = there && (dirty === undefined || unsaved === undefined);
   // A remote branch fetched and landed here: its exact tip is on a base of the repo on this machine,
@@ -667,75 +690,16 @@ export const report = Effect.fn("sweepReport")(function* (
 
 const infoRow = (text: string): Row[] => [{ verdict: "INFO", path: undefined, stop: [], text }];
 
-/**
- * The rows of one checkout on another machine: each linked worktree, judged by git there.
- * @param remote The checkout.
- * @param ctx Sweep context.
- * @returns Rows, or one INFO row when the machine or git there did not answer.
- */
-const decodeBase64 = (value: string) => Buffer.from(value, "base64").toString("utf8");
-
-export const remoteFacts = Effect.fn("remoteFacts")(function* (
-  remote: RemotePlace,
-  worktreeList: readonly Worktree[],
-  bases: readonly string[],
-  execOn: typeof hc.execOn = hc.execOn,
-) {
-  const paths = worktreeList
-    .filter((worktree) => !worktree.prunable)
-    .map((worktree) => worktree.path);
-  if (paths.length === 0) return new Map<string, RemoteFacts>();
-  const baseArgs = bases.map(shellWord).join(" ");
-  const commands = paths.map((path) => {
-    const quoted = shellWord(path);
-    return [
-      `path=${quoted}`,
-      'encoded=$(printf "%s" "$path" | base64 | tr -d "\\n")',
-      'if [ -d "$path" ]; then',
-      '  real=$(cd "$path" && pwd -P) || real=$path',
-      '  dirty=$(git -C "$path" status --porcelain 2>/dev/null) || dirty=__ERROR__',
-      `  unsaved=$(git -C "$path" rev-list --count HEAD --not --remotes ${baseArgs} 2>/dev/null) || unsaved=__ERROR__`,
-      '  printf "%s\\t1\\t%s\\t%s\\t%s\\n" "$encoded" "$(printf "%s" "$real" | base64 | tr -d "\\n")" "$(printf "%s" "$dirty" | base64 | tr -d "\\n")" "$unsaved"',
-      'else printf "%s\\t0\\t%s\\t%s\\t%s\\n" "$encoded" "$encoded" "" ""; fi',
-    ].join("\n");
-  });
-  const output = yield* execOn(remote.machine, `${UNSET_GIT}\n${commands.join("\n")}`, 60);
-  const result = new Map<string, RemoteFacts>();
-  for (const line of output.split("\n").filter(Boolean)) {
-    const [encodedPath = "", exists = "0", encodedReal = "", encodedDirty = "", unsaved = ""] =
-      line.split("\t");
-    const path = decodeBase64(encodedPath);
-    const dirtyText = encodedDirty === "" ? "" : decodeBase64(encodedDirty);
-    result.set(path, {
-      processPath: decodeBase64(encodedReal),
-      exists: exists === "1",
-      dirty:
-        exists !== "1" || dirtyText === "__ERROR__"
-          ? undefined
-          : dirtyText.split("\n").filter(Boolean),
-      unsaved:
-        exists !== "1" || unsaved === "" || unsaved === "__ERROR__" ? undefined : Number(unsaved),
-    });
-  }
-  return result;
-});
-
 const remoteRows = Effect.fn("remoteRows")(function* (remote: RemotePlace, ctx: SweepContext) {
   if (remote.down !== undefined)
     return infoRow(
       `${remote.machine} did not answer, so worktrees of ${placeKey(remote.machine, remote.checkout)} were not judged: ${remote.down}`,
     );
-  const listed = yield* onPlace(remote, worktrees(remote.checkout)).pipe(
-    Effect.catch((error) => Effect.succeed(error.message)),
-  );
-  if (typeof listed === "string")
+  if (remote.listingError !== undefined)
     return infoRow(
-      `git worktree list failed in ${placeKey(remote.machine, remote.checkout)}: ${listed}`,
+      `git worktree list failed in ${placeKey(remote.machine, remote.checkout)}: ${remote.listingError}`,
     );
-  const entries = listed.slice(1);
-  const facts = yield* remoteFacts(remote, entries, remote.bases).pipe(
-    Effect.catch(() => Effect.succeed(new Map<string, RemoteFacts>())),
-  );
+  const entries = remote.listed.slice(1);
   const rows: Row[] = [];
   for (const worktree of entries) {
     if (worktree.prunable) {
@@ -749,7 +713,19 @@ const remoteRows = Effect.fn("remoteRows")(function* (remote: RemotePlace, ctx: 
       continue;
     }
     rows.push(
-      yield* judgeWorktree(remote.checkout, worktree, ctx, remote, facts.get(worktree.path)),
+      yield* judgeWorktree(
+        remote.checkout,
+        worktree,
+        ctx,
+        remote,
+        remote.facts.get(worktree.path) ?? {
+          processPath: worktree.path,
+          exists: true,
+          dirty: undefined,
+          unsaved: undefined,
+          state: undefined,
+        },
+      ),
     );
   }
   return rows;

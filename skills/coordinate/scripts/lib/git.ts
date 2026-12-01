@@ -25,18 +25,24 @@ export const PROTECTED_BRANCHES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Run git in `dir` with the repository-location variables stripped.
+ * Run git in `dir` with repository-location variables stripped and optional writes disabled.
  * @param dir Working directory.
  * @param args Git arguments.
+ * @param stdin Optional text fed to Git.
  * @returns The raw output; spawn failures become a non-zero exit.
  */
-export const git = Effect.fn("git")(function* (dir: string, args: readonly string[]) {
+export const git = Effect.fn("git")(function* (
+  dir: string,
+  args: readonly string[],
+  stdin: string | undefined = undefined,
+) {
   const proc = yield* Proc;
   return yield* proc
     .run(["git", "-c", "commit.gpgsign=false", ...args], {
       cwd: dir,
-      env: cleanGitEnv(process.env),
+      env: { ...cleanGitEnv(process.env), GIT_OPTIONAL_LOCKS: "0" },
       timeoutMs: 60_000,
+      stdin,
     })
     .pipe(
       Effect.catch((error) =>
@@ -66,10 +72,15 @@ export const gitOk = Effect.fn("gitOk")(function* (dir: string, args: readonly s
  * Run git; a failure is `undefined`.
  * @param dir Working directory.
  * @param args Git arguments.
+ * @param stdin Optional text fed to Git.
  * @returns Trimmed stdout, or undefined on a non-zero exit.
  */
-export const gitTry = Effect.fn("gitTry")(function* (dir: string, args: readonly string[]) {
-  const out = yield* git(dir, args);
+export const gitTry = Effect.fn("gitTry")(function* (
+  dir: string,
+  args: readonly string[],
+  stdin: string | undefined = undefined,
+) {
+  const out = yield* git(dir, args, stdin);
   return out.exitCode === 0 ? out.stdout.trim() : undefined;
 });
 
@@ -243,6 +254,25 @@ export type LandingVerdicts = Map<string, Landing | undefined>;
 
 const landingVerdicts: LandingVerdicts = new Map();
 
+const patchIds = Effect.fn("patchIds")(function* (repo: string, args: readonly string[]) {
+  const diff = yield* git(repo, args);
+  if (diff.exitCode !== 0) return undefined;
+  // Keep the raw patch intact, including its final newline and any trailing whitespace.
+  const ids = yield* gitTry(repo, ["patch-id", "--stable"], diff.stdout);
+  return ids
+    ?.split("\n")
+    .filter((line) => line !== "")
+    .map((line) => line.split(" ")[0]);
+});
+
+const patchDiffArgs = [
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-color",
+  "--no-renames",
+  "--full-index",
+];
+
 /**
  * Whether a branch's work is already on one of the bases: as an ancestor (fast-forward or merge commit),
  * as patch-equivalent commits (rebase merge, via `git cherry`), or as one squashed commit whose patch
@@ -292,27 +322,20 @@ export const landedOn = Effect.fn("landedOn")(function* (
     }
     const mergeBase = yield* gitTry(repo, ["merge-base", base, branch]);
     if (!mergeBase) continue;
-    const tree = yield* gitTry(repo, ["rev-parse", `${branch}^{tree}`]);
-    if (!tree) continue;
-    if (tree === (yield* gitTry(repo, ["rev-parse", `${mergeBase}^{tree}`]))) continue;
-    // A throwaway commit holding the branch's whole diff; `git cherry` marks it "-" when a
-    // commit on the base carries the same patch. The object stays unreferenced. Set an identity
-    // explicitly because CI and clean user environments may not have one configured.
-    const squashed = yield* gitTry(repo, [
-      "-c",
-      "user.name=coordinate",
-      "-c",
-      "user.email=coordinate@localhost",
-      "commit-tree",
-      tree,
-      "-p",
-      mergeBase,
-      "-m",
-      "squash",
-    ]);
+    const [squashed] = (yield* patchIds(repo, ["diff", ...patchDiffArgs, mergeBase, tip])) ?? [];
     if (!squashed) continue;
-    const squashCherry = yield* gitTry(repo, ["cherry", base, squashed]);
-    if (squashCherry?.startsWith("-")) {
+    // Compare the whole branch diff without creating a synthetic commit. Like `git cherry`,
+    // inspect every non-merge commit on the base since the common ancestor, not only its
+    // first-parent history. A tree diff also includes changes introduced by branch merges.
+    const basePatches = yield* patchIds(repo, [
+      "log",
+      "--no-merges",
+      "--format=medium",
+      "--patch",
+      ...patchDiffArgs,
+      `${mergeBase}..${base}`,
+    ]);
+    if (basePatches?.includes(squashed)) {
       verdict = "squash";
       break;
     }

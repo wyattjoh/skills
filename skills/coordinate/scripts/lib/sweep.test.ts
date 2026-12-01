@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { hostname } from "node:os";
 import { Effect } from "effect";
 import { resolveConfig } from "./config.ts";
 import {
@@ -13,13 +14,13 @@ import {
   tempDir,
 } from "./fixture.ts";
 import { ok, type RunOutput } from "./proc.ts";
+import type { RemoteSweepWire } from "./remote-sweep.ts";
 import { real } from "./git.ts";
 import { herdrCorePids, parseLsof, parsePs, type StopOptions } from "./processes.ts";
 import {
   context,
   pruneBranches,
   pruneEnded,
-  remoteFacts,
   removeMany,
   report,
   stopDeletedFolders,
@@ -237,17 +238,29 @@ describe("report", () => {
     const { repo } = repoWithEmptyWorktree();
     const checkout = "/remote/repo";
     const path = `${checkout}/.claude/worktrees/review-sdkpy-256-s/.scratch/pr256`;
-    const listed = `worktree ${checkout}\nHEAD aaa\nbranch refs/heads/main\n\nworktree ${path}\nHEAD bbb\ndetached\nprunable gitdir file points to non-existent location\n`;
+    const wire: RemoteSweepWire = {
+      table: { held: [], ps: [], core: [] },
+      tableError: undefined,
+      checkouts: [
+        {
+          checkout,
+          bases: ["main"],
+          error: undefined,
+          facts: [],
+          worktrees: [
+            { path: checkout, head: "aaa", branch: "main", prunable: false },
+            { path, head: "bbb", branch: undefined, prunable: true },
+          ],
+        },
+      ],
+    };
     const baseFake = fakes();
     const fake = gitAndFake((argv) => {
       if (argv[0] === "hc" && argv[1] === "exec" && argv.includes("--json")) {
-        const worktreeList = argv.some(
-          (arg, index) => arg === "worktree" && argv[index + 1] === "list",
-        );
         return ok(
           JSON.stringify({
             code: 0,
-            stdout: Buffer.from(worktreeList ? listed : "").toString("base64"),
+            stdout: Buffer.from(JSON.stringify(wire)).toString("base64"),
             stderr: "",
             timed_out: false,
           }),
@@ -441,58 +454,178 @@ describe("remove", () => {
   });
 });
 
-describe("remoteFacts", () => {
-  it("reads multiple remote worktrees in one hc exec call", async () => {
-    const worktrees = [
-      { path: "/remote/repo/.claude/worktrees/a", branch: "a", head: "a1", prunable: false },
-      { path: "/remote/repo/.claude/worktrees/b", branch: "b", head: "b1", prunable: false },
+const snapshot = (
+  checkout: string,
+  dirty: string[] | undefined = [],
+): RemoteSweepWire["checkouts"][number] => ({
+  checkout,
+  bases: ["main"],
+  error: undefined,
+  worktrees: [
+    { path: checkout, branch: "main", head: "base", prunable: false },
+    { path: `${checkout}/task`, branch: "task", head: "tip", prunable: false },
+  ],
+  facts: [
+    [
+      `${checkout}/task`,
+      {
+        processPath: `${checkout}/task`,
+        exists: true,
+        dirty,
+        unsaved: 0,
+        state: {
+          tip: "tip",
+          hasCommits: true,
+          prs: [],
+          prState: undefined,
+          prLabel: "",
+          landed: "squash",
+        },
+      },
+    ],
+  ],
+});
+const envelope = (wire: RemoteSweepWire): RunOutput =>
+  ok(
+    JSON.stringify({
+      code: 0,
+      timed_out: false,
+      stderr: "",
+      stdout: Buffer.from(JSON.stringify(wire)).toString("base64"),
+    }),
+  );
+
+describe("remote report batching", () => {
+  it("uses one hc exec per machine across multiple recorded checkouts", async () => {
+    const repos = [track(initRepo()), track(initRepo())];
+    const remotes = [
+      { repo: repos[0]!, machine: "strix", checkout: "/remote/one" },
+      { repo: repos[1]!, machine: "strix", checkout: "/remote/two" },
+      { repo: repos[0]!, machine: "nigelsheldon", checkout: "/remote/three" },
     ];
-    const output = worktrees
-      .map((worktree) =>
-        [
-          Buffer.from(worktree.path).toString("base64"),
-          "1",
-          Buffer.from(worktree.path).toString("base64"),
-          "",
-          "0",
-        ].join("\t"),
-      )
-      .join("\n");
-    const calls: Array<[string, string, number]> = [];
-    const facts = await runWith(
-      remoteFacts(
-        {
-          repo: "/local/repo",
-          machine: "strix",
-          checkout: "/remote/repo",
-          proc: undefined as never,
-          bases: ["main"],
-          down: undefined,
-          table: undefined,
-          tableError: undefined,
-        },
-        worktrees,
-        ["main"],
-        (machine, script, timeout) => {
-          calls.push([machine, script, timeout]);
-          return Effect.succeed(output);
-        },
-      ),
-    );
-    expect(calls.length).toBe(1);
-    expect(calls[0]?.[0]).toBe("strix");
-    expect(calls[0]?.[1].startsWith("unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE")).toBe(true);
-    expect(calls[0]?.[1].includes("/remote/repo/.claude/worktrees/a")).toBe(true);
-    expect(calls[0]?.[1].includes("/remote/repo/.claude/worktrees/b")).toBe(true);
-    expect(calls[0]?.[1].includes('git -C "$path" status --porcelain')).toBe(true);
-    expect(calls[0]?.[1].includes("rev-list --count HEAD --not --remotes 'main'")).toBe(true);
-    expect(facts.size).toBe(2);
-    expect(facts.get(worktrees[0]!.path)).toEqual({
-      processPath: worktrees[0]!.path,
-      exists: true,
-      dirty: [],
-      unsaved: 0,
+    const calls: string[] = [];
+    const fake = gitAndFake((argv) => {
+      if (argv[0] !== "hc" || argv[1] !== "exec") return fakes()(argv);
+      const machine = argv[argv.indexOf("--on") + 1]!;
+      calls.push(machine);
+      return envelope({
+        table: { held: [], ps: [], core: [] },
+        tableError: undefined,
+        checkouts: remotes
+          .filter((remote) => remote.machine === machine)
+          .map((remote) => snapshot(remote.checkout)),
+      });
     });
+    const rows = await runWith(
+      report(
+        await config(track(tempDir())),
+        repos,
+        { bases: [], keep: [], sizes: false, nowMs: Date.now() },
+        remotes,
+      ),
+      fake.layer,
+    );
+    expect(calls).toEqual(["strix", "nigelsheldon"]);
+    expect(
+      rows.filter((row) => row.text.startsWith("worktree ")).map((row) => [row.path, row.verdict]),
+    ).toEqual([
+      ["strix:/remote/one/task", "SAFE"],
+      ["nigelsheldon:/remote/three/task", "SAFE"],
+      ["strix:/remote/two/task", "SAFE"],
+    ]);
+  });
+
+  it("keeps failed Git facts unknown without retrying remote calls", async () => {
+    const repo = track(initRepo());
+    let calls = 0;
+    const wire = snapshot("/remote/one");
+    wire.facts[0]![1].dirty = undefined;
+    const unknown = gitAndFake((argv) => {
+      if (argv[0] !== "hc" || argv[1] !== "exec") return fakes()(argv);
+      calls++;
+      return envelope({
+        table: { held: [], ps: [], core: [] },
+        tableError: undefined,
+        checkouts: [wire],
+      });
+    });
+    const rows = await runWith(
+      report(
+        await config(track(tempDir())),
+        [repo],
+        { bases: [], keep: [], sizes: false, nowMs: Date.now() },
+        [{ repo, machine: "strix", checkout: "/remote/one" }],
+      ),
+      unknown.layer,
+    );
+    expect(calls).toBe(1);
+    expect(
+      rows.filter((row) => row.text.startsWith("worktree ")).map((row) => row.verdict),
+    ).toEqual(["ASK"]);
+  });
+
+  it("keeps remote worktrees when the machine's process table is unreadable", async () => {
+    const repo = track(initRepo());
+    let calls = 0;
+    const fake = gitAndFake((argv) => {
+      if (argv[0] !== "hc" || argv[1] !== "exec") return fakes()(argv);
+      calls++;
+      return envelope({
+        table: undefined,
+        tableError: "lsof denied",
+        checkouts: [snapshot("/remote/one")],
+      });
+    });
+    const rows = await runWith(
+      report(
+        await config(track(tempDir())),
+        [repo],
+        { bases: [], keep: [], sizes: false, nowMs: Date.now() },
+        [{ repo, machine: "strix", checkout: "/remote/one" }],
+      ),
+      fake.layer,
+    );
+    expect(calls).toBe(1);
+    expect(
+      rows.filter((row) => row.text.startsWith("worktree ")).map((row) => row.verdict),
+    ).toEqual(["ASK"]);
+  });
+
+  it("reports a failed machine once per checkout without additional hc exec calls", async () => {
+    const repo = track(initRepo());
+    let calls = 0;
+    const fake = gitAndFake((argv) => {
+      if (argv[0] !== "hc" || argv[1] !== "exec") return fakes()(argv);
+      calls++;
+      return { exitCode: 1, stdout: "", stderr: "machine offline" };
+    });
+    const rows = await runWith(
+      report(
+        await config(track(tempDir())),
+        [repo],
+        { bases: [], keep: [], sizes: false, nowMs: Date.now() },
+        ["one", "two"].map((name) => ({ repo, machine: "strix", checkout: `/remote/${name}` })),
+      ),
+      fake.layer,
+    );
+    expect(calls).toBe(1);
+    expect(
+      rows.filter((row) => row.text.includes("did not answer")).map((row) => row.verdict),
+    ).toEqual(["INFO", "INFO"]);
+    expect(rows.filter((row) => row.text.startsWith("worktree "))).toEqual([]);
+  });
+});
+
+describe("read-only report", () => {
+  it("leaves the fixture's Git object count unchanged after a squash verdict", async () => {
+    const { repo, wt } = repoWithWorktree();
+    commitFile(wt, "second.txt", "second\n");
+    squashIntoMain(repo);
+    const before = g(repo, "count-objects", "-v");
+    const rows = await worktreeRows(repo);
+    expect(rows.map((row) => row.verdict)).toEqual(["SAFE"]);
+    expect(rows[0]?.text.includes("on base (squash)")).toBe(true);
+    expect(g(repo, "count-objects", "-v")).toBe(before);
   });
 });
 
@@ -561,8 +694,9 @@ describe("pruneEnded", () => {
       join(state, "ended", "local.json"),
       named("local", "/nonexistent/a", "fake-core"),
     );
-    writeFileSync(join(state, "ended", "r1.json"), named("r1", "/nonexistent/b", "strix"));
-    writeFileSync(join(state, "ended", "r2.json"), named("r2", "/nonexistent/c", "strix"));
+    const remote = `${hostname()}-remote`;
+    writeFileSync(join(state, "ended", "r1.json"), named("r1", "/nonexistent/b", remote));
+    writeFileSync(join(state, "ended", "r2.json"), named("r2", "/nonexistent/c", remote));
     const fake = gitAndFake((argv) =>
       argv[1] === "exec"
         ? { exitCode: 1, stdout: "", stderr: "machine strix is not connected" }
@@ -572,7 +706,7 @@ describe("pruneEnded", () => {
     expect(lines).toEqual([
       "pruned 1 of 3 ended records whose folder is gone",
       "  local",
-      "  folder unknown, left in place: r1 (strix did not answer), r2 (strix did not answer)",
+      `  folder unknown, left in place: r1 (${remote} did not answer), r2 (${remote} did not answer)`,
     ]);
     expect(fake.calls.filter((argv) => argv[1] === "exec").length).toBe(1);
     expect(

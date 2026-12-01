@@ -7,6 +7,7 @@ import { Proc, realProc } from "./proc.ts";
 import {
   branchCreationBase,
   excludeScratch,
+  git,
   hasCommitsSince,
   landedOn,
   mainCheckout,
@@ -38,6 +39,36 @@ describe("parseWorktrees", () => {
   });
 });
 
+describe("git", () => {
+  it("disables optional locks even when the inherited environment enables them", async () => {
+    const r = repo();
+    const saved = process.env.GIT_OPTIONAL_LOCKS;
+    process.env.GIT_OPTIONAL_LOCKS = "1";
+    const layer = Layer.succeed(
+      Proc,
+      Proc.of({
+        run: (argv, options) => {
+          expect(options?.env?.GIT_OPTIONAL_LOCKS).toBe("0");
+          expect(options?.env?.GIT_DIR).toBe(undefined);
+          return realProc.run(argv, options);
+        },
+      }),
+    );
+    try {
+      expect((await runWith(git(r, ["status", "--porcelain"]), layer)).exitCode).toBe(0);
+      // Optional locks do not prevent requested writes.
+      expect(
+        (await runWith(git(r, ["update-ref", "refs/heads/explicit-write", "HEAD"]), layer))
+          .exitCode,
+      ).toBe(0);
+      expect(g(r, "rev-parse", "explicit-write")).toBe(g(r, "rev-parse", "HEAD"));
+    } finally {
+      if (saved === undefined) delete process.env.GIT_OPTIONAL_LOCKS;
+      else process.env.GIT_OPTIONAL_LOCKS = saved;
+    }
+  });
+});
+
 describe("landedOn", () => {
   it("sees a fast-forwarded branch as an ancestor", async () => {
     const r = repo();
@@ -45,7 +76,11 @@ describe("landedOn", () => {
     commitFile(r, "a.txt", "a\n");
     g(r, "checkout", "-q", "main");
     g(r, "merge", "-q", "--ff-only", "ff");
-    expect(await runWith(landedOn(r, "ff", ["main"]))).toBe("ancestor");
+    const objects = g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+    expect(await runWith(landedOn(r, "ff", ["main"], undefined, undefined, new Map()))).toBe(
+      "ancestor",
+    );
+    expect(g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)")).toBe(objects);
   });
 
   it("sees a rebase merge through git cherry", async () => {
@@ -55,7 +90,11 @@ describe("landedOn", () => {
     g(r, "checkout", "-q", "main");
     commitFile(r, "other.txt", "o\n");
     g(r, "cherry-pick", "rb");
-    expect(await runWith(landedOn(r, "rb", ["main"]))).toBe("rebase");
+    const objects = g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+    expect(await runWith(landedOn(r, "rb", ["main"], undefined, undefined, new Map()))).toBe(
+      "rebase",
+    );
+    expect(g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)")).toBe(objects);
   });
 
   it("sees a squash merge", async () => {
@@ -79,11 +118,111 @@ describe("landedOn", () => {
           }),
       }),
     );
+    const objects = g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
     try {
-      expect(await runWith(landedOn(r, "sq", ["main"]), layer)).toBe("squash");
+      expect(
+        await runWith(landedOn(r, "sq", ["main"], undefined, undefined, new Map()), layer),
+      ).toBe("squash");
+      expect(g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)")).toBe(objects);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+
+  it.each(["squashed", "unlanded"])(
+    "checks a branch containing a merge without writing objects (%s)",
+    async (landing) => {
+      const squashed = landing === "squashed";
+      const r = repo();
+      g(r, "checkout", "-q", "-b", "task");
+      commitFile(r, "a.txt", "a\n");
+      g(r, "checkout", "-q", "-b", "side", "main");
+      commitFile(r, "b.txt", "b\n");
+      g(r, "checkout", "-q", "task");
+      g(r, "merge", "-q", "--no-ff", "side", "-m", "merge side");
+      g(r, "checkout", "-q", "main");
+      commitFile(r, "other.txt", "other\n");
+      if (squashed) {
+        g(r, "merge", "-q", "--squash", "task");
+        g(r, "commit", "-q", "-m", "squash task");
+      }
+      const objects = g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+      expect(await runWith(landedOn(r, "task", ["main"], undefined, undefined, new Map()))).toBe(
+        squashed ? "squash" : undefined,
+      );
+      expect(g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)")).toBe(objects);
+    },
+  );
+
+  it("finds a squash on a merged side branch of the base", async () => {
+    const r = repo();
+    g(r, "checkout", "-q", "-b", "task");
+    commitFile(r, "a.txt", "first\n");
+    commitFile(r, "a.txt", "final\n");
+    g(r, "checkout", "-q", "-b", "landed", "main");
+    g(r, "merge", "-q", "--squash", "task");
+    g(r, "commit", "-q", "-m", "squash task");
+    g(r, "checkout", "-q", "main");
+    commitFile(r, "other.txt", "other\n");
+    g(r, "merge", "-q", "--no-ff", "landed", "-m", "merge landed");
+    const objects = g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+    expect(await runWith(landedOn(r, "task", ["main"], undefined, undefined, new Map()))).toBe(
+      "squash",
+    );
+    expect(g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)")).toBe(objects);
+  });
+
+  it.each([
+    ["text without a final newline", "first\n", "final  "],
+    ["binary", "\0first", "\0final"],
+  ])("sees a squash of %s changes", async (_name, first, final) => {
+    const r = repo();
+    g(r, "checkout", "-q", "-b", "task");
+    commitFile(r, "data", first);
+    commitFile(r, "data", final);
+    g(r, "checkout", "-q", "main");
+    commitFile(r, "other.txt", "other\n");
+    g(r, "merge", "-q", "--squash", "task");
+    g(r, "commit", "-q", "-m", "squash task");
+    const objects = g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+    expect(await runWith(landedOn(r, "task", ["main"], undefined, undefined, new Map()))).toBe(
+      "squash",
+    );
+    expect(g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)")).toBe(objects);
+  });
+
+  it("does not treat a base merge's own changes as a squash", async () => {
+    const r = repo();
+    g(r, "checkout", "-q", "-b", "task");
+    commitFile(r, "a.txt", "first\n");
+    commitFile(r, "a.txt", "final\n");
+    g(r, "checkout", "-q", "-b", "side", "main");
+    g(r, "commit", "-q", "--allow-empty", "-m", "side");
+    g(r, "checkout", "-q", "main");
+    commitFile(r, "other.txt", "other\n");
+    g(r, "merge", "-q", "--no-ff", "--no-commit", "side");
+    writeFileSync(join(r, "a.txt"), "final\n");
+    g(r, "add", "a.txt");
+    g(r, "commit", "-q", "-m", "merge with task changes");
+    const objects = g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+    expect(await runWith(landedOn(r, "task", ["main"], undefined, undefined, new Map()))).toBe(
+      undefined,
+    );
+    expect(g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)")).toBe(objects);
+  });
+
+  it("does not treat a net-empty branch as a squash", async () => {
+    const r = repo();
+    g(r, "checkout", "-q", "-b", "task");
+    commitFile(r, "README.md", "changed\n");
+    commitFile(r, "README.md", "hello\n");
+    g(r, "checkout", "-q", "main");
+    commitFile(r, "other.txt", "other\n");
+    const objects = g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+    expect(await runWith(landedOn(r, "task", ["main"], undefined, undefined, new Map()))).toBe(
+      undefined,
+    );
+    expect(g(r, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)")).toBe(objects);
   });
 
   it("does not call an empty branch landed", async () => {

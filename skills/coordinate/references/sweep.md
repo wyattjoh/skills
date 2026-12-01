@@ -14,7 +14,7 @@
 
 ## Remote worktrees
 
-The report also judges worktrees of each checkout the domain's Boundary records on another machine (`backlog boundary add <repo> --machine <m> --checkout <path>`), reading git, sessions and processes there through `hc exec`. Rows carry machine-qualified paths such as `strix:/home/me/app/.claude/worktrees/fix-a`. A machine that does not answer gets one INFO row and none of its worktrees are judged. Landed-branch, stale-scratch, ahead-of-remote and deleted-folder rows cover this machine only.
+The report also judges worktrees of each checkout the domain's Boundary records on another machine (`backlog boundary add <repo> --machine <m> --checkout <path>`), reading git and processes in one `hc exec` per machine across all its recorded checkouts (sessions come from Herdr). A bundled Bun reader runs from stdin without installing files there; landing checks use the shared `branchState` logic and read-only patch IDs, creating no Git objects. Rows carry machine-qualified paths such as `strix:/home/me/app/.claude/worktrees/fix-a`. A machine that does not answer gets one INFO row and none of its worktrees are judged. Landed-branch, stale-scratch, ahead-of-remote and deleted-folder rows cover this machine only.
 
 A branch you fetched and landed here reads SAFE (`tip on <base> on this machine`) only when its exact tip commit is on this machine's base. Landed here by squash or rebase, it is a different commit, so the worktree stays ASK until the remote checkout has the work.
 
