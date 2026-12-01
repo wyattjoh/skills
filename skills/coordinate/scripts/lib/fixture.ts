@@ -524,3 +524,11 @@ export const processMachine = (
   };
   return { answer, alive, kills };
 };
+
+/** A finding detail carrying all four required sections, for fixtures that add a finding. */
+export const FINDING_DETAIL = [
+  "**What** it hangs",
+  "**Where** `bun test`",
+  "**Why it matters** blocks landing",
+  "**Suggested fix** add a timeout",
+].join("\n");

@@ -58,7 +58,7 @@ Claude edits matching files:
 
 ## Coordinate MCP pilot
 
-`.mcp.json` registers the coordinate MCP server (`skills/coordinate/scripts/mcp-server.ts`) for this repo only, as a pilot. Its typed tools (`backlog_show`, `status`, `item_add`, `item_update`, `item_close`, `finding_add`) call the same library code as the CLI. The CLI stays canonical for delegates, the panel, the question hook and remote outboxes.
+`.mcp.json` registers the coordinate MCP server (`skills/coordinate/scripts/mcp-server.ts`) for this repo only, as a pilot, over stdio. Its typed tools call the same library code as the CLI: reads `backlog_show` (open records by default, `done` adds closed ones, `id` reads one, `policies` adds policies), `policy_list` and `status` (ended delegates only counted unless `ended`); writes `item_add`, `item_update`, `item_ask`, `item_answer`, `item_close`, `finding_add`, `finding_close`, `finding_promote` and `backlog_focus`. `domain` is optional everywhere and defaults from the calling terminal's `fleet.domain` label, as in the CLI. `finding_add` and `finding add` refuse a Markdown detail missing any of **What**, **Where**, **Why it matters**, **Suggested fix**. The CLI stays canonical for delegates, the panel, the question hook and remote outboxes.
 
 ## Plugin packaging
 

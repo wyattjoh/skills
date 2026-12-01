@@ -139,11 +139,14 @@ const sessionNote = (state: SessionState): string => {
  * count. Polls no forge.
  * @param config Config.
  * @param domain Domain.
+ * @param includeEnded Include each ended delegate; without it the output carries only `endedCount`
+ * and reads no ended delegate's session.
  * @returns One line of JSON.
  */
 export const domainStatusJson = Effect.fn("domainStatusJson")(function* (
   config: Config,
   domain: string,
+  includeEnded = true,
 ) {
   yield* requireBacklog(config, domain);
   const delegates = [];
@@ -166,6 +169,8 @@ export const domainStatusJson = Effect.fn("domainStatusJson")(function* (
   const records = (yield* readEnded(config.stateDir)).records.filter(
     ({ record }) => record.domain === domain,
   );
+  if (!includeEnded)
+    return [JSON.stringify({ domain, delegates, endedCount: records.length }, null, 2)];
   const remoteRecord = yield* endedMachines(records);
   for (const { record } of records) {
     const state = yield* readSession(config.stateDir, record.session);

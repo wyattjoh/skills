@@ -72,7 +72,7 @@ The CLI refuses a change that would break these invariants:
 
 ## Findings
 
-A finding has `kind` (`issue` or `opportunity`), `title`, `detail`, `path`, `from` (the item it was noticed under), `source` (such as `retro:<delegate>`), `createdAt`, `status` (`open`, `acted` or `dismissed`) and an `outcome` once closed. `finding add` refuses a new finding without detail in the shape of [brief.md's Boundary](brief.md#boundary). `coordinate wiki lint` flags an open finding older than 14 days. `finding promote <id> [--title ...]` turns an open finding into an open item and closes the finding as `acted` with `promoted to <item id>`, in one write.
+A finding has `kind` (`issue` or `opportunity`), `title`, `detail`, `path`, `from` (the item it was noticed under), `source` (such as `retro:<delegate>`), `createdAt`, `status` (`open`, `acted` or `dismissed`) and an `outcome` once closed. `finding add` refuses a new finding without detail, and a `--detail-md` or `--detail-file` detail that lacks any of the sections **What**, **Where**, **Why it matters** and **Suggested fix** (see [brief.md's Boundary](brief.md#boundary)); the deprecated plain `--detail` is not checked. The MCP `finding_add` tool and the remote outbox apply the same check. `coordinate wiki lint` flags an open finding older than 14 days. `finding promote <id> [--title ...]` turns an open finding into an open item and closes the finding as `acted` with `promoted to <item id>`, in one write.
 
 ## Storage backends
 

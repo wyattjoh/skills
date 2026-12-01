@@ -2102,7 +2102,7 @@ const findingAddCommand = Command.make(
     detail: optionalStringFlag("detail", "deprecated: plain-text detail; use --detail-md"),
     detailMd: optionalStringFlag(
       "detail-md",
-      "the detail (required, or --detail): What, Where, Why it matters, Suggested fix",
+      "the detail (required, or --detail): Markdown with all four sections **What**, **Where**, **Why it matters** and **Suggested fix**; a detail missing one is refused",
     ),
     detailFile: optionalStringFlag(
       "detail-file",
@@ -2149,7 +2149,7 @@ const findingAddCommand = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    `add an open finding; delegates may run this. Prints its short id (f1, f2, ... ). Refused without a detail: --detail-md or --detail-file with ${FINDING_DETAIL_SHAPE}`,
+    `add an open finding; delegates may run this. Prints its short id (f1, f2, ... ). Refused without a detail: --detail-md or --detail-file with ${FINDING_DETAIL_SHAPE}. A --detail-md or --detail-file lacking one of the four sections is refused; the deprecated plain-text --detail is not checked`,
   ),
 );
 

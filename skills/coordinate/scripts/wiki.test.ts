@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   cliEnv,
   eachBackend,
+  FINDING_DETAIL,
   g,
   initRepo,
   readState,
@@ -183,11 +184,12 @@ eachBackend("coordinate wiki lint", () => {
       readFileSync(join(wiki, "alpha.md"), "utf8")
         .split("\n")
         .indexOf("The watcher in `watch.ts` uses a 5s interval.") + 1;
-    expect(run(["finding", "add", "old thing", "--kind", "issue", "--detail-md", "old"]).exit).toBe(
-      0,
-    );
     expect(
-      run(["finding", "add", "new thing", "--kind", "opportunity", "--detail-md", "new"]).exit,
+      run(["finding", "add", "old thing", "--kind", "issue", "--detail-md", FINDING_DETAIL]).exit,
+    ).toBe(0);
+    expect(
+      run(["finding", "add", "new thing", "--kind", "opportunity", "--detail-md", FINDING_DETAIL])
+        .exit,
     ).toBe(0);
     const document = readState(state, keys.backlog("app"));
     expect(document.findings[1].createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);

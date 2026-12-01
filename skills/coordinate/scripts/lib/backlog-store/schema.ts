@@ -226,7 +226,33 @@ export const prose = (
  * its help, the delegate outbox) so the Backlog panel's finding detail says enough to act on.
  */
 export const FINDING_DETAIL_SHAPE =
-  "Markdown with **What** (the problem or opportunity), **Where** (files, commands or screens), **Why it matters** and **Suggested fix**, plus evidence (a command, log path or commit) when there is one; keep it short when the finding is small";
+  "Markdown with all four sections **What** (the problem or opportunity), **Where** (files, commands or screens), **Why it matters** and **Suggested fix**, plus evidence (a command, log path or commit) when there is one; keep each section to a line or two when the finding is small";
+
+/**
+ * The section labels a new finding's detail must carry, each as bold text (`**What**`, or
+ * `**What:**`), in the order {@link FINDING_DETAIL_SHAPE} names them.
+ */
+export const FINDING_DETAIL_SECTIONS = [
+  "What",
+  "Where",
+  "Why it matters",
+  "Suggested fix",
+] as const;
+
+/**
+ * Refuse a finding detail that lacks a required section. The one check behind `finding add`, the
+ * MCP `finding_add` tool and the remote outbox's delivery, so every writer enforces the same rule.
+ * @param detail The finding's detail (Markdown, or the deprecated plain text).
+ * @returns Why the detail is refused, or undefined when it carries all four sections.
+ */
+export const findingDetailProblem = (detail: string): string | undefined => {
+  const missing = FINDING_DETAIL_SECTIONS.filter(
+    (section) => !new RegExp(`\\*\\*${section}:?\\*\\*`, "iu").test(detail),
+  );
+  return missing.length === 0
+    ? undefined
+    : `a finding's detail needs the sections ${FINDING_DETAIL_SECTIONS.map((section) => `**${section}**`).join(", ")}; missing ${missing.map((section) => `**${section}**`).join(", ")}`;
+};
 
 /**
  * A prose field's source, Markdown or text, for output that shows Markdown raw.

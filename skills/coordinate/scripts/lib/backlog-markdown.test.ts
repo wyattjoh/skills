@@ -16,7 +16,15 @@ import {
 import { renderBacklog } from "./backlog-store/render.ts";
 import { prose, validateBacklog, type Backlog, type Item } from "./backlog-store/schema.ts";
 import { resolveConfig } from "./config.ts";
-import { cliEnv, cliState, eachBackend, readState, runWith, tempDir } from "./fixture.ts";
+import {
+  cliEnv,
+  cliState,
+  eachBackend,
+  FINDING_DETAIL,
+  readState,
+  runWith,
+  tempDir,
+} from "./fixture.ts";
 import { keys } from "./state-store.ts";
 import { start } from "./lifecycle.ts";
 import { fakeProc, ok } from "./proc.ts";
@@ -602,12 +610,11 @@ eachBackend("coordinate CLI Markdown flags", () => {
       null,
       "- shipped",
     ]);
-    expect(run("finding", "add", "slow", "--kind", "issue", "--detail-md", "- 9s")).toEqual([
-      0,
-      "added f2: slow\n",
-    ]);
+    expect(run("finding", "add", "slow", "--kind", "issue", "--detail-md", FINDING_DETAIL)).toEqual(
+      [0, "added f2: slow\n"],
+    );
     const detailFile = join(state, "finding-detail.md");
-    const fileDetail = "Uses `code`, it's literal $(echo hi).\n\nSecond paragraph.";
+    const fileDetail = `${FINDING_DETAIL}\n\nUses \`code\`, it's literal $(echo hi).`;
     writeFileSync(detailFile, fileDetail);
     expect(
       run("finding", "add", "file detail", "--kind", "issue", "--detail-file", detailFile),
@@ -647,7 +654,7 @@ eachBackend("coordinate CLI Markdown flags", () => {
       "acted f2: **fixed**\n",
     ]);
     expect([read().findings[0]?.detailMarkdown, read().findings[0]?.outcomeMarkdown]).toEqual([
-      "- 9s",
+      FINDING_DETAIL,
       "**fixed**",
     ]);
     expect(run("backlog", "policy", "add", "--md", "- green only", "--at", "2026-11-01")).toEqual([

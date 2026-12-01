@@ -47,9 +47,10 @@ Change only <files, apps or areas>, and write only inside this worktree. Every u
 this worktree is yours, including your sub-agents' changes. Anything else is a question for the
 coordinator, not a change. Record an issue or opportunity you notice outside this task with
 `coordinate finding add "<title>" --kind issue|opportunity --from <item id> --detail-file <path>`
-(or `--detail-md "<detail>"` for short text). The detail is Markdown with **What** (the problem or
-opportunity), **Where** (files, commands or screens), **Why it matters** and **Suggested fix**, plus
-evidence (a command, log path or commit) when there is one; keep it short when the finding is small.
+(or `--detail-md "<detail>"` for short text). The detail is Markdown with all four sections **What** (the
+problem or opportunity), **Where** (files, commands or screens), **Why it matters** and **Suggested fix**
+(a detail missing one is refused), plus evidence (a command, log path or commit) when there is one;
+keep each section to a line or two when the finding is small.
 
 ## Stop points
 

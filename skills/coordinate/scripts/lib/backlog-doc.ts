@@ -39,12 +39,14 @@ import {
 } from "./backlog-store/ops.ts";
 import { archivePath } from "./backlog-store/paths.ts";
 import { policyCitation, renderBacklog } from "./backlog-store/render.ts";
+import { type BacklogViewOptions, shapeBacklog } from "./backlog-view.ts";
 import {
   type Ask,
   type Backlog,
   blockedItems,
   type DelegateRef,
   FINDING_DETAIL_SHAPE,
+  findingDetailProblem,
   type Finding,
   type Item,
   type Policy,
@@ -411,6 +413,26 @@ export const showBacklog = Effect.fn("showBacklog")(function* (
 });
 
 /**
+ * `backlog_show` for the MCP server: the domain's backlog shaped for an agent (see
+ * {@link shapeBacklog}), as one line of JSON. Closed items come from the archive when `done` is set.
+ * @param config Config.
+ * @param domain Domain.
+ * @param options What to include.
+ * @returns One line of JSON; refused when `id` names no record.
+ */
+export const backlogView = Effect.fn("backlogView")(function* (
+  config: Config,
+  domain: string,
+  options: BacklogViewOptions,
+) {
+  const { backlog } = yield* readDocument(config, domain);
+  const source = options.done ? yield* withArchivedItems(config, backlog) : backlog;
+  const shaped = shapeBacklog(source, options);
+  if (typeof shaped === "string") return yield* new Refused({ message: shaped });
+  return [JSON.stringify(shaped)];
+});
+
+/**
  * Every other domain's backlog, read side by side, for blockers named there and the items there
  * that wait on this backlog's. A domain that cannot be read is left out, so its blockers show as
  * unknown.
@@ -653,6 +675,12 @@ export const findingAdd = Effect.fn("findingAdd")(function* (
     return yield* new Refused({
       message: `a finding needs a detail: pass --detail-md with ${FINDING_DETAIL_SHAPE}`,
     });
+  // The deprecated plain-text detail predates the sections and stays accepted as written.
+  const detailProblem =
+    input.detailMarkdown === undefined || input.detailMarkdown.trim() === ""
+      ? undefined
+      : findingDetailProblem(input.detailMarkdown);
+  if (detailProblem !== undefined) return yield* new Refused({ message: detailProblem });
   const finding = yield* change(config, domain, (backlog) =>
     addFinding(backlog, {
       kind: input.kind,
@@ -748,7 +776,7 @@ export const findingPromote = Effect.fn("findingPromote")(function* (
     : [`promoted ${promoted.finding.id} to ${promoted.item.id}: ${promoted.item.title}`];
 });
 
-const askPrompt = (recordId: string, ask: Ask | undefined): string[] => {
+export const askPrompt = (recordId: string, ask: Ask | undefined): string[] => {
   if (ask === undefined) return [`Open ask on ${recordId}:`];
   const lines = [
     `Open ask ${ask.id ?? ""} on ${recordId}:`,

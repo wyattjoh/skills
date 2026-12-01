@@ -28,6 +28,7 @@ import {
   runWith,
   tempDir,
 } from "./fixture.ts";
+import { FINDING_DETAIL } from "./fixture.ts";
 import { FAKE_CORE, fakeProc, ok, Proc, type RunOutput } from "./proc.ts";
 import { enqueueCapacityWait } from "./capacity-queue.ts";
 import { DEFAULT_DELEGATE_ROLES, setHarnessPolicy } from "./harness-policy.ts";
@@ -2700,14 +2701,14 @@ describe("watch remote outboxes", () => {
           type: "finding",
           kind: "issue",
           title: "flaky gate",
-          detailMarkdown: "- it hangs\n- on CI",
+          detailMarkdown: FINDING_DETAIL,
         }),
         JSON.stringify({
           type: "finding",
           kind: "issue",
           title: "both",
           detail: "a",
-          detailMarkdown: "b",
+          detailMarkdown: FINDING_DETAIL,
         }),
       ].join("\n")}\n`,
     );
@@ -2716,7 +2717,20 @@ describe("watch remote outboxes", () => {
     ]);
     expect(
       run.findings().map((finding) => [finding.title, finding.detail, finding.detailMarkdown]),
-    ).toEqual([["flaky gate", null, "- it hangs\n- on CI"]]);
+    ).toEqual([["flaky gate", null, FINDING_DETAIL]]);
+  });
+
+  it("skips a finding line whose detailMarkdown lacks the required sections", async () => {
+    const run = setup({});
+    expect(await run.tick()).toEqual(alive);
+    run.setOutbox(
+      `${JSON.stringify({ type: "finding", kind: "issue", title: "bare", detailMarkdown: "it hangs" })}\n`,
+    );
+    const sections = "**What**, **Where**, **Why it matters**, **Suggested fix**";
+    expect(await run.tick()).toEqual([
+      `<event kind="delegate-outbox-invalid" delegate="rem-a" address="strix/t5" line="1"><error>a finding's detail needs the sections ${sections}; missing ${sections}</error>skipped; ask the delegate to append a corrected line</event>`,
+    ]);
+    expect(run.findings()).toEqual([]);
   });
 
   it("skips a finding line without detailMarkdown, even with plain-text detail", async () => {
@@ -2744,7 +2758,7 @@ describe("watch remote outboxes", () => {
         type: "finding",
         kind: "issue",
         title: "flaky gate",
-        detailMarkdown: "it hangs",
+        detailMarkdown: FINDING_DETAIL,
         path: "src/a.ts",
       }),
       JSON.stringify({ type: "nope" }),
@@ -2761,7 +2775,7 @@ describe("watch remote outboxes", () => {
       kind: "issue",
       title: "flaky gate",
       detail: null,
-      detailMarkdown: "it hangs",
+      detailMarkdown: FINDING_DETAIL,
       path: "src/a.ts",
       from: null,
       source: "delegate:rem-a",
@@ -2784,7 +2798,7 @@ describe("watch remote outboxes", () => {
     const backlogs = join(run.state, "backlogs");
     chmodSync(backlogs, 0o555);
     run.setOutbox(
-      `${JSON.stringify({ type: "finding", kind: "issue", title: "flaky gate", detailMarkdown: "it hangs" })}\n`,
+      `${JSON.stringify({ type: "finding", kind: "issue", title: "flaky gate", detailMarkdown: FINDING_DETAIL })}\n`,
     );
     try {
       expect(await run.tick()).toEqual(alive);
@@ -2834,7 +2848,7 @@ describe("watch remote outboxes", () => {
       { ...backlog, findings: [recorded], nextId: 2 },
     );
     run.setOutbox(
-      `${JSON.stringify({ type: "finding", kind: "issue", title: "flaky gate", detailMarkdown: "it hangs" })}\n${JSON.stringify({ type: "finding", kind: "opportunity", title: "cache it", detailMarkdown: "rebuilds every run" })}\n`,
+      `${JSON.stringify({ type: "finding", kind: "issue", title: "flaky gate", detailMarkdown: FINDING_DETAIL })}\n${JSON.stringify({ type: "finding", kind: "opportunity", title: "cache it", detailMarkdown: FINDING_DETAIL })}\n`,
     );
     expect(await run.tick()).toEqual(alive);
     expect(run.findings().map((finding) => [finding.id, finding.title, finding.source])).toEqual([

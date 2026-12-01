@@ -8,6 +8,7 @@ import {
   cliEnv,
   cliState,
   eachBackend,
+  FINDING_DETAIL,
   readState,
   stateSnapshot,
   tempDir,
@@ -1635,7 +1636,7 @@ eachBackend("coordinate CLI from a removed current folder", () => {
       "updated i1 [open] first\n",
     );
     expect(
-      run(["finding", "add", "noticed", "--kind", "issue", "--detail-md", "seen"]).stdout,
+      run(["finding", "add", "noticed", "--kind", "issue", "--detail-md", FINDING_DETAIL]).stdout,
     ).toBe("added f2: noticed\n");
     expect(run(["finding", "close", "f2", "--outcome", "acted on"]).stdout).toBe(
       "acted f2: acted on\n",
@@ -1965,7 +1966,7 @@ eachBackend("coordinate CLI finding add --source", () => {
       "--source",
       "retro:fix-a",
       "--detail-md",
-      "**What** the brief omits the push stop point",
+      FINDING_DETAIL,
       "--domain",
       "app",
       "--json",
@@ -1976,7 +1977,7 @@ eachBackend("coordinate CLI finding add --source", () => {
       kind: "opportunity",
       title: "brief the push stop point",
       detail: null,
-      detailMarkdown: "**What** the brief omits the push stop point",
+      detailMarkdown: FINDING_DETAIL,
       path: null,
       from: null,
       source: "retro:fix-a",
@@ -2010,7 +2011,7 @@ eachBackend("coordinate CLI finding add --source", () => {
       "--source",
       " ",
       "--detail-md",
-      "seen",
+      FINDING_DETAIL,
       "--domain",
       "app",
     ]);
@@ -2042,6 +2043,33 @@ eachBackend("coordinate CLI finding add detail", () => {
       1,
       "",
       `refused: a finding needs a detail: pass --detail-md with ${FINDING_DETAIL_SHAPE}\n`,
+    ]);
+    const sectionless = run([
+      "finding",
+      "add",
+      "bare",
+      "--kind",
+      "issue",
+      "--detail-md",
+      "no sections",
+    ]);
+    expect([sectionless.exit, sectionless.stdout, sectionless.stderr]).toEqual([
+      1,
+      "",
+      "refused: a finding's detail needs the sections **What**, **Where**, **Why it matters**, **Suggested fix**; missing **What**, **Where**, **Why it matters**, **Suggested fix**\n",
+    ]);
+    const partial = run([
+      "finding",
+      "add",
+      "bare",
+      "--kind",
+      "issue",
+      "--detail-md",
+      "**What** a\n**Where:** b\n**why it matters** c",
+    ]);
+    expect([partial.exit, partial.stderr]).toEqual([
+      1,
+      "refused: a finding's detail needs the sections **What**, **Where**, **Why it matters**, **Suggested fix**; missing **Suggested fix**\n",
     ]);
     const blank = run(["finding", "add", "blank", "--kind", "issue", "--detail-md", " "]);
     expect([blank.exit, blank.stderr]).toEqual([1, "refused: --detail-md is empty\n"]);

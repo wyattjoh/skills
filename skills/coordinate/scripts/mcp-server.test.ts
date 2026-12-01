@@ -30,36 +30,45 @@ const childEnvironment = (overrides: Record<string, string>): Record<string, str
   return { ...env, ...overrides };
 };
 
+const cliRun = async (
+  args: string[],
+  configPath: string,
+  hcPath: string,
+  root: string,
+): Promise<string> => {
+  const child = Bun.spawn([process.execPath, CLI_PATH, ...args, "--domain", DOMAIN], {
+    cwd: process.cwd(),
+    env: childEnvironment({
+      COORDINATE_CONFIG: configPath,
+      COORDINATE_HC: hcPath,
+      HC_TERMINAL_ID: "mcp-spike-coordinator",
+      HOME: join(root, "home"),
+      XDG_STATE_HOME: join(root, "xdg-state"),
+    }),
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: 10_000,
+  });
+  const [exitCode, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  if (exitCode !== 0)
+    throw new Error(`coordinate CLI ${args.join(" ")} exited ${exitCode}: ${stderr}`);
+  return stdout;
+};
+
 const cliAdd = async (
   title: string,
   configPath: string,
   hcPath: string,
   root: string,
 ): Promise<JsonObject> => {
-  const child = Bun.spawn(
-    [process.execPath, CLI_PATH, "item", "add", "--domain", DOMAIN, "--json", title],
-    {
-      cwd: process.cwd(),
-      env: childEnvironment({
-        COORDINATE_CONFIG: configPath,
-        COORDINATE_HC: hcPath,
-        HC_TERMINAL_ID: "mcp-spike-coordinator",
-        HOME: join(root, "home"),
-        XDG_STATE_HOME: join(root, "xdg-state"),
-      }),
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: 10_000,
-    },
+  const parsed: unknown = JSON.parse(
+    await cliRun(["item", "add", "--json", title], configPath, hcPath, root),
   );
-  const [exitCode, stdout, stderr] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ]);
-  if (exitCode !== 0) throw new Error(`coordinate CLI item add exited ${exitCode}: ${stderr}`);
-  const parsed: unknown = JSON.parse(stdout);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     throw new Error("coordinate CLI item add did not return a JSON object");
   return parsed as JsonObject;
@@ -70,6 +79,27 @@ describe("coordinate MCP stdio server", () => {
   let configPath = "";
   let hcPath = "";
   let client: Client | undefined;
+
+  // Every spawned server gets an explicit environment with sandboxed state and home directories.
+  const connect = async (overrides: Record<string, string>): Promise<Client> => {
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [SERVER_PATH],
+      cwd: process.cwd(),
+      env: childEnvironment({
+        COORDINATE_CONFIG: configPath,
+        COORDINATE_HC: hcPath,
+        HC_TERMINAL_ID: "mcp-spike-coordinator",
+        HOME: join(root, "home"),
+        XDG_STATE_HOME: join(root, "xdg-state"),
+        ...overrides,
+      }),
+      stderr: "inherit",
+    });
+    const connecting = new Client({ name: "coordinate-mcp-test", version: "0.2.0" });
+    await connecting.connect(transport);
+    return connecting;
+  };
 
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), "coordinate-mcp-"));
@@ -103,21 +133,7 @@ describe("coordinate MCP stdio server", () => {
     );
     chmodSync(hcPath, 0o755);
 
-    const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [SERVER_PATH],
-      cwd: process.cwd(),
-      env: childEnvironment({
-        COORDINATE_CONFIG: configPath,
-        COORDINATE_HC: hcPath,
-        HC_TERMINAL_ID: "mcp-spike-coordinator",
-        HOME: join(root, "home"),
-        XDG_STATE_HOME: join(root, "xdg-state"),
-      }),
-      stderr: "inherit",
-    });
-    client = new Client({ name: "coordinate-mcp-test", version: "0.1.0" });
-    await client.connect(transport);
+    client = await connect({});
   });
 
   afterAll(async () => {
@@ -125,20 +141,49 @@ describe("coordinate MCP stdio server", () => {
     if (root !== "") rmSync(root, { recursive: true, force: true });
   });
 
-  it("serves typed tools through the official SDK client and shares the CLI's state operations", async () => {
-    const connected = client;
-    expect(connected).toBeDefined();
-    if (!connected) throw new Error("MCP client was not connected");
+  const connected = (): Client => {
+    if (!client) throw new Error("MCP client was not connected");
+    return client;
+  };
 
-    const listed = await connected.listTools();
+  const call = (name: string, args: JsonObject) => connected().callTool({ name, arguments: args });
+
+  const failure = async (name: string, args: JsonObject): Promise<string> => {
+    const result = await call(name, args);
+    expect(result.isError).toBe(true);
+    return (result.content as Array<{ text: string }>)[0]?.text ?? "";
+  };
+
+  const FINDING_DETAIL =
+    "**What**: optional adapter\n**Where**: skills/coordinate\n**Why it matters**: typed calls\n**Suggested fix**: keep the CLI";
+
+  it("lists every tool with a described, optional domain and described fields", async () => {
+    const listed = await connected().listTools();
     expect(listed.tools.map(({ name }) => name).toSorted()).toEqual([
+      "backlog_focus",
       "backlog_show",
       "finding_add",
+      "finding_close",
+      "finding_promote",
       "item_add",
+      "item_answer",
+      "item_ask",
       "item_close",
       "item_update",
+      "policy_list",
       "status",
     ]);
+    for (const tool of listed.tools) {
+      const schema = tool.inputSchema as {
+        properties: Record<string, { description?: string }>;
+        required?: string[];
+      };
+      const undescribed = Object.entries(schema.properties)
+        .filter(([, property]) => !property.description)
+        .map(([key]) => key);
+      expect([tool.name, undescribed]).toEqual([tool.name, []]);
+      expect([tool.name, (schema.required ?? []).includes("domain")]).toEqual([tool.name, false]);
+    }
     expect(listed.tools.find(({ name }) => name === "finding_add")?.inputSchema).toMatchObject({
       properties: {
         detailMarkdown: { type: "string" },
@@ -147,87 +192,326 @@ describe("coordinate MCP stdio server", () => {
         title: { type: "string" },
       },
     });
+  });
 
-    const empty = structured(
-      await connected.callTool({ name: "backlog_show", arguments: { domain: DOMAIN } }),
-    );
-    expect(empty.domain).toBe(DOMAIN);
-    expect(empty.items).toEqual([]);
+  it("serves the original flow with the domain defaulted from the terminal label", async () => {
+    const empty = structured(await call("backlog_show", {}));
+    expect(empty).toEqual({ domain: DOMAIN, focus: null, items: [], findings: [], asks: [] });
 
-    const status = structured(
-      await connected.callTool({ name: "status", arguments: { domain: DOMAIN } }),
-    );
-    expect(status).toEqual({ domain: DOMAIN, delegates: [], ended: [] });
+    expect(structured(await call("status", {}))).toEqual({
+      domain: DOMAIN,
+      delegates: [],
+      endedCount: 0,
+    });
+    expect(structured(await call("status", { ended: true }))).toEqual({
+      domain: DOMAIN,
+      delegates: [],
+      ended: [],
+    });
 
-    const addedItem = structured(
-      await connected.callTool({
-        name: "item_add",
-        arguments: { domain: DOMAIN, title: "Check MCP flow" },
-      }),
-    );
+    const addedItem = structured(await call("item_add", { title: "Check MCP flow" }));
     expect(addedItem.id).toBe("i1");
     expect(addedItem.title).toBe("Check MCP flow");
 
     const updatedItem = structured(
-      await connected.callTool({
-        name: "item_update",
-        arguments: {
-          domain: DOMAIN,
-          id: "i1",
-          status: "building",
-          decisions: ["Keep **Markdown** intact"],
-          touch: ["skills/coordinate"],
-        },
+      await call("item_update", {
+        domain: DOMAIN,
+        id: "i1",
+        status: "building",
+        decisions: ["Keep **Markdown** intact"],
+        touch: ["skills/coordinate", "skills/other"],
       }),
     );
     expect(updatedItem.status).toBe("building");
-    expect(updatedItem.decided).toHaveLength(1);
     expect((updatedItem.decided as Array<{ markdown: string }>)[0]?.markdown).toBe(
       "Keep **Markdown** intact",
     );
 
     const finding = structured(
-      await connected.callTool({
-        name: "finding_add",
-        arguments: {
-          domain: DOMAIN,
-          kind: "opportunity",
-          title: "Add MCP adapter",
-          detailMarkdown:
-            "**What**: optional adapter\n**Where**: skills/coordinate\n**Why it matters**: typed calls\n**Suggested fix**: keep the CLI",
-          from: "i1",
-        },
+      await call("finding_add", {
+        kind: "opportunity",
+        title: "Add MCP adapter",
+        detailMarkdown: FINDING_DETAIL,
+        from: "i1",
       }),
     );
     expect(finding.id).toBe("f2");
     expect(finding.from).toBe("i1");
 
     const closedItem = structured(
-      await connected.callTool({
-        name: "item_close",
-        arguments: {
-          domain: DOMAIN,
-          id: "i1",
-          outcomeMarkdown: "Verified through MCP.",
-        },
-      }),
+      await call("item_close", { id: "i1", outcomeMarkdown: "Verified through MCP." }),
     );
     expect(closedItem.status).toBe("done");
 
     const [mcpAdded, cliAdded] = await Promise.all([
-      connected.callTool({
-        name: "item_add",
-        arguments: { domain: DOMAIN, title: "Concurrent MCP write" },
-      }),
+      call("item_add", { domain: DOMAIN, title: "Concurrent MCP write" }),
       cliAdd("Concurrent CLI write", configPath, hcPath, root),
     ]);
     expect([cliAdded.id, structured(mcpAdded).id].toSorted()).toEqual(["i3", "i4"]);
+  });
 
-    const finalBacklog = structured(
-      await connected.callTool({ name: "backlog_show", arguments: { domain: DOMAIN } }),
+  it("shapes backlog_show: open records by default, done adds closed ones, id reads one", async () => {
+    const open = structured(await call("backlog_show", {}));
+    expect(Object.keys(open).toSorted()).toEqual(["asks", "domain", "findings", "focus", "items"]);
+    expect((open.items as Array<{ id: string }>).map(({ id }) => id)).toEqual(["i3", "i4"]);
+    expect((open.findings as Array<{ id: string }>).map(({ id }) => id)).toEqual(["f2"]);
+    expect(open.findings).toEqual([
+      {
+        id: "f2",
+        kind: "opportunity",
+        title: "Add MCP adapter",
+        status: "open",
+        path: null,
+        from: "i1",
+        source: null,
+        createdAt: (open.findings as Array<{ createdAt: string }>)[0]?.createdAt,
+        closedAt: null,
+        outcome: null,
+        openAsks: [],
+      },
+    ]);
+
+    const withDone = structured(await call("backlog_show", { done: true }));
+    expect((withDone.items as Array<{ id: string }>).map(({ id }) => id)).toEqual([
+      "i1",
+      "i3",
+      "i4",
+    ]);
+
+    const one = structured(await call("backlog_show", { id: "i1", done: true }));
+    expect(one.kind).toBe("item");
+    const oneItem = one.item as {
+      status: string;
+      outcome: string;
+      decided: Array<{ text: string }>;
+    };
+    expect([oneItem.status, oneItem.outcome, oneItem.decided.map(({ text }) => text)]).toEqual([
+      "done",
+      "Verified through MCP.",
+      ["Keep **Markdown** intact"],
+    ]);
+
+    const oneFinding = structured(await call("backlog_show", { id: "f2" }));
+    expect(oneFinding.kind).toBe("finding");
+    expect((oneFinding.finding as { detail: string }).detail).toBe(FINDING_DETAIL);
+
+    expect(await failure("backlog_show", { id: "i99" })).toBe(
+      "no item or finding i99 in mcp-spike; pass done to include closed ones",
     );
-    expect((finalBacklog.items as Array<{ status: string }>)[0]?.status).toBe("done");
-    expect(finalBacklog.items).toHaveLength(3);
-    expect(finalBacklog.findings).toHaveLength(1);
+  });
+
+  it("sets and clears the focus, returning it as Markdown", async () => {
+    expect(
+      structured(await call("backlog_focus", { markdown: "Shipping the **MCP** repair" })),
+    ).toEqual({ focus: "Shipping the **MCP** repair" });
+    expect(structured(await call("backlog_show", {})).focus).toBe("Shipping the **MCP** repair");
+    expect(structured(await call("backlog_focus", { clear: true }))).toEqual({ focus: null });
+    expect(await failure("backlog_focus", {})).toBe("pass exactly one of markdown or clear");
+    expect(await failure("backlog_focus", { markdown: "x", clear: true })).toBe(
+      "pass exactly one of markdown or clear",
+    );
+  });
+
+  it("records an ask and its answer with stale-ask protection", async () => {
+    const asked = structured(
+      await call("item_ask", {
+        id: "i3",
+        question: "Which **transport**?",
+        context: "The pilot is stdio today.",
+        options: [{ label: "stdio", detail: "Simple, one process per client." }, { label: "http" }],
+        recommendation: "stdio",
+        why: "No daemon to run.",
+      }),
+    );
+    expect(asked.status).toBe("waiting-user");
+    const ask = asked.ask as { id: string };
+    expect(ask).toMatchObject({
+      questionMarkdown: "Which **transport**?",
+      options: ["stdio", "http"],
+      optionDetailsMarkdown: ["Simple, one process per client.", ""],
+      rec: "stdio",
+      recReasonMarkdown: "No daemon to run.",
+    });
+    expect(asked.prompt).toBe(
+      [
+        `Open ask ${ask.id} on i3:`,
+        "Question: Which **transport**?",
+        "Context: The pilot is stdio today.",
+        "Options:",
+        "- stdio: Simple, one process per client.",
+        "- http",
+        "Recommended: stdio, No daemon to run.",
+      ].join("\n"),
+    );
+
+    const shown = structured(await call("backlog_show", {}));
+    expect(shown.asks).toEqual([
+      {
+        record: "i3",
+        id: ask.id,
+        question: "Which **transport**?",
+        context: "The pilot is stdio today.",
+        options: [
+          { label: "stdio", detail: "Simple, one process per client." },
+          { label: "http", detail: null },
+        ],
+        recommendation: "stdio",
+        why: "No daemon to run.",
+        discuss: null,
+      },
+    ]);
+
+    expect(await failure("item_ask", { id: "i3", question: "x", recommendation: "nope" })).toBe(
+      "--rec nope must be one of the --option values: (none)",
+    );
+    expect(await failure("item_answer", { id: "i3" })).toBe(
+      "pass exactly one of answer or answerMarkdown",
+    );
+    expect(await failure("item_answer", { id: "i3", answer: "a", answerMarkdown: "b" })).toBe(
+      "pass exactly one of answer or answerMarkdown",
+    );
+
+    const stale = await failure("item_answer", {
+      id: "i3",
+      answer: "stdio",
+      expectedAsk: JSON.stringify({ id: ask.id, question: "A different question" }),
+    });
+    expect(stale.length > 0).toBe(true);
+    expect(
+      (structured(await call("backlog_show", { id: "i3" })).item as { status: string }).status,
+    ).toBe("waiting-user");
+
+    const answered = structured(
+      await call("item_answer", { id: "i3", answer: "stdio", note: "Keep it **simple**" }),
+    );
+    expect(answered.status).toBe("answered");
+    expect(
+      (answered.answered as Array<{ answer: string; noteMarkdown: string }>).map((entry) => [
+        entry.answer,
+        entry.noteMarkdown,
+      ]),
+    ).toEqual([["stdio", "Keep it **simple**"]]);
+
+    structured(await call("item_ask", { id: "i3", question: "Free text?" }));
+    const free = structured(await call("item_answer", { id: "i3", answerMarkdown: "Use `http`" }));
+    expect((free.answered as Array<{ answerMarkdown: string }>).at(-1)?.answerMarkdown).toBe(
+      "Use `http`",
+    );
+  });
+
+  it("updates touches, blockers and untouches through item_update", async () => {
+    const blocked = structured(
+      await call("item_update", { id: "i4", blockedBy: ["i3"], untouch: [], touch: ["repo-a"] }),
+    );
+    expect(blocked.blockedBy).toEqual(["i3"]);
+    const cleared = structured(
+      await call("item_update", { id: "i4", unblock: ["i3"], untouch: ["repo-a"] }),
+    );
+    expect([cleared.blockedBy ?? [], cleared.touches]).toEqual([[], []]);
+    expect(await failure("item_update", { id: "i4" })).toBe("pass at least one item update field");
+    expect(await failure("item_update", { id: "i4", unblock: ["i3"] })).toBe(
+      "i4 is not blocked by i3",
+    );
+  });
+
+  it("refuses a finding detail missing sections, then closes and promotes findings", async () => {
+    const sections = "**What**, **Where**, **Why it matters**, **Suggested fix**";
+    expect(
+      await failure("finding_add", { kind: "issue", title: "bare", detailMarkdown: "no sections" }),
+    ).toBe(`a finding's detail needs the sections ${sections}; missing ${sections}`);
+    expect(
+      await failure("finding_add", {
+        kind: "issue",
+        title: "partial",
+        detailMarkdown: "**What** a\n**Where** b\n**Why it matters** c",
+      }),
+    ).toBe(`a finding's detail needs the sections ${sections}; missing **Suggested fix**`);
+
+    const second = structured(
+      await call("finding_add", { kind: "issue", title: "Second", detailMarkdown: FINDING_DETAIL }),
+    );
+    const promoted = structured(
+      await call("finding_promote", { id: "f2", title: "Build adapter" }),
+    );
+    expect(promoted).toMatchObject({
+      item: { title: "Build adapter", status: "open" },
+      finding: {
+        id: "f2",
+        status: "acted",
+        outcome: `promoted to ${(promoted.item as { id: string }).id}`,
+      },
+    });
+    const closed = structured(
+      await call("finding_close", {
+        id: second.id as string,
+        outcomeMarkdown: "Not worth it.",
+        dismissed: true,
+      }),
+    );
+    expect([closed.status, closed.outcomeMarkdown]).toEqual(["dismissed", "Not worth it."]);
+    expect(
+      await failure("finding_close", { id: second.id as string, outcomeMarkdown: "again" }),
+    ).toBe(`${second.id} is already dismissed`);
+    expect(await failure("finding_promote", { id: "f99" })).toBe("no finding f99 in mcp-spike");
+
+    const open = structured(await call("backlog_show", {}));
+    expect(open.findings).toEqual([]);
+    const all = structured(await call("backlog_show", { done: true }));
+    expect((all.findings as Array<{ id: string }>).map(({ id }) => id)).toEqual([
+      "f2",
+      second.id as string,
+    ]);
+  });
+
+  it("lists policies through policy_list and the policies flag", async () => {
+    expect(structured(await call("policy_list", {}))).toEqual({ domain: DOMAIN, policies: [] });
+    await cliRun(
+      ["backlog", "policy", "add", "--md", "Prefer **small** commits"],
+      configPath,
+      hcPath,
+      root,
+    );
+    const listed = structured(await call("policy_list", {}));
+    expect(listed).toEqual({
+      domain: DOMAIN,
+      policies: [
+        {
+          id: "p1",
+          at: (listed.policies as Array<{ at: string }>)[0]?.at,
+          wiki: null,
+          markdown: "Prefer **small** commits",
+        },
+      ],
+    });
+    const shown = structured(await call("backlog_show", { policies: true }));
+    expect((shown.policies as Array<{ markdown: string }>).map(({ markdown }) => markdown)).toEqual(
+      ["Prefer **small** commits"],
+    );
+    expect(Object.hasOwn(structured(await call("backlog_show", {})), "policies")).toBe(false);
+  });
+
+  it("returns the CLI's refusal when the domain cannot be resolved", async () => {
+    const detached = await connect({ HC_TERMINAL_ID: "" });
+    try {
+      const refusal = await detached.callTool({ name: "backlog_show", arguments: {} });
+      expect(refusal.isError).toBe(true);
+      expect((refusal.content as Array<{ text: string }>)[0]?.text).toBe(
+        "HC_TERMINAL_ID is unset: run this inside a Herdr terminal",
+      );
+      const writeRefusal = await detached.callTool({
+        name: "item_close",
+        arguments: { id: "i3", outcomeMarkdown: "x" },
+      });
+      expect((writeRefusal.content as Array<{ text: string }>)[0]?.text).toBe(
+        "a backlog change from outside a Herdr terminal names its domain: pass --domain",
+      );
+      const named = await detached.callTool({
+        name: "backlog_show",
+        arguments: { domain: DOMAIN },
+      });
+      expect(named.isError ?? false).toBe(false);
+    } finally {
+      await detached.close();
+    }
   });
 });
