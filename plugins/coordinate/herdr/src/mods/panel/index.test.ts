@@ -1573,6 +1573,45 @@ test("the last answer queues and stays on the summary; Send all and back records
   expect(ids(root, "answer-flow-footer")).toEqual([]);
 });
 
+test("answers two carousel questions on the same record using their own ask IDs", async () => {
+  focusDomain("alpha");
+  const backlog = withManyAsks(2);
+  const [first, second] = backlog.items;
+  host.files.set(
+    DOC,
+    JSON.stringify({ ...backlog, items: [{ ...first, asks: [first!.ask, second!.ask] }] }),
+  );
+  const { ctx, view, render } = await mount();
+  get(render(), "item-i1").click!({}, ctx.cx);
+  measureFlow(render(), ctx.cx, render, [
+    { id: "a1", expandedHeight: 248 },
+    { id: "a2", expandedHeight: 248 },
+  ]);
+  for (const [id, option] of [
+    ["a1", 1],
+    ["a2", 0],
+  ] as const) {
+    expect(view.selected).toEqual({ kind: "item", domain: "alpha", id: "i1" });
+    get(render(), `answer-flow-ask-${id}-option-${option}`).click!({}, ctx.cx);
+    get(render(), `answer-flow-ask-${id}-answer-submit`).click!({}, ctx.cx);
+    ctx.tick(600);
+    await settle();
+  }
+  expect(text(get(render(), "answer-flow-send-row"))).toBe("2 queued Send all and back");
+  get(render(), "answer-flow-send").click!({}, ctx.cx);
+  await settle();
+  expect(host.execs.filter(({ args }) => args.includes("answer"))).toEqual([
+    {
+      command: "/usr/bin/env",
+      args: answerArgs("i1", "No", undefined, expectedAsk("Question 1?")),
+    },
+    {
+      command: "/usr/bin/env",
+      args: answerArgs("i1", "Yes", undefined, expectedAsk("Question 2?"), "a2"),
+    },
+  ]);
+});
+
 test("a failed send stops there, keeps that answer and the rest queued, and stays on the flow", async () => {
   focusDomain("alpha");
   let backlog = withManyAsks(3);
@@ -3058,7 +3097,13 @@ const expectedAsk = (question = "Which title?") => {
   );
 };
 
-const answerArgs = (id: string, answer: string, note?: string, expected = expectedAsk()) => [
+const answerArgs = (
+  id: string,
+  answer: string,
+  note?: string,
+  expected = expectedAsk(),
+  askId = `a${id.slice(1)}`,
+) => [
   "-u",
   "HC_TERMINAL_ID",
   "bun",
@@ -3068,7 +3113,7 @@ const answerArgs = (id: string, answer: string, note?: string, expected = expect
   "--domain",
   "alpha",
   "--ask-id",
-  `a${id.slice(1)}`,
+  askId,
   ...(note === undefined ? [] : ["--note", note]),
   "--expected-ask",
   expected,

@@ -5,6 +5,9 @@ import { hostname } from "node:os";
 import { Effect, Layer } from "effect";
 import {
   createDocument,
+  findingAdd,
+  findingAnswer,
+  findingAsk,
   itemAdd,
   itemClose,
   itemEdit,
@@ -2980,6 +2983,32 @@ describe("watch waiting indicator", () => {
       ),
     );
 
+    await runWith(
+      itemUpdate(config, "app", update("i1", { ask: "Which region?", appendAsk: true })),
+    );
+    await runWith(
+      findingAdd(config, "app", {
+        kind: "issue",
+        title: "Missing documentation",
+        detail: "No setup guide",
+        path: undefined,
+        from: undefined,
+        source: undefined,
+        json: false,
+        now: undefined,
+      }),
+    );
+    const findingId = (await runWith(readDocument(config, "app"))).backlog.findings[0]!.id;
+    await runWith(
+      findingAsk(config, "app", {
+        ...update(findingId, { ask: "Document setup now?" }),
+        json: false,
+      }),
+    );
+    const { backlog } = await runWith(readDocument(config, "app"));
+    const [provider, region] = backlog.items.find(({ id }) => id === "i1")!.asks!;
+    const findingAskId = backlog.findings[0]!.asks![0]!.id!;
+
     const labels: Record<string, string> = {
       "fleet.role": "coordinator",
       "fleet.domain": "app",
@@ -3018,24 +3047,30 @@ describe("watch waiting indicator", () => {
       );
 
     await tick();
-    expect(writes).toEqual(['{"text":"Waiting","count":2,"color":"purple"}']);
+    expect(writes).toEqual(['{"text":"Waiting","count":4,"color":"purple"}']);
     await tick();
-    expect(writes).toEqual(['{"text":"Waiting","count":2,"color":"purple"}']);
+    expect(writes).toEqual(['{"text":"Waiting","count":4,"color":"purple"}']);
 
-    await runWith(itemUpdate(config, "app", update("i1", { answer: "A" })));
+    await runWith(itemUpdate(config, "app", update("i1", { askId: provider!.id, answer: "A" })));
     await tick();
-    expect(writes).toEqual([
-      '{"text":"Waiting","count":2,"color":"purple"}',
-      '{"text":"Waiting","count":1,"color":"purple"}',
-    ]);
+    expect(writes.at(-1)).toBe('{"text":"Waiting","count":3,"color":"purple"}');
 
+    await runWith(itemUpdate(config, "app", update("i1", { askId: region!.id, answer: "US" })));
     await runWith(itemUpdate(config, "app", update("i2", { answer: "No" })));
     await tick();
-    expect(writes).toEqual([
-      '{"text":"Waiting","count":2,"color":"purple"}',
-      '{"text":"Waiting","count":1,"color":"purple"}',
-      "",
-    ]);
+    expect(writes.at(-1)).toBe('{"text":"Waiting","count":1,"color":"purple"}');
+
+    await runWith(
+      findingAnswer(config, "app", {
+        id: findingId,
+        askId: findingAskId,
+        answer: "Yes",
+        now: "2026-11-10T00:00:00Z",
+        json: false,
+      }),
+    );
+    await tick();
+    expect(writes.at(-1)).toBe("");
     expect(labels["coordinate.indicator.waiting"]).toBe("");
   });
 });

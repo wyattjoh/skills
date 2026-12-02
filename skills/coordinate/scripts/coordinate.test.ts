@@ -93,9 +93,11 @@ eachBackend("coordinate CLI waiting indicator refresh", () => {
     }
     writeFileSync(join(state, "bin", "calls.log"), "");
 
+    // Moving the item to Open does not resolve its question, which the panel still lists.
     expect(run(["item", "update", "i1", "--status", "open", "--domain", "app"]).exit).toBe(0);
     expect(run(["item", "answer", "i2", "Yes", "--domain", "app"]).exit).toBe(0);
     expect(run(["item", "close", "i3", "--outcome-md", "Done", "--domain", "app"]).exit).toBe(0);
+    expect(run(["item", "close", "i1", "--outcome-md", "Done", "--domain", "app"]).exit).toBe(0);
 
     const calls = readFileSync(join(state, "bin", "calls.log"), "utf8");
     const labelCalls = calls

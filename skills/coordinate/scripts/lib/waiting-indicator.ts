@@ -9,9 +9,20 @@ export const updateWaitingIndicator = Effect.fn("updateWaitingIndicator")(functi
   config: Config,
   domain: string,
 ) {
-  const count = (yield* readDocument(config, domain)).backlog.items.filter(
-    (item) => item.status === "waiting-user" && item.ask !== null,
-  ).length;
+  const { items, findings } = (yield* readDocument(config, domain)).backlog;
+  // Match the Backlog panel: count questions, including those attached to open findings.
+  const count =
+    items.reduce(
+      (total, item) =>
+        item.status === "done" || item.status === "dismissed"
+          ? total
+          : total + (item.asks?.length ?? (item.ask === null ? 0 : 1)),
+      0,
+    ) +
+    findings.reduce(
+      (total, finding) => total + (finding.status === "open" ? (finding.asks?.length ?? 0) : 0),
+      0,
+    );
   const value = count === 0 ? "" : JSON.stringify({ text: "Waiting", count, color: "purple" });
   const terminals = yield* hc.list([`${L.role}=coordinator`, `${L.domain}=${domain}`]);
   for (const listed of terminals) {

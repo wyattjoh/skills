@@ -1769,7 +1769,15 @@ export default class Panel extends View {
       if (next === undefined) return;
       this.answerFlow = next;
       const id = next.ids[next.current];
-      this.selected = id === undefined ? undefined : { kind: "item", domain: next.domain, id };
+      const doc = this.flowDocument(next.domain);
+      const entry =
+        id === undefined || doc.kind !== "loaded"
+          ? undefined
+          : waitingAsks(doc.backlog).find((candidate) => flowAskId(candidate) === id);
+      this.selected =
+        entry === undefined
+          ? undefined
+          : { kind: entry.recordKind, domain: next.domain, id: entry.record.id };
       this.restoreQueuedDraft();
       this.answerFlowMotion = undefined;
       this.applyDeferredAnswerFlowSizes();
@@ -2275,16 +2283,7 @@ export default class Panel extends View {
         this.answerSendError?.domain === flow.domain ? this.answerSendError.message : undefined,
       send: (cx) => this.sendAnswerQueue(cx),
       answer: this.answerModel(),
-      answerFor: (id) => {
-        const selected = this.selected;
-        if (
-          (selected?.kind !== "item" && selected?.kind !== "finding") ||
-          selected.domain !== flow.domain ||
-          selected.id !== id
-        )
-          return undefined;
-        return this.answerModel();
-      },
+      answerFor: (id) => (flow.ids[flow.current] === id ? this.answerModel() : undefined),
       back: (cx) => this.backAnswerFlow(cx),
       skip: (cx) => this.skipAnswerFlow(cx),
     };
