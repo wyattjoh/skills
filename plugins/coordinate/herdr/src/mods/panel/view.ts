@@ -1173,16 +1173,22 @@ const answerRows = (t: Theme, answer: AnswerModel, prefix = "ask"): Element[] =>
   ];
 };
 
-const questionChild = (t: Theme, links: IdLinks, id: string, ask: Ask): Element | string =>
-  proseChild(
+const questionChild = (t: Theme, links: IdLinks, id: string, ask: Ask): Element | string => {
+  const question = proseChild(
     t,
     id,
     prose(ask.question, ask.questionMarkdown) ?? { markdown: false, value: "" },
     links,
-    {
-      inline: true,
-    },
+    { inline: true },
   );
+  if (ask.id === undefined) return question;
+  return h_flex()
+    .min_w_0()
+    .gap(BUTTON_STYLE.gap)
+    .items_start()
+    .child(small(t, t.muted, ask.id).id(`${id}-ask-id`).flex_none())
+    .child(div().flex_1().min_w_0().child(question));
+};
 
 // The answer flow's question card: a block prompt, then choices ruled off from each other that take
 // the selected fill and a check when picked, and the recommendation's reason inline under its choice.
@@ -1666,6 +1672,15 @@ const delegatesCard = (t: Theme, item: Item, rows: DelegateRow[], home: string):
                       .filter((row) => row.source === "ref" && row.key === ref.session)
                       .slice(0, 1)
                       .map((row) => small(t, delegateTone(t, row.state), delegateLabel(row.state))),
+                  ),
+              )
+              .child(
+                v_flex()
+                  .w_full()
+                  .min_w_0()
+                  .child(small(t, t.muted, "Session ID"))
+                  .child(
+                    small(t, t.foreground, ref.session).id(`delegate-${ref.session}-session-id`),
                   ),
               )
               .child(delegatePath(t, `delegate-${ref.session}-brief`, "Brief", ref.brief, home))
@@ -2307,9 +2322,11 @@ const flowDoneRows = (t: Theme, flow: AnswerFlowModel, prefix: string): Element[
 // A truncated caption holds no rich text, so a Markdown question shows as plain text there.
 const captionOf = (ask: Ask | undefined): string => {
   if (ask === undefined) return "Answered";
-  return ask.questionMarkdown === undefined
-    ? questionOf(ask) || "Answered"
-    : memoizedMarkdownPlain(ask.questionMarkdown);
+  const question =
+    ask.questionMarkdown === undefined
+      ? questionOf(ask) || "Answered"
+      : memoizedMarkdownPlain(ask.questionMarkdown);
+  return ask.id === undefined ? question : `${ask.id} ${question}`;
 };
 
 const flowPreviewBody = (

@@ -825,7 +825,7 @@ test("answer-flow cards share an item header while the body expands beneath it",
       typeof child === "string" ? child : (child as Node).styles.id,
     ),
   ).toEqual(["answer-flow-compact-layer-i1", "answer-flow-expanded-layer-i1"]);
-  expect(text(get(root, "answer-flow-ask-i1-question"))).toBe("Question 1?");
+  expect(text(get(root, "answer-flow-ask-i1-question"))).toBe("a1 Question 1?");
   expect(text(get(root, "answer-flow-ask-i1-context"))).toBe(
     "Additional details for the question.",
   );
@@ -853,7 +853,7 @@ test("answer-flow cards share an item header while the body expands beneath it",
   expect(get(root, "answer-flow-ask-i1-context").styles.bg).toBe(undefined);
   expect(ids(questionBlock, "answer-flow-ask-i1-option-")).toEqual([]);
   expect(ids(questionBlock, "answer-flow-ask-i1-rec-reason")).toEqual([]);
-  expect(text(get(root, "answer-flow-preview-i2-question"))).toBe("Question 2?");
+  expect(text(get(root, "answer-flow-preview-i2-question"))).toBe("a2 Question 2?");
   expect(get(root, "answer-flow-measure-compact-i1").styles.w).toBe(300);
   expect(get(root, "answer-flow-measure-expanded-i1").styles.w).toBe(324);
 
@@ -972,7 +972,7 @@ test("the carousel keeps every question mounted and moves the stack in one fixed
     ...cardIds.map((id) => `answer-flow-expanded-layer-${id}`),
     "answer-flow-expanded-layer-done",
   ]);
-  expect(text(get(root, "answer-flow-ask-i1-question"))).toBe("Question 1?");
+  expect(text(get(root, "answer-flow-ask-i1-question"))).toBe("a1 Question 1?");
   expect(text(get(root, "answer-flow-ask-i1-rec-reason"))).toBe("Why recommended fits this choice");
   expect(get(root, "answer-flow-ask-i1-rec-reason").styles).toMatchObject({
     bg: "#292929",
@@ -1807,7 +1807,7 @@ test("an intermediate flow answer advances without returning to the domain", asy
     ["i1", "Backlog"],
   ]);
   expect(text(get(root, "answer-flow-progress"))).toBe("Question 1 of 2");
-  expect(text(get(root, "answer-flow-ask-i1-question"))).toBe("Which title?");
+  expect(text(get(root, "answer-flow-ask-i1-question"))).toBe("a1 Which title?");
   expect(get(root, "answer-flow-card-i1").styles).toMatchObject({
     h: 72,
     opacity: 0.58,
@@ -1827,7 +1827,7 @@ test("an intermediate flow answer advances without returning to the domain", asy
   await settle();
   root = render();
   expect(text(get(root, "answer-flow-progress"))).toBe("Question 2 of 2");
-  expect(text(get(root, "answer-flow-ask-i2-question"))).toBe("Which tone?");
+  expect(text(get(root, "answer-flow-ask-i2-question"))).toBe("a2 Which tone?");
   expect(view.answerFlow?.current).toBe(1);
   expect(ids(root, "screen-answer-flow")).toEqual(["screen-answer-flow"]);
   expect(get(root, "screen-list").styles.invisible).toBe(true);
@@ -2748,7 +2748,7 @@ test("ask detail rows use the surface token and put the recommended option first
   expect(text(get(root, "detail-title"))).toBe("i1 Name the panel Waiting on you");
   expect(text(get(root, "detail-status"))).toBe("Waiting on you");
   expect(get(root, "detail-status").styles.text_color).toBe("#ef4444");
-  expect(text(get(root, "ask-question"))).toBe("Which title?");
+  expect(text(get(root, "ask-question"))).toBe("a1 Which title?");
   expect(text(get(root, "ask-context"))).toBe("It shows in the tab row");
   expect(ids(root, "ask-option-")).toEqual(["ask-option-1", "ask-option-0", "ask-option-2"]);
   expect([
@@ -2798,7 +2798,7 @@ test("ask detail rows use the surface token and put the recommended option first
   expect(text(get(root, "decided-0"))).toBe("Keep it read-only 2026-11-16");
   expect(text(get(root, "fact-due"))).toBe("Due 2026-11-20");
   expect(text(get(root, "delegate-s-9"))).toBe(
-    "impl-name gone Brief /briefs/name.md Report /reports/name.md",
+    "impl-name gone Session ID s-9 Brief /briefs/name.md Report /reports/name.md",
   );
   expect(text(get(root, "fact-created"))).toBe("Created 2026-11-17");
   expect(ids(root, "fact-closed")).toEqual([]);
@@ -2890,6 +2890,32 @@ const withAskHistory = (): Backlog => {
   };
 };
 
+test("prefixes detail questions with stored ask IDs and shows the delegate session ID", async () => {
+  focusDomain("alpha");
+  const backlog = withAskHistory();
+  const [item, other] = backlog.items;
+  const [oldest, newest] = item!.answered;
+  const ask = { ...item!.ask!, id: "a1" };
+  const { question, ...stored } = ask;
+  const markdownAsk = { ...stored, questionMarkdown: `**${question}**` };
+  host.files.set(
+    DOC,
+    JSON.stringify({
+      ...backlog,
+      nextAskId: 3,
+      items: [{ ...item, ask: markdownAsk, answered: [oldest, { ...newest, id: "a2" }] }, other],
+    }),
+  );
+  const { ctx, view, render } = await mount();
+  openDetail(view, "i1", ctx.cx);
+  const root = render();
+  expect(text(get(root, "ask-question-markdown-ask-id"))).toBe("a1");
+  expect(markdownOf(root, "ask-question-markdown")).toBe("**Which title?**");
+  expect(text(get(root, "ask-answered-1-question"))).toBe("a2 Which folder?");
+  expect(text(get(root, "ask-answered-0-question"))).toBe("Which format?");
+  expect(text(get(root, "delegate-s-9-session-id"))).toBe("s-9");
+});
+
 test("keeps the open ask at the top and shows read-only ask history between Details and Decided", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withAskHistory()));
@@ -2916,7 +2942,7 @@ test("keeps the open ask at the top and shows read-only ask history between Deta
     text(get(root, "ask-question")),
     text(get(root, "ask-answered-1-question")),
     text(get(root, "ask-answered-0-question")),
-  ]).toEqual(["Which title?", "Which folder?", "Which format?"]);
+  ]).toEqual(["a1 Which title?", "Which folder?", "Which format?"]);
   expect(ids(root, "ask-answered-1-context")).toEqual([]);
   expect(ids(root, "ask-answered-0-option-")).toEqual([
     "ask-answered-0-option-1",
@@ -3659,7 +3685,7 @@ test("shows each delegate's live status on the item's detail screen", async () =
   const { ctx, render } = await mount();
   get(render(), "item-i1").click!({}, ctx.cx);
   expect(text(get(render(), "delegate-s-w"))).toBe(
-    "runner blocked Brief /briefs/runner.md Report /reports/runner.md",
+    "runner blocked Session ID s-w Brief /briefs/runner.md Report /reports/runner.md",
   );
 });
 
@@ -3694,9 +3720,9 @@ test("shows the machine beside a remote delegate on the detail screen and under 
   expect(
     ["delegate-s-w", "delegate-s-gone", "delegate-s-local"].map((id) => text(get(detail, id))),
   ).toEqual([
-    "runner strix working Brief /briefs/runner.md Report /reports/runner.md",
-    "parked nigelsheldon gone Brief /briefs/parked.md Report /reports/parked.md",
-    "local gone Brief /briefs/local.md Report /reports/local.md",
+    "runner strix working Session ID s-w Brief /briefs/runner.md Report /reports/runner.md",
+    "parked nigelsheldon gone Session ID s-gone Brief /briefs/parked.md Report /reports/parked.md",
+    "local gone Session ID s-local Brief /briefs/local.md Report /reports/local.md",
   ]);
 });
 
@@ -6715,7 +6741,7 @@ test("renders a Markdown question in the answer flow and a plain caption on its 
     markdownOf(root, "answer-flow-ask-i1-question-markdown"),
     markdownOf(root, "answer-flow-ask-i1-context-markdown"),
     text(get(root, "answer-flow-preview-i2-question")),
-  ]).toEqual(["Pick `one`?", "Because **speed**", "Use this one?"]);
+  ]).toEqual(["Pick `one`?", "Because **speed**", "a2 Use this one?"]);
 });
 
 test("renders a finding's Markdown outcome natively", async () => {
