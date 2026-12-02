@@ -101,6 +101,7 @@ export type Terminal = {
   app: string | undefined;
   labels: Record<string, string>;
   argv: string[];
+  foregroundPid?: number;
   /**
    * The terminal's root process.
    */
@@ -210,6 +211,7 @@ export const parseGet = (text: string) =>
     app: terminal.status?.app ?? undefined,
     labels: { ...terminal.labels },
     argv: [...(terminal.foreground?.argv ?? [])],
+    ...(terminal.foreground?.pid == null ? {} : { foregroundPid: terminal.foreground.pid }),
     pid: terminal.pid ?? undefined,
   }));
 

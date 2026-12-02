@@ -2,6 +2,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { mkdir, open, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
+import { Refused } from "./fleet.ts";
 
 /**
  * The watcher's pid file for a domain.
@@ -21,16 +22,16 @@ const pidAlive = (pid: number): boolean => {
   }
 };
 
-const isWatcher = (pid: number): boolean => {
-  const ps = Bun.spawnSync(["ps", "-p", String(pid), "-o", "command="], {
+const processCommand = (pid: number) =>
+  Bun.spawnSync(["ps", "-p", String(pid), "-o", "command="], {
     env: { ...process.env },
     stdout: "pipe",
     stderr: "ignore",
     timeout: 5_000,
   });
-  const command = ps.stdout.toString();
-  return command.includes("coordinate") && command.includes("watch");
-};
+const isWatcher = (command: string): boolean =>
+  command.includes("coordinate") && command.includes("watch");
+const isWatcherPid = (pid: number): boolean => isWatcher(processCommand(pid).stdout.toString());
 
 const readPid = async (path: string): Promise<number | undefined> => {
   const text = await readFile(path, "utf8").catch(() => "");
@@ -46,8 +47,31 @@ const readPid = async (path: string): Promise<number | undefined> => {
  */
 export const watcherAlive = Effect.fn("watcherAlive")(function* (stateDir: string, domain: string) {
   const pid = yield* Effect.promise(() => readPid(lockPath(stateDir, domain)));
-  return pid !== undefined && pidAlive(pid) && isWatcher(pid) ? pid : undefined;
+  return pid !== undefined && pidAlive(pid) && isWatcherPid(pid) ? pid : undefined;
 });
+
+/** Read the PID for an ownership change, distinguishing absent from uninspectable. */
+export const verifiedWatcherPid = (stateDir: string, domain: string) =>
+  Effect.tryPromise({
+    try: async () => {
+      const text = await readFile(lockPath(stateDir, domain), "utf8").catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return undefined;
+          throw error;
+        },
+      );
+      if (text === undefined) return undefined;
+      const pid = Number(text.trim());
+      if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("invalid watcher lock PID");
+      if (!pidAlive(pid)) return undefined;
+      const inspected = processCommand(pid);
+      if (!pidAlive(pid)) return undefined;
+      if (inspected.exitCode !== 0) throw new Error(`ps could not inspect pid ${pid}`);
+      return isWatcher(inspected.stdout.toString()) ? pid : undefined;
+    },
+    catch: (error) =>
+      new Refused({ message: `cannot verify watcher lock for ${domain}: ${String(error)}` }),
+  });
 
 /**
  * Take the domain's watcher lock with O_EXCL. A stale file (dead pid, or a pid that is not a watcher) is
@@ -74,7 +98,7 @@ export const acquireLock = Effect.fn("acquireLock")(function* (
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         const holder = await readPid(path);
-        if (holder !== undefined && holder !== pid && pidAlive(holder) && isWatcher(holder))
+        if (holder !== undefined && holder !== pid && pidAlive(holder) && isWatcherPid(holder))
           return { ok: false as const, holder };
         await rm(path, { force: true });
       }

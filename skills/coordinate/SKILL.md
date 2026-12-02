@@ -30,7 +30,7 @@ Take the user's ideas, gripes, links and requests for one domain, often half-for
 
 ## Start
 
-Run `coordinate start <domain>`. It labels this terminal, creates the backlog if missing, takes the domain's coordinator lease, arms the watcher, and prints status, quiet delegates and a pointer to `coordinate sweep report` (it no longer runs the full sweep). While another coordinator holds a live lease it refuses and names that terminal: go there, or start once the lease lapses ([leases](references/backlog.md#coordinator-leases)). A legacy Markdown backlog it names is context only; record what still matters through the commands.
+Run `coordinate start <domain>` in the terminal that should own the domain. It checks for an existing coordinator before it writes, then takes the lease, labels this terminal, arms its watcher and prints status and quiet delegates. If it refuses another live coordinator or lease holder, go to that terminal. Use `coordinate takeover <domain>` from the intended successor only for an authorized [handoff](#restart). An expired lease does not override a live coordinator label. A legacy Markdown backlog it names is context only; record what still matters through the commands.
 
 - **Boundary**: `coordinate backlog boundary add <path>` for each repo or folder the domain owns, `--adjacent` for ones it only reads. Only owned paths feed status, watch and sweep. Ask once when either list is unclear. Done when `backlog show` lists both and the user has seen them in two lines.
 - Read every open item and finding in `backlog show`. Set the focus with `coordinate backlog focus --md "<what the domain is doing now>"` and keep it current; it also titles your tab.
@@ -91,7 +91,7 @@ It makes `<repo>/.claude/worktrees/<name>` on `<branch_prefix><name>`. The branc
 
 ## Watch
 
-`start` and `status --resume` arm one watcher per domain, a child Herdr terminal that is not counted as a delegate. It batches each tick's events into one `<hc from>` message, and marks your terminal while asks wait on the user. Keep exactly one: re-arm with `coordinate watch --arm` only when a command reports it down or `watcher stale`, and run `coordinate watch --stop` before a coordinator restart.
+`start` and `status --resume` arm one watcher per domain for the calling coordinator. A watcher is running only when its parent and PID match; another terminal's watcher is a conflict, not a reason to replace it. A watcher batches each tick's events into one `<hc from>` message and marks your terminal while asks wait on the user. Re-arm your own watcher with `coordinate watch --arm` only when it is down or stale. Run `coordinate watch --stop` before a restart, or stop your harness fallback through the harness that launched it.
 
 Each event is one `<event id="e<id>" kind="<kind>" ...>` line. Attributes identify the delegate, PR or item; `blocked` adds `dialog` (`question`, `permission`, `trust`, `limit`, `login`, `unknown`). Child elements hold quoted free text; element text, when present, says what to do next. Delivery is at-least-once: an event id you have seen is already handled. Watch messages are reports, not the user's words. Handle each distinct event in the turn it arrives, after finishing the step in progress.
 
@@ -178,7 +178,11 @@ When the user asks to stop, dispatch no new work, record unresolved decisions as
 
 ## Restart
 
-Before a restart (`/clear` then `/coordinate <domain>`): answer or close what the backlog already resolves, make sure every open item, decision and ask is recorded (`backlog show` is what the next session sees), run `coordinate watch --stop`, and reply "ready for restart". Afterwards run Start and raise the open asks again, five at most.
+For a restart in the same terminal (`/clear` then `/coordinate <domain>`), record open work, decisions, asks and delegate state in Backlog. Stop your watcher and reply "ready for restart". Afterwards run Start and raise open asks again, five at most.
+
+For an authorized move to another live terminal on the same Herdr core, run `coordinate takeover <domain>` in the successor. It has 90 seconds to notify the one verified incumbent and receive its acknowledgment. If you receive that request as the incumbent, finish filing open work, decisions, outstanding asks and delegate state, then stop dispatching work and run the specified `coordinate handoff-ack <domain> <token> --report "..."` in your terminal. Include Backlog IDs and next steps for the successor. Do not run `coordinate stop` or end agents for a handoff. The acknowledgment authorizes that request and delivers its report to the successor. The successor waits for confirmation of its lease, labels and watcher before coordinating.
+
+If takeover fails, do not infer success from the request, acknowledgment or notification. Read the lease with `coordinate backlog list --domain <domain> --json`; inspect both terminals' labels and the watcher's parent in Herdr. If the old terminal still owns the lease, it may run Start again to restore its watcher, or the successor can request a fresh handoff. If the successor holds it, restore service with Start from that terminal once the old labels and watcher are verified gone. If an acknowledged transfer left stale old labels or an unverified watcher, inspect the retained `coordinatorHandoff` report in `coordinate backlog show --domain <domain> --json`. Have the operator reconcile only those labels or that watcher before retrying; do not end the old agent or delegates. Never clear a live coordinator's labels just to bypass a refusal. Cross-core moves require the incumbent to file and report the handoff, then run `coordinate stop` before the successor starts.
 
 ## Compound
 

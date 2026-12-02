@@ -66,6 +66,12 @@ import type { DelegateFirstMessage, Harness } from "./lib/harness.ts";
 import { attachDelegate, detachDelegate } from "./lib/attach.ts";
 import { watcherBanner } from "./lib/banner.ts";
 import {
+  acknowledgeHandoff,
+  resumeWatcher,
+  takeover,
+  withCoordinatorClaim,
+} from "./lib/coordinator-owner.ts";
+import {
   delegate,
   endDelegate,
   listIdle,
@@ -90,12 +96,7 @@ import { updateWaitingIndicatorBestEffort } from "./lib/waiting-indicator.ts";
 import { readFleetAttention } from "./lib/attention.ts";
 import { showOutbox, watch, WATCH_ROLES } from "./lib/watch.ts";
 import { showCapacityQueue } from "./lib/capacity-queue.ts";
-import {
-  armWatcher,
-  createWatchViewWriter,
-  stopWatcher,
-  watcherInfoLine,
-} from "./lib/watch-terminal.ts";
+import { createWatchViewWriter, stopWatcher, watcherInfoLine } from "./lib/watch-terminal.ts";
 import type { WatchView } from "./lib/watch-terminal.ts";
 import { defaultStop } from "./lib/processes.ts";
 import {
@@ -633,7 +634,47 @@ const startCommand = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "take the domain's coordinator lease (refused while another coordinator holds a live one), label this terminal as its coordinator, create the backlog document if missing, then print status",
+    "take the domain's lease, label this terminal as coordinator, and arm its watcher; refuse another live coordinator or lease holder",
+  ),
+);
+
+const takeoverCommand = Command.make(
+  "takeover",
+  { domain: argument("domain", "domain to take over from its one live incumbent") },
+  ({ domain }) =>
+    execute(
+      (config) =>
+        Effect.gen(function* () {
+          yield* preflightStart(config, domain, process.env);
+          return yield* takeover(config, domain, process.env.HC_TERMINAL_ID);
+        }),
+      false,
+    ),
+).pipe(
+  Command.withDescription(
+    "request an acknowledged coordinator handoff to this terminal on the same Herdr core",
+  ),
+);
+
+const handoffAckCommand = Command.make(
+  "handoff-ack",
+  {
+    domain: argument("domain", "domain being handed off"),
+    token: argument("token", "request ID received from coordinate takeover"),
+    report: stringFlag(
+      "report",
+      "Backlog record IDs, delegate state and next steps for the successor",
+    ),
+  },
+  ({ domain, token, report: handoffReport }) =>
+    execute(
+      (config) =>
+        acknowledgeHandoff(config, domain, token, handoffReport, process.env.HC_TERMINAL_ID),
+      false,
+    ),
+).pipe(
+  Command.withDescription(
+    "acknowledge a specific takeover from the incumbent terminal after filing open work",
   ),
 );
 
@@ -1033,9 +1074,14 @@ const statusCommand = Command.make(
             return yield* new Refused({ message: "--json does not combine with --resume" });
           if (options.json) return yield* domainStatusJson(config, domain);
           const owner = process.env.HC_TERMINAL_ID;
-          if (options.resume && owner) yield* readDocument(config, domain);
+          if (options.resume && !owner)
+            return yield* new Refused({
+              message:
+                "status --resume requires the coordinator's Herdr terminal; use status for a read-only view",
+            });
+          if (options.resume) yield* readDocument(config, domain);
           const watcher =
-            options.resume && owner ? yield* armWatcher(config, domain, owner) : undefined;
+            options.resume && owner ? yield* resumeWatcher(config, domain, owner) : undefined;
           const lines = yield* domainStatus(
             config,
             domain,
@@ -2633,7 +2679,7 @@ const watchCommand = Command.make(
       "max-minutes",
       "exit with an alive line after this long without events",
     ).pipe(Flag.withDefault("110")),
-    replace: booleanFlag("replace", "stop a running watcher for the domain and take over"),
+    replace: booleanFlag("replace", "with --arm, replace only this coordinator's watcher"),
     deliver: booleanFlag("deliver", "send each tick's event batch to the explicit owner address"),
     arm: booleanFlag("arm", "launch the domain watcher in its own Herdr terminal"),
     stop: booleanFlag("stop", "stop the domain's Herdr watcher terminal"),
@@ -2669,14 +2715,22 @@ const watchCommand = Command.make(
               return yield* new Refused({
                 message: "HC_TERMINAL_ID is unset: run this in the coordinator terminal",
               });
-            return [watcherInfoLine(yield* armWatcher(config, domain, owner, options.replace))];
+            if (owner !== process.env.HC_TERMINAL_ID)
+              return yield* new Refused({
+                message: "run watch --arm from the watcher owner's terminal",
+              });
+            return [watcherInfoLine(yield* resumeWatcher(config, domain, owner, options.replace))];
           }
           if (options.stop) {
             if (!owner)
               return yield* new Refused({
                 message: "HC_TERMINAL_ID is unset: run this in the coordinator terminal",
               });
-            return yield* stopWatcher(config, domain, owner);
+            if (owner !== process.env.HC_TERMINAL_ID)
+              return yield* new Refused({
+                message: "run watch --stop from the watcher owner's terminal",
+              });
+            return yield* withCoordinatorClaim(config, domain, stopWatcher(config, domain, owner));
           }
           return yield* watch(config, {
             domain,
@@ -2919,6 +2973,8 @@ const program = Command.make("coordinate")
   .pipe(
     Command.withSubcommands([
       startCommand,
+      takeoverCommand,
+      handoffAckCommand,
       stopCommand,
       delegateCommand,
       spawnCommand,

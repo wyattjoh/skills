@@ -163,7 +163,7 @@ describe("domain watcher terminal", () => {
     const fake = fakeProc((argv) => {
       if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
       if (argv[1] === "ls" && argv.includes(`${WATCHER_DOMAIN_LABEL}=app`))
-        return ok('{"terminals":[{"address":"t7","state":"live"}]}');
+        return ok('{"terminals":[{"address":"t7","state":"live","parent":"t1"}]}');
       if (argv[1] === "ls") return ok('{"terminals":[]}');
       throw new Error(`unexpected command: ${argv.join(" ")}`);
     });
@@ -177,12 +177,23 @@ describe("domain watcher terminal", () => {
     expect(fake.calls.filter((call) => call.argv[1] === "run")).toHaveLength(0);
   });
 
-  it("ends the domain watcher on request", async () => {
+  it("ends the calling owner's watcher on request", async () => {
     const cfg = await config();
+    let live = true;
     const fake = fakeProc((argv) => {
       if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
-      if (argv[1] === "ls") return ok('{"terminals":[{"address":"t7","state":"live"}]}');
-      return ok("{}");
+      if (argv[1] === "ls")
+        return ok(
+          live
+            ? '{"terminals":[{"address":"t7","state":"live","parent":"t1"}]}'
+            : '{"terminals":[]}',
+        );
+      if (argv[1] === "kill" && argv[2] === "t7") return ok("{}");
+      if (argv[1] === "rm" && argv[2] === "t7") {
+        live = false;
+        return ok("{}");
+      }
+      throw new Error(`unexpected command: ${argv.join(" ")}`);
     });
 
     expect(await runWith(stopWatcher(cfg, "app", "t1"), fake.layer)).toEqual([

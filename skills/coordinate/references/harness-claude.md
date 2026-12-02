@@ -4,7 +4,7 @@ Read this when this session runs in Claude Code and a command reports `watcher u
 
 ## Watch fallback
 
-Run `bun "$SKILL_DIR/scripts/coordinate.ts" watch --follow --replace 2>&1` in the Monitor tool with `timeout_ms: 1800000`, adding `--role manager` in the manager domain.
+If this terminal holds the lease and no watcher is running, run `bun "$SKILL_DIR/scripts/coordinate.ts" watch --follow 2>&1` in the Monitor tool with `timeout_ms: 1800000`, adding `--role manager` in the manager domain. Stop this Monitor through Claude Code before restarting or initiating a takeover from the successor. Do not use the fallback to replace another terminal's watcher.
 
 Events arrive as the same `<event>` elements as from the watcher terminal. Control lines are plain text and end the watch: `alive` (nothing happened before the time limit), `blind` (Herdr, or the herdr-doc state home, could not be read three times), `owner gone` (the coordinator no longer runs), and `stopped` (replaced or stopped on purpose).
 

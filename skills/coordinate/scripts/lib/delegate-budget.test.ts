@@ -126,6 +126,8 @@ const fleet = (
   ]);
   const fake = fakeProc(
     (argv): RunOutput => {
+      if (argv[0] === "hc" && argv[1] === "ls" && argv.includes("coordinate.watch-domain=app"))
+        return ok('{"terminals":[]}');
       if (argv[0] === "hc" && argv[1] === "ls")
         return ok(
           JSON.stringify({

@@ -1374,15 +1374,10 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       });
   }
   const pid = process.pid;
-  let lock = yield* acquireLock(config.stateDir, options.domain, pid);
-  if (!lock.ok && options.replace && lock.holder !== undefined) {
-    process.kill(lock.holder, "SIGTERM");
-    yield* Effect.sleep("1 second");
-    lock = yield* acquireLock(config.stateDir, options.domain, pid);
-  }
+  const lock = yield* acquireLock(config.stateDir, options.domain, pid);
   if (!lock.ok)
     return yield* new Refused({
-      message: `a watcher for ${options.domain} already runs (pid ${lock.holder ?? "?"}); pass --replace to take over`,
+      message: `a watcher for ${options.domain} already runs (pid ${lock.holder ?? "?"}); ${options.replace ? "a watch loop cannot replace an existing watcher; " : ""}only its coordinator may run coordinate watch --arm --replace`,
     });
   const release = releaseLock(config.stateDir, options.domain, pid);
   let unfollow = () => {};

@@ -1,17 +1,11 @@
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { isRecord, type Lease } from "./backlog-store/schema.ts";
 import type { Config } from "./config.ts";
 import { localMachine } from "./delegate-capacity.ts";
 import { Refused } from "./fleet.ts";
 import { stateStore } from "./state.ts";
 import * as hc from "./herdr.ts";
-import {
-  keys,
-  optionUnlessOffline,
-  runCommand,
-  StoreUnreadable,
-  type StateStore,
-} from "./state-store.ts";
+import { keys, runCommand, StoreUnreadable, type StateStore } from "./state-store.ts";
 
 /**
  * How long a coordinator lease lasts after it was last taken or renewed.
@@ -36,7 +30,12 @@ export type LeaseHolder = { machine: string; address: string };
 export const leaseOf = (document: unknown): Lease | undefined => {
   if (!isRecord(document) || !isRecord(document.lease)) return undefined;
   const { machine, address, expiry } = document.lease;
-  return typeof machine === "string" && typeof address === "string" && typeof expiry === "string"
+  return typeof machine === "string" &&
+    machine.length > 0 &&
+    typeof address === "string" &&
+    address.length > 0 &&
+    typeof expiry === "string" &&
+    Number.isFinite(Date.parse(expiry))
     ? { machine, address, expiry }
     : undefined;
 };
@@ -102,6 +101,10 @@ export const takeLease = (
         new Refused({ message: `no backlog for ${domain}; run coordinate start ${domain}` }),
       );
     const held = leaseOf(current.value);
+    if ("lease" in current.value && held === undefined)
+      return Effect.fail(
+        new Refused({ message: `cannot verify the lease for ${domain}: malformed lease` }),
+      );
     if (
       held !== undefined &&
       leaseLive(held, now) &&
@@ -294,15 +297,19 @@ export const renewWatchedLease = (
         yield* renewLease(stateStore(config.stateDir), domain, { machine, address: owner }, now);
       }).pipe(Effect.ignore, Effect.as(now));
 
-/**
- * A domain's lease as stored now, when it has one.
- * @param store The store holding the backlog.
- * @param domain Domain.
- * @returns The lease, or undefined (no backlog, unreadable, or no lease).
- */
-export const currentLease = (store: StateStore, domain: string) =>
-  optionUnlessOffline(store.read(keys.backlog(domain))).pipe(
-    Effect.map((stored) => (Option.isSome(stored) ? leaseOf(stored.value.value) : undefined)),
+/** Read a lease for an ownership change, refusing unreadable or malformed state. */
+export const verifiedLease = (store: StateStore, domain: string) =>
+  store.read(keys.backlog(domain)).pipe(
+    Effect.flatMap(({ value }) => {
+      const lease = leaseOf(value);
+      return value === null || (isRecord(value) && (!("lease" in value) || lease !== undefined))
+        ? Effect.succeed(lease)
+        : Effect.fail(
+            new Refused({
+              message: `cannot verify the lease for ${domain}: malformed backlog or lease`,
+            }),
+          );
+    }),
   );
 
 /**

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, rename } from "node:fs/promises";
 import { loadavg, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import { Effect, Option } from "effect";
+import { Effect, Exit, Option } from "effect";
 import {
   BacklogError,
   checkFileable,
@@ -17,12 +17,13 @@ import {
 } from "./backlog-doc.ts";
 import {
   abandonedLease,
-  currentLease,
   leaseLive,
   leaseRefusal,
   releaseLease,
   takeLease,
+  verifiedLease,
 } from "./lease.ts";
+import { startOwner, withCoordinatorClaim } from "./coordinator-owner.ts";
 import { stateStore } from "./state.ts";
 import { keys, optionUnlessOffline } from "./state-store.ts";
 import { filedUnder, idleDelegated, updateItem, type ItemUpdate } from "./backlog-store/ops.ts";
@@ -141,33 +142,27 @@ export const start = Effect.fn("start")(function* (
     return yield* new Refused({
       message: "HC_TERMINAL_ID is unset: run this inside a Herdr terminal",
     });
-  const made = yield* createDocument(config, domain);
-  const store = stateStore(config.stateDir);
-  const machine = yield* localMachine();
-  const found = yield* currentLease(store, domain);
-  // A live lease another terminal on this machine left behind (a harness handoff) is taken over.
-  const abandoned =
-    found !== undefined && leaseLive(found, now) && found.address !== address
-      ? yield* abandonedLease(found, machine)
-      : undefined;
-  yield* takeLease(store, domain, { machine, address }, now, abandoned);
-  const lines: string[] = [];
-  const others = (yield* coordinators(domain)).filter((terminal) => terminal.address !== address);
-  if (others.length > 0)
-    lines.push(
-      `warning: ${others.map((terminal) => terminal.address).join(", ")} also coordinates ${domain}; end or unlabel it (hc label <t> fleet.role= fleet.domain=)`,
-    );
-  yield* hc.label(address, { [L.role]: "coordinator", [L.domain]: domain });
-  lines.push(`labelled ${address}: fleet.role=coordinator fleet.domain=${domain}`);
-  if (!made.created) lines.push(`backlog ${made.path}`);
-  else {
-    lines.push(`created backlog ${made.path}`);
-    if (made.legacy)
-      lines.push(`recorded legacy Markdown backlog ${made.legacy} (reference only, not read)`);
-  }
-  lines.push(watcherInfoLine(yield* armWatcher(config, domain, address)));
-  lines.push(...(yield* harnessPolicyStatus(config, domain)));
-  return lines;
+  yield* startOwner(config, domain, address, now);
+  return yield* withCoordinatorClaim(
+    config,
+    domain,
+    Effect.gen(function* () {
+      const { machine, abandoned } = yield* startOwner(config, domain, address, now);
+      const made = yield* createDocument(config, domain);
+      yield* takeLease(stateStore(config.stateDir), domain, { machine, address }, now, abandoned);
+      yield* hc.label(address, { [L.role]: "coordinator", [L.domain]: domain });
+      const lines = [`labelled ${address}: fleet.role=coordinator fleet.domain=${domain}`];
+      if (!made.created) lines.push(`backlog ${made.path}`);
+      else {
+        lines.push(`created backlog ${made.path}`);
+        if (made.legacy)
+          lines.push(`recorded legacy Markdown backlog ${made.legacy} (reference only, not read)`);
+      }
+      lines.push(watcherInfoLine(yield* armWatcher(config, domain, address, false, env)));
+      lines.push(...(yield* harnessPolicyStatus(config, domain)));
+      return lines;
+    }),
+  );
 });
 
 /**
@@ -181,9 +176,20 @@ export const stopCoordinator = Effect.fn("stopCoordinator")(function* (
   env: Record<string, string | undefined> = process.env,
 ) {
   const { terminal, domain } = yield* ownCoordinator(env);
-  const address = terminal.address;
+  return yield* withCoordinatorClaim(
+    config,
+    domain,
+    stopOwnedCoordinator(config, domain, terminal.address),
+  );
+});
+
+const stopOwnedCoordinator = Effect.fn("stopOwnedCoordinator")(function* (
+  config: Config,
+  domain: string,
+  address: string,
+) {
   const machine = yield* localMachine();
-  const heldBefore = yield* currentLease(stateStore(config.stateDir), domain);
+  const heldBefore = yield* verifiedLease(stateStore(config.stateDir), domain);
   if (
     heldBefore !== undefined &&
     leaseLive(heldBefore, Date.now()) &&
@@ -193,9 +199,6 @@ export const stopCoordinator = Effect.fn("stopCoordinator")(function* (
       message: `cannot stop ${domain}: coordinator lease belongs to ${heldBefore.machine}/${heldBefore.address}`,
     });
   const watcher = yield* stopWatcher(config, domain, address);
-  const refusal = watcher.find((line) => line.startsWith("refused:"));
-  if (refusal !== undefined)
-    return yield* new Refused({ message: refusal.slice("refused: ".length) });
 
   const document = yield* readDocument(config, domain);
   const active = yield* members(domain, yield* refSessions(config, domain));
@@ -603,8 +606,8 @@ const awaitWatcher = Effect.fn("awaitWatcher")(function* (
 
 /**
  * Start a new coordinator for a domain in its own unfocused Herdr space, from a coordinator.
- * Every refusal comes before anything is written or launched; then the domain's backlog is seeded
- * with the folder and `--item` titles, and the coordinator launched. The new terminal has no parent, so
+ * The domain's backlog is seeded with the folder and `--item` titles after the ownership checks,
+ * then the coordinator is launched under the lifecycle claim. The new terminal has no parent, so
  * it outlives the caller, and is labelled as the domain's coordinator at launch, so a second spawn
  * for the domain is refused even before the first has started. After launch it waits, bounded, for
  * the new coordinator to arm the domain's watcher, and leaves the terminal running either way.
@@ -636,83 +639,104 @@ export const spawn = Effect.fn("spawn")(function* (
   yield* checkEffort(harness, options.effort);
   const name = coordinatorName(domain);
   const cwd = yield* spawnFolder(config, options);
-  const running = (yield* coordinators(domain)).find((terminal) => terminal.live);
-  if (running)
-    return yield* new Refused({
-      message: `${domain} already has a live coordinator: ${running.name ?? running.address} (${running.address}); go to it instead of spawning another`,
-    });
-  const lease = yield* currentLease(stateStore(config.stateDir), domain);
-  const abandoned =
-    lease !== undefined && leaseLive(lease, Date.parse(options.now))
-      ? yield* abandonedLease(lease, yield* localMachine())
-      : undefined;
-  if (lease !== undefined && leaseLive(lease, Date.parse(options.now)) && abandoned === undefined)
-    return yield* new Refused({ message: leaseRefusal(domain, lease) });
-  const taken = (yield* hc.list()).find((terminal) => terminal.live && terminal.name === name);
-  if (taken)
-    return yield* new Refused({
-      message: `a live terminal is already named ${name} (${taken.address})`,
-    });
+  const prepared = yield* withCoordinatorClaim(
+    config,
+    domain,
+    Effect.gen(function* () {
+      const running = (yield* coordinators(domain)).find((terminal) => terminal.live);
+      if (running)
+        return yield* new Refused({
+          message: `${domain} already has a live coordinator: ${running.name ?? running.address} (${running.address}); go to it instead of spawning another`,
+        });
+      const store = stateStore(config.stateDir);
+      const lease = yield* verifiedLease(store, domain);
+      const abandoned =
+        lease !== undefined && leaseLive(lease, Date.parse(options.now))
+          ? yield* abandonedLease(lease, yield* localMachine())
+          : undefined;
+      if (
+        lease !== undefined &&
+        leaseLive(lease, Date.parse(options.now)) &&
+        abandoned === undefined
+      )
+        return yield* new Refused({ message: leaseRefusal(domain, lease) });
+      const taken = (yield* hc.list()).find((terminal) => terminal.live && terminal.name === name);
+      if (taken)
+        return yield* new Refused({
+          message: `a live terminal is already named ${name} (${taken.address})`,
+        });
 
-  const seeded = yield* seedDocument(config, domain, {
-    owned: cwd,
-    titles: options.items,
-    now: options.now,
-  });
-  const session = crypto.randomUUID();
-  const launched = yield* launchInOwnSpace({
-    name,
-    cwd,
-    tabLabel: idleTabTitle(domain),
-    spaceName: domain,
-    labels: {
-      [L.role]: "coordinator",
-      [L.domain]: domain,
-      [L.session]: session,
-      [L.harness]: harness,
-    },
-    parent: undefined,
-    argv: agentArgv({
-      harness,
-      name,
-      session,
-      model: options.model,
-      effort: options.effort,
-      extraArgs: [],
-      disableQuestionTool: false,
-      message: firstMessage(harness, { kind: "skill", skill: "coordinate", args: domain }),
-      resume: false,
+      const seeded = yield* seedDocument(config, domain, {
+        owned: cwd,
+        titles: options.items,
+        now: options.now,
+      });
+      const session = crypto.randomUUID();
+      const launched = yield* launchInOwnSpace({
+        name,
+        cwd,
+        tabLabel: idleTabTitle(domain),
+        spaceName: domain,
+        labels: {
+          [L.role]: "coordinator",
+          [L.domain]: domain,
+          [L.session]: session,
+          [L.harness]: harness,
+        },
+        parent: undefined,
+        argv: agentArgv({
+          harness,
+          name,
+          session,
+          model: options.model,
+          effort: options.effort,
+          extraArgs: [],
+          disableQuestionTool: false,
+          message: firstMessage(harness, { kind: "skill", skill: "coordinate", args: domain }),
+          resume: false,
+        }),
+        recordSpace: false,
+        machine: undefined,
+        shell: undefined,
+      });
+      // Release the lifecycle claim before waiting for the launched terminal's own start.
+      const machine = yield* localMachine();
+      yield* takeLease(
+        store,
+        domain,
+        { machine, address: launched.address },
+        Date.parse(options.now),
+        abandoned,
+      ).pipe(
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            const cleared = yield* hc
+              .label(launched.address, { [L.role]: "", [L.domain]: "" })
+              .pipe(Effect.exit);
+            return yield* new Refused({
+              message: `launched ${launched.address} but could not verify its lease: ${error.message}; left the agent running${Exit.isFailure(cleared) ? ", inspect its provisional labels" : " without coordinator labels"}`,
+            });
+          }),
+        ),
+      );
+      return { seeded, session, launched };
     }),
-    recordSpace: false,
-    machine: undefined,
-    shell: undefined,
-  });
-  // Recorded for the new terminal, so its own `coordinate start` takes the same lease again. The
-  // terminal exists now, so a lost race or an unreachable home is left to that start to refuse.
-  yield* Effect.gen(function* () {
-    const machine = yield* localMachine();
-    yield* takeLease(
-      stateStore(config.stateDir),
-      domain,
-      { machine, address: launched.address },
-      Date.parse(options.now),
-      abandoned,
-    );
-  }).pipe(Effect.ignore);
-  const ready = yield* awaitWatcher(domain, launched.address, wait);
+  );
+  const { seeded: backlog, session: sessionId, launched: terminal } = prepared;
+  const ready = yield* awaitWatcher(domain, terminal.address, wait);
   const result: SpawnResult = {
     name,
     domain,
-    terminal: launched.address,
-    space: launched.space,
+    terminal: terminal.address,
+    space: terminal.space,
     harness,
-    session,
+    session: sessionId,
     backlog: {
-      path: seeded.path,
-      created: seeded.created,
-      owned: seeded.added ? cwd : null,
-      items: seeded.items.map((item) => ({ id: item.id, title: item.title })),
-      present: seeded.present.map((item) => ({ id: item.id, title: item.title })),
+      path: backlog.path,
+      created: backlog.created,
+      owned: backlog.added ? cwd : null,
+      items: backlog.items.map((item) => ({ id: item.id, title: item.title })),
+      present: backlog.present.map((item) => ({ id: item.id, title: item.title })),
     },
     ...ready,
     timeoutMs: wait.timeoutMs,

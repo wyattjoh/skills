@@ -2,9 +2,9 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { Effect } from "effect";
 import { configPath, currentFolder, type Config } from "./config.ts";
-import { checkDomainName, domainNamePart, L } from "./fleet.ts";
+import { checkDomainName, domainNamePart, L, Refused } from "./fleet.ts";
 import * as hc from "./herdr.ts";
-import { watcherAlive } from "./watch-lock.ts";
+import { verifiedWatcherPid, watcherAlive } from "./watch-lock.ts";
 import { questionOf, type Item } from "./backlog-store/schema.ts";
 import {
   eventSummary,
@@ -260,6 +260,67 @@ export const watcherInfo = Effect.fn("watcherInfo")(function* (config: Config, d
   } satisfies WatcherInfo;
 });
 
+/** Verify that a live watcher is this coordinator's child, not merely a domain PID. */
+export const ownedWatcherInfo = Effect.fn("ownedWatcherInfo")(function* (
+  config: Config,
+  domain: string,
+  owner: string,
+) {
+  const live = (yield* hc.list([`${WATCHER_DOMAIN_LABEL}=${domain}`])).filter((t) => t.live);
+  const terminal = live[0];
+  if (live.length > 1 || (terminal !== undefined && terminal.parent !== owner))
+    return yield* new Refused({
+      message: `watcher conflict for ${domain}: ${live.map((t) => `${t.address} (parent ${t.parent ?? "unknown"})`).join(", ")}; expected a child of ${owner}. Use coordinate takeover ${domain} for an explicit handoff`,
+    });
+  const pid = yield* verifiedWatcherPid(config.stateDir, domain);
+  if (pid !== undefined) {
+    const child = terminal === undefined ? undefined : yield* hc.get(terminal.address);
+    if (
+      !child?.live ||
+      child.parent !== owner ||
+      child.labels[WATCHER_DOMAIN_LABEL] !== domain ||
+      (child.pid !== pid && child.foregroundPid !== pid)
+    )
+      return yield* new Refused({
+        message: `cannot verify watcher pid ${pid} for ${domain} belongs to ${owner}; inspect the watcher before retrying`,
+      });
+  }
+  return {
+    state: pid !== undefined ? "running" : terminal !== undefined ? "starting" : "missing",
+    terminal: terminal?.address,
+    pid,
+    detail: undefined,
+  } satisfies WatcherInfo;
+});
+
+/** Wait for the owner-verified watcher to exit before allowing another launch. */
+export const awaitWatcherExit = Effect.fn("awaitWatcherExit")(function* (
+  config: Config,
+  domain: string,
+  owner: string,
+) {
+  return yield* Effect.gen(function* () {
+    for (;;) {
+      const live = (yield* hc.list([`${WATCHER_DOMAIN_LABEL}=${domain}`])).filter((t) => t.live);
+      if (live.some((t) => t.parent !== owner))
+        return yield* new Refused({
+          message: `a foreign watcher appeared while stopping the watcher for ${domain}`,
+        });
+      if (live.length === 0 && (yield* verifiedWatcherPid(config.stateDir, domain)) === undefined)
+        return;
+      yield* Effect.sleep("250 millis");
+    }
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: "10 seconds",
+      orElse: () =>
+        Effect.fail(
+          new Refused({ message: `watcher for ${domain} did not stop within 10 seconds` }),
+        ),
+    }),
+  );
+});
+
 /**
  * The role a domain's watcher runs with.
  * @param domain Domain.
@@ -295,19 +356,16 @@ export const armWatcher = Effect.fn("armWatcher")(function* (
     coordinator.labels[L.role] !== "coordinator" ||
     coordinator.labels[L.domain] !== domain
   )
-    return {
-      state: "unavailable",
-      terminal: undefined,
-      pid: undefined,
-      detail: `owner ${owner} is not a live coordinator for ${domain}`,
-    } satisfies WatcherInfo;
+    return yield* new Refused({
+      message: `owner ${owner} is not a live coordinator for ${domain}`,
+    });
 
-  const info = yield* watcherInfo(config, domain);
+  const info = yield* ownedWatcherInfo(config, domain, owner);
   if (!replace && info.state !== "missing") return info;
 
-  if (replace) {
-    const terminals = yield* hc.list([`${WATCHER_DOMAIN_LABEL}=${domain}`]);
-    for (const terminal of terminals) if (terminal.live) yield* hc.end(terminal.address);
+  if (replace && info.terminal !== undefined) {
+    yield* hc.end(info.terminal);
+    yield* awaitWatcherExit(config, domain, owner);
   }
 
   const envPath = env.COORDINATE_CONFIG
@@ -333,7 +391,6 @@ export const armWatcher = Effect.fn("armWatcher")(function* (
     owner,
     "--role",
     watcherRole(domain),
-    ...(replace ? ["--replace"] : []),
   ];
   const launched = yield* hc
     .run({
@@ -361,17 +418,16 @@ export const armWatcher = Effect.fn("armWatcher")(function* (
       detail: launched.detail ?? "Herdr could not launch the watcher terminal",
     } satisfies WatcherInfo;
 
-  const pid = yield* watcherAlive(config.stateDir, domain);
   return {
-    state: pid === undefined ? "starting" : "running",
+    state: "starting",
     terminal: launched.address,
-    pid,
+    pid: undefined,
     detail: undefined,
   } satisfies WatcherInfo;
 });
 
 /**
- * Stop every live watcher terminal for a domain, or the verified local watcher process if it has no terminal label.
+ * Stop this coordinator's verified watcher terminal, never another coordinator's watcher.
  * @param config Coordinate config.
  * @param domain Domain.
  * @param owner Coordinator terminal address.
@@ -389,13 +445,12 @@ export const stopWatcher = Effect.fn("stopWatcher")(function* (
     coordinator.labels[L.role] !== "coordinator" ||
     coordinator.labels[L.domain] !== domain
   )
-    return [`refused: owner ${owner} is not a live coordinator for ${domain}`];
-  const terminals = yield* hc.list([`${WATCHER_DOMAIN_LABEL}=${domain}`]);
-  const live = terminals.filter((terminal) => terminal.live);
-  for (const terminal of live) yield* hc.end(terminal.address);
-  if (live.length > 0) return live.map((terminal) => `stopped watcher ${terminal.address}`);
-  const pid = yield* watcherAlive(config.stateDir, domain);
-  if (pid === undefined) return ["no watcher running"];
-  process.kill(pid, "SIGTERM");
-  return [`stopped watcher process ${pid}`];
+    return yield* new Refused({
+      message: `owner ${owner} is not a live coordinator for ${domain}`,
+    });
+  const info = yield* ownedWatcherInfo(config, domain, owner);
+  if (info.terminal === undefined) return ["no watcher running"];
+  yield* hc.end(info.terminal);
+  yield* awaitWatcherExit(config, domain, owner);
+  return [`stopped watcher ${info.terminal}`];
 });

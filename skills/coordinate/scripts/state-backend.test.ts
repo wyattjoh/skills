@@ -35,7 +35,26 @@ const sandbox = (
 ) => {
   const state = tempDir(prefix);
   made.push(state);
-  const env = cliEnv(state, COORDINATOR, undefined, terminals, lists, backend);
+  const env = cliEnv(
+    state,
+    COORDINATOR,
+    undefined,
+    {
+      "t-web": {
+        address: "t-web",
+        state: "live",
+        labels: { ...COORDINATOR, "fleet.domain": "web" },
+      },
+      "t-ops": {
+        address: "t-ops",
+        state: "live",
+        labels: { ...COORDINATOR, "fleet.domain": "ops" },
+      },
+      ...terminals,
+    },
+    lists,
+    backend,
+  );
   const outside = { ...env };
   delete outside.HC_TERMINAL_ID;
   const run = (args: string[], commandEnv = env): Result => {
@@ -59,7 +78,9 @@ const sandbox = (
     change(next);
     writeFileSync(coresFile, JSON.stringify(next));
   };
-  return { state, run, outside, cores, setCores };
+  const startOtherDomain = (domain: "web" | "ops") =>
+    run(["start", domain], { ...env, HC_TERMINAL_ID: `t-${domain}` });
+  return { state, run, outside, cores, setCores, startOtherDomain };
 };
 
 /**
@@ -73,7 +94,10 @@ const normalize = (text: string, state: string): string =>
     .replaceAll(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, "<time>");
 
 const scenario = (backend: StateBackend) => {
-  const { state, run, outside } = sandbox(backend, `coordinate-backend-${backend}-`);
+  const { state, run, outside, startOtherDomain } = sandbox(
+    backend,
+    `coordinate-backend-${backend}-`,
+  );
   const results = [
     run(["start", "app"]),
     run(["item", "add", "fix parser", "--domain", "app"]),
@@ -132,7 +156,7 @@ const scenario = (backend: StateBackend) => {
     run(["backlog", "show", "--done", "--domain", "app"]),
     run(["backlog", "show", "--json", "--domain", "app"]),
     run(["queue", "show", "--json", "--domain", "app"]),
-    run(["start", "web"]),
+    startOtherDomain("web"),
   ];
   return { state, results };
 };
@@ -155,12 +179,18 @@ describe("coordinate CLI on the herdr-doc backend", () => {
   }, 120_000);
 
   it("keeps the shared documents on the home and lists the domains in an index", () => {
-    const { run, cores } = sandbox("herdr-doc", "coordinate-backend-docs-");
+    const { run, cores, startOtherDomain } = sandbox("herdr-doc", "coordinate-backend-docs-");
     expect(run(["start", "app"]).exit).toBe(0);
-    expect(run(["start", "web"]).exit).toBe(0);
+    expect(startOtherDomain("web").exit).toBe(0);
     expect(run(["item", "add", "fix parser", "--domain", "app"]).exit).toBe(0);
     const docs = cores().docs[FAKE_HOME] ?? {};
-    expect(Object.keys(docs).toSorted()).toEqual(["cs.b.app", "cs.b.web", "cs.domains"]);
+    expect(Object.keys(docs).toSorted()).toEqual([
+      "cs.b.app",
+      "cs.b.web",
+      "cs.domains",
+      "cs.k.app",
+      "cs.k.web",
+    ]);
     expect(docs["cs.domains"]?.value).toEqual({ domains: ["app", "web"] });
     expect(
       (docs["cs.b.app"] as { value: { items: Array<{ title: string }> } }).value.items.map(
@@ -186,6 +216,7 @@ describe("coordinate CLI on the herdr-doc backend", () => {
     expect(Object.keys(cores().docs[FAKE_HOME] ?? {}).toSorted()).toEqual([
       "ct9f8e7d.b.app",
       "ct9f8e7d.domains",
+      "ct9f8e7d.k.app",
     ]);
   }, 60_000);
 
@@ -252,7 +283,10 @@ describe("coordinate CLI on the herdr-doc backend", () => {
   }, 60_000);
 
   it("retries a rename that loses a write race, and refuses with exit 1 after three", () => {
-    const { state, run, cores, setCores } = sandbox("herdr-doc", "coordinate-backend-rename-race-");
+    const { state, run, cores, setCores, startOtherDomain } = sandbox(
+      "herdr-doc",
+      "coordinate-backend-rename-race-",
+    );
     const configFile = join(state, "config.json");
     const config = JSON.parse(readFileSync(configFile, "utf8")) as Record<string, unknown>;
     writeFileSync(configFile, JSON.stringify({ ...config, state_home: FAKE_CORE }));
@@ -273,7 +307,7 @@ describe("coordinate CLI on the herdr-doc backend", () => {
       (docs["cs.b.web"] as { value: { domain: string; items: Array<{ title: string }> } }).value,
     ).toMatchObject({ domain: "web", items: [{ title: "fix parser" }] });
 
-    expect(run(["start", "ops"]).exit).toBe(0);
+    expect(startOtherDomain("ops").exit).toBe(0);
     setCores((current) => {
       current.contended = ["cs.b.api"];
     });
@@ -355,13 +389,13 @@ describe.each<StateBackend>(["files", "herdr-doc"])("coordinator leases on %s", 
     expect([second.exit, second.stdout, second.stderr]).toEqual([
       1,
       "",
-      `refused: app already has a coordinator: ${FAKE_CORE}/t1 holds its lease until ${held.expiry}; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)\n`,
+      `refused: app already has a coordinator: ${FAKE_CORE}/t1 holds its lease until ${held.expiry}; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); use coordinate takeover app for an explicit handoff\n`,
     ]);
     leased(box, { machine: "strix", address: "t1fn", expiry: "2099-01-01T00:00:00.000Z" });
     const elsewhere = box.run(["start", "app"]);
     expect([elsewhere.exit, elsewhere.stderr]).toEqual([
       1,
-      "refused: app already has a coordinator: strix/t1fn holds its lease until 2099-01-01T00:00:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)\n",
+      "refused: app already has a coordinator: strix/t1fn holds its lease until 2099-01-01T00:00:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); use coordinate takeover app for an explicit handoff\n",
     ]);
     expect(leaseNow(box)).toEqual({
       machine: "strix",
@@ -434,7 +468,7 @@ describe.each<StateBackend>(["files", "herdr-doc"])("backlog list on %s", (backe
   it("lists every domain with its lease, composed for this machine, and changes nothing", () => {
     const box = sandbox(backend, `coordinate-list-${backend}-`);
     expect(box.run(["start", "app"]).exit).toBe(0);
-    expect(box.run(["start", "web"], { ...box.outside, HC_TERMINAL_ID: "t1" }).exit).toBe(0);
+    expect(box.startOtherDomain("web").exit).toBe(0);
     const before = backend === "herdr-doc" ? JSON.stringify(box.cores().docs) : "";
     const shown = box.run(["backlog", "list", "--json"], box.outside);
     const app = JSON.parse(box.run(["backlog", "show", "--json", "--domain", "app"]).stdout) as {
@@ -458,14 +492,14 @@ describe.each<StateBackend>(["files", "herdr-doc"])("backlog list on %s", (backe
           domain: "web",
           lease: {
             machine: FAKE_CORE,
-            address: "t1",
+            address: "t-web",
             expiry: (
               JSON.parse(box.run(["backlog", "show", "--json", "--domain", "web"]).stdout) as {
                 lease: { expiry: string };
               }
             ).lease.expiry,
             live: true,
-            terminal: "t1",
+            terminal: "t-web",
           },
         },
       ],
@@ -534,7 +568,7 @@ describe.each<StateBackend>(["files", "herdr-doc"])("attention on %s", (backend)
       "=ls --json": listed,
     });
     expect(box.run(["start", "app"]).exit).toBe(0);
-    expect(box.run(["start", "web"]).exit).toBe(0);
+    expect(box.startOtherDomain("web").exit).toBe(0);
     expect(box.run(["item", "add", "finished", "--domain", "app"]).exit).toBe(0);
     expect(box.run(["item", "add", "question", "--domain", "app"]).exit).toBe(0);
     expect(

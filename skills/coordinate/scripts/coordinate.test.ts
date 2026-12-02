@@ -66,7 +66,7 @@ eachBackend("coordinate CLI waiting indicator refresh", () => {
       };
     };
     const started = Bun.spawnSync(["bun", cli, "start", "app"], {
-      env,
+      env: { ...env, HC_TERMINAL_ID: "t9" },
       stdout: "pipe",
       stderr: "pipe",
       timeout: 10_000,
@@ -134,7 +134,7 @@ eachBackend("coordinate CLI waiting indicator refresh", () => {
       };
     };
     const started = Bun.spawnSync(["bun", cli, "start", "app"], {
-      env,
+      env: { ...env, HC_TERMINAL_ID: "t9" },
       stdout: "pipe",
       stderr: "pipe",
       timeout: 10_000,
@@ -1119,7 +1119,9 @@ eachBackend("coordinate CLI parity", () => {
     ]);
 
     const helpCases: Array<[string[], string[]]> = [
-      [["start"], ["domain", "label this terminal"]],
+      [["start"], ["domain", "refuse another live coordinator or lease holder"]],
+      [["takeover"], ["domain", "acknowledged coordinator handoff"]],
+      [["handoff-ack"], ["domain", "token", "--report"]],
       [["delegate"], ["name", "--task", "--harness", "--no-space"]],
       [
         ["spawn"],

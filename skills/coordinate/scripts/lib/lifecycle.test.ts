@@ -292,9 +292,7 @@ describe("start", () => {
       lease: { machine: "fake-core", address: "t9", expiry: "2026-11-23T12:03:00.000Z" },
     });
     expect(existsSync(join(state, "backlogs", "app-backlog.md"))).toBe(false);
-    expect(fake.calls.slice(0, 3).map((call) => call.argv)).toEqual([
-      ["hc", "server", "status", "--json"],
-      ["hc", "ls", "--json", "--label", "fleet.role=coordinator", "--label", "fleet.domain=app"],
+    expect(fake.calls.filter((call) => call.argv[1] === "label").map((call) => call.argv)).toEqual([
       ["hc", "label", "t9", "fleet.role=coordinator", "fleet.domain=app", "--json"],
     ]);
   });
@@ -333,7 +331,7 @@ describe("start", () => {
       fake.layer,
     );
     expect(messageOf(error)).toBe(
-      "app already has a coordinator: strix/t1fn holds its lease until 2026-11-23T12:00:00.001Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)",
+      "app already has a coordinator: strix/t1fn holds its lease until 2026-11-23T12:00:00.001Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); use coordinate takeover app for an explicit handoff",
     );
     expect(fake.calls.map((call) => call.argv)).toEqual([["hc", "server", "status", "--json"]]);
     expect(JSON.parse(readFileSync(path, "utf8")).lease).toEqual({
@@ -396,7 +394,7 @@ describe("start", () => {
       handoffFake({ state: "live" }).layer,
     );
     expect(messageOf(error)).toBe(
-      "app already has a coordinator: fake-core/t3 holds its lease until 2026-11-23T12:02:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)",
+      "app already has a coordinator: fake-core/t3 holds its lease until 2026-11-23T12:02:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); use coordinate takeover app for an explicit handoff",
     );
   });
 
@@ -427,30 +425,21 @@ describe("start", () => {
     });
   });
 
-  it("warns about a second coordinator of the same domain", async () => {
+  it("refuses a live labeled coordinator even when it has no lease or backlog", async () => {
     const state = dir();
     const fake = fakeProc((argv) => {
       if (argv[1] === "ls" && argv.includes("fleet.role=coordinator"))
         return ok('{"terminals":[{"address":"t3","state":"live"}]}');
-      if (argv[1] === "ls") return ok('{"terminals":[]}');
-      if (argv[1] === "get" && argv[2] === "t9")
-        return ok(
-          terminal({
-            address: "t9",
-            name: "coordinator",
-            labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
-          }),
-        );
-      if (argv[1] === "run") return ok('{"address":"t10"}');
-      return ok("{}");
+      throw new Error(`unexpected command: ${argv.join(" ")}`);
     });
-    const lines = await runWith(
+    const error = await failureOf(
       start(await config(state), "app", { HC_TERMINAL_ID: "t9" }),
       fake.layer,
     );
-    expect(lines[0]).toBe(
-      "warning: t3 also coordinates app; end or unlabel it (hc label <t> fleet.role= fleet.domain=)",
+    expect(messageOf(error)).toBe(
+      "app already has a live coordinator: t3; use coordinate takeover app for an explicit handoff",
     );
+    expect(existsSync(join(state, "backlogs", "app.json"))).toBe(false);
   });
 });
 
@@ -1147,6 +1136,7 @@ const spawnFake = (
         return ok(JSON.stringify({ terminals: coordinatorsLive }));
       if (argv[1] === "ls") return ok(JSON.stringify({ terminals: live }));
       if (argv[1] === "run") return typeof launch === "function" ? launch() : launch;
+      if (argv[1] === "label" && argv[2] === "t7") return ok("{}");
       if (argv[1] === "kill" || argv[1] === "rm") return ok("{}");
     }
     if (argv[0] === "herdr-app") {
@@ -1612,7 +1602,7 @@ describe("spawn", () => {
     });
   });
 
-  it("still reports the launch when another coordinator takes the lease while it starts", async () => {
+  it("refuses authority and clears provisional labels when a rival takes the lease during spawn", async () => {
     const state = dir();
     const cfg = await withDefaultHarness(state, "claude");
     const rival = { machine: "strix", address: "t1fn", expiry: "2026-11-23T00:03:00.000Z" };
@@ -1623,9 +1613,15 @@ describe("spawn", () => {
       );
       return ok('{"address":"t7"}');
     });
-    const result = await runWith(spawn(cfg, spawnOptions({ cwd: state }), ENV), fake.layer);
-    expect([result.terminal, result.status]).toEqual(["t7", "ready"]);
-    // The new coordinator's own start refuses itself against the rival's lease.
+    const error = await failureOf(spawn(cfg, spawnOptions({ cwd: state }), ENV), fake.layer);
+    expect(messageOf(error)).toBe(
+      "launched t7 but could not verify its lease: tasks already has a coordinator: strix/t1fn holds its lease until 2026-11-23T00:03:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); left the agent running without coordinator labels",
+    );
+    expect(
+      fake.calls
+        .filter(({ argv }) => argv[2] === "t7" && ["label", "kill", "rm"].includes(argv[1] ?? ""))
+        .map(({ argv }) => argv),
+    ).toEqual([["hc", "label", "t7", "fleet.role=", "fleet.domain=", "--json"]]);
     expect(readJson(tasksDocument(state)).lease).toEqual(rival);
   });
 

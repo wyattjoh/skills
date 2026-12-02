@@ -101,7 +101,9 @@ It refuses an unreadable source and a target that already holds a different docu
 
 ### Coordinator leases
 
-Each backlog carries a `lease` (`{ machine, address, expiry }`) naming the coordinator that holds the domain. `coordinate start` takes it for its terminal, and `coordinate spawn` for the coordinator it launches; the watcher renews it every minute, and it expires three minutes after the last renewal. Both refuse (exit 1) while another holder's lease is live, naming it as `<machine>/<address>`. A holder on this machine whose terminal Herdr reports gone (a harness handoff) is taken over; a holder on another machine stays authoritative until its lease expires, so go to that coordinator or wait out the expiry. Expiry compares clocks across machines, so they must stay in sync. Both backends carry leases.
+Each backlog carries a `lease` (`{ machine, address, expiry }`) naming the coordinator that holds the domain. `coordinate start` takes it for its terminal, and `coordinate spawn` for the coordinator it launches. The watcher renews it every minute; it expires three minutes after the last renewal. Both state backends serialize competing lifecycle commands and use version-checked lease writes.
+
+Start refuses another live coordinator label or live lease, naming its terminal. It can recover an expired lease with no live foreign label or watcher, or a lease on this core whose terminal Herdr confirms has gone and whose watcher has exited. A foreign-core lease cannot be declared abandoned early. Expiry compares clocks across machines, so they must stay in sync. Use [`coordinate takeover <domain>`](../SKILL.md#restart) for a same-core handoff between live terminals; timeout or an unverified lease, label or watcher is not success.
 
 `coordinate backlog list [--domain <d>] [--json]` lists every domain with its lease, whether it is live, and the terminal address to reach its holder from this machine; read-only, from any machine. `--documents` adds each stored document and why any is unreadable.
 

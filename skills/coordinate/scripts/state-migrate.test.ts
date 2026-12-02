@@ -17,6 +17,7 @@ afterAll(() => {
 
 const cli = join(import.meta.dir, "coordinate.ts");
 const COORDINATOR = { "fleet.role": "coordinator", "fleet.domain": "app" };
+const LONG_DOMAIN = "zz-a-domain-name-that-is-long";
 
 type Result = { exit: number; stdout: string; stderr: string };
 
@@ -32,7 +33,20 @@ const sandbox = (
   const state = tempDir("coordinate-migrate-");
   made.push(state);
   // Built on herdr-doc once, so the fixture writes the fake cores file the home store answers from.
-  const env = cliEnv(state, COORDINATOR, undefined, terminals, lists, "herdr-doc");
+  const otherOwners = Object.fromEntries(
+    ["web", LONG_DOMAIN].map((domain) => [
+      `t-${domain}`,
+      { address: `t-${domain}`, state: "live", labels: { ...COORDINATOR, "fleet.domain": domain } },
+    ]),
+  );
+  const env = cliEnv(
+    state,
+    COORDINATOR,
+    undefined,
+    { ...otherOwners, ...terminals },
+    lists,
+    "herdr-doc",
+  );
   const configFile = join(state, "config.json");
   const base = JSON.parse(readFileSync(configFile, "utf8")) as Record<string, unknown>;
   const backend = (name: "files" | "herdr-doc") =>
@@ -55,7 +69,9 @@ const sandbox = (
   };
   const cores = (): FakeDocCores =>
     JSON.parse(readFileSync(join(state, "herdr-docs.json"), "utf8")) as FakeDocCores;
-  return { state, run, outside, backend, cores, configFile };
+  const startOtherDomain = (domain: string) =>
+    run(["start", domain], { ...env, HC_TERMINAL_ID: `t-${domain}` });
+  return { state, run, outside, backend, cores, configFile, startOtherDomain };
 };
 
 const ENDED = {
@@ -90,7 +106,7 @@ const populate = (box: ReturnType<typeof sandbox>) => {
       "--domain",
       "app",
     ]),
-    run(["start", "web"]),
+    box.startOtherDomain("web"),
     run(
       [
         "harness-policy",
@@ -214,11 +230,11 @@ describe("coordinate state migrate", () => {
   it("refuses with exit 1 while a watcher, a delegate or a queued retry is live, moving nothing", () => {
     const watching = sandbox(
       {},
-      { [`${WATCHER_DOMAIN_LABEL}=app`]: [{ address: "t9", state: "live" }] },
+      { [`${WATCHER_DOMAIN_LABEL}=app`]: [{ address: "t9", state: "live", parent: "t1" }] },
     );
     const delegating = sandbox(
       { t2: { address: "t2", name: "fix-a", state: "live", labels: { "fleet.domain": "app" } } },
-      { "fleet.domain=app": [{ address: "t2", state: "live" }] },
+      { "=ls --json --label fleet.domain=app": [{ address: "t2", state: "live" }] },
     );
     const retrying = sandbox();
     for (const box of [watching, delegating, retrying])
@@ -284,8 +300,9 @@ describe("coordinate state migrate", () => {
 
   it("writes nothing to the home when a later document is refused", () => {
     const box = sandbox();
-    const long = "zz-a-domain-name-that-is-long";
-    for (const domain of ["app", long]) expect(box.run(["start", domain]).exit).toBe(0);
+    const long = LONG_DOMAIN;
+    expect(box.run(["start", "app"]).exit).toBe(0);
+    expect(box.startOtherDomain(long).exit).toBe(0);
     const result = box.run(["state", "migrate", "--to", "herdr-doc"]);
     expect([result.exit, result.stdout, result.stderr]).toEqual([
       1,

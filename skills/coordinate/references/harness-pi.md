@@ -4,7 +4,7 @@ Read this when this session runs in pi and a command reports `watcher unavailabl
 
 ## Watch fallback
 
-Run one-shot `watch` unawaited (adding `--role manager` in the manager domain) and act on its output when it arrives. It exits on the first event batch, so run it again after handling each batch:
+If this terminal holds the lease and no watcher is running, run one-shot `watch` unawaited (adding `--role manager` in the manager domain). Act on its output when it arrives, then run it again after handling the batch. Cancel the fallback before restarting or initiating a takeover from the successor; do not replace another terminal's watcher:
 
 ```js
 $`bun "$SKILL_DIR/scripts/coordinate.ts" watch`
