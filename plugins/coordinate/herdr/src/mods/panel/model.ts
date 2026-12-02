@@ -865,6 +865,8 @@ export type MachineSelection = {
 
 export type DelegateRole = {
   name: string;
+  // When a coordinator should choose this role; optional on a saved role, required on a new one.
+  description: string | undefined;
   models: Record<DelegateHarness, string | undefined>;
 };
 
@@ -892,7 +894,12 @@ export type HarnessSelection = {
 };
 
 // The machines the CLI found through Herdr: this core and the others it knows.
-export type KnownMachines = { local: string | null; others: string[] };
+export type KnownMachines = {
+  local: string | null;
+  others: string[];
+  // Each other machine's Herdr connection state; empty from an older CLI.
+  states: Record<string, string>;
+};
 
 export type HarnessPolicyView = {
   schemaVersion: 3;
@@ -1203,6 +1210,16 @@ const harnessOf = (value: unknown): value is DelegateHarness =>
 const roleNameOf = (value: unknown): value is string =>
   typeof value === "string" && value.length <= 32 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value);
 
+const roleDescriptionOf = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length <= 400 &&
+  value.trim() === value &&
+  !Array.from(value).some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 0x20 || code === 0x7f;
+  });
+
 const roleListOf = (value: unknown): DelegateRole[] | undefined => {
   if (!Array.isArray(value)) return undefined;
   const names = new Set<string>();
@@ -1227,7 +1244,9 @@ const roleListOf = (value: unknown): DelegateRole[] | undefined => {
         return undefined;
       models[harness] = model;
     }
-    roles.push({ name: candidate.name, models });
+    const description = candidate.description;
+    if (description !== undefined && !roleDescriptionOf(description)) return undefined;
+    roles.push({ name: candidate.name, description, models });
   }
   return roles;
 };
@@ -1279,7 +1298,17 @@ const knownMachinesOf = (value: unknown): KnownMachines | undefined => {
   if (!isRecord(value)) return undefined;
   if (value.local !== null && !machineNameOf(value.local)) return undefined;
   if (!Array.isArray(value.others) || !value.others.every(machineNameOf)) return undefined;
-  return { local: value.local, others: [...value.others] };
+  const states = value.states;
+  if (
+    states !== undefined &&
+    (!isRecord(states) || !Object.values(states).every((state) => typeof state === "string"))
+  )
+    return undefined;
+  return {
+    local: value.local,
+    others: [...value.others],
+    states: states === undefined ? {} : ({ ...states } as Record<string, string>),
+  };
 };
 
 /**
@@ -1314,6 +1343,7 @@ export const sameHarnessSelection = (left: HarnessSelection, right: HarnessSelec
     return (
       other !== undefined &&
       role.name === other.name &&
+      role.description === other.description &&
       role.models.pi === other.models.pi &&
       role.models.claude === other.models.claude
     );
@@ -1327,35 +1357,67 @@ export const sameHarnessSelection = (left: HarnessSelection, right: HarnessSelec
 export const validDelegateRoleName = (name: string): boolean => roleNameOf(name);
 
 /**
- * Add a role to a selection, refusing malformed or duplicate names.
+ * Whether text can be saved as a role's description: one line of trimmed text, 1 to 400
+ * characters.
+ * @param description Candidate description.
+ * @returns Whether the CLI accepts it.
+ */
+export const validRoleDescription = (description: string): boolean =>
+  roleDescriptionOf(description);
+
+/**
+ * Add a role to a selection with its description, refusing a malformed or duplicate name or a
+ * missing or malformed description.
+ * @param selection The selection being edited.
+ * @param name The new role's name.
+ * @param description When a coordinator should choose it.
+ * @returns The edited selection, or undefined when refused.
  */
 export const roleWithAdded = (
   selection: HarnessSelection,
   name: string,
+  description: string,
 ): HarnessSelection | undefined => {
-  if (!validDelegateRoleName(name) || selection.roles.some((role) => role.name === name))
+  if (
+    !validDelegateRoleName(name) ||
+    !roleDescriptionOf(description) ||
+    selection.roles.some((role) => role.name === name)
+  )
     return undefined;
   return {
     ...selection,
-    roles: [...selection.roles, { name, models: { pi: undefined, claude: undefined } }],
+    roles: [
+      ...selection.roles,
+      { name, description, models: { pi: undefined, claude: undefined } },
+    ],
   };
 };
 
 /**
- * Rename a role, refusing malformed or duplicate names.
+ * Rename a role and set or clear its description, refusing a malformed or duplicate name or a
+ * malformed description.
+ * @param selection The selection being edited.
+ * @param previous The role's current name.
+ * @param next Its new name (the same name keeps it).
+ * @param description Its description, or undefined to clear it.
+ * @returns The edited selection, or undefined when refused.
  */
-export const roleWithRenamed = (
+export const roleWithEdited = (
   selection: HarnessSelection,
   previous: string,
   next: string,
+  description: string | undefined,
 ): HarnessSelection | undefined => {
   if (
     !validDelegateRoleName(next) ||
+    (description !== undefined && !roleDescriptionOf(description)) ||
     selection.roles.some((role) => role.name === next && role.name !== previous)
   )
     return undefined;
   const roles = selection.roles.map((role) =>
-    role.name === previous ? { ...role, name: next, models: { ...role.models } } : role,
+    role.name === previous
+      ? { ...role, name: next, description, models: { ...role.models } }
+      : role,
   );
   return roles.some((role) => role.name === next) ? { ...selection, roles } : undefined;
 };

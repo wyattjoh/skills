@@ -8,7 +8,7 @@ import type { Context, Element, FocusHandle } from "gpui-kit";
 import { Input, Popover } from "gpui-base";
 import type { InputState } from "gpui-base";
 import { h_flex, v_flex } from "gpui-base";
-import { HERDR_ICONS, MENU, TEXT, menuPanel, menuRow } from "@wyattjoh/herdr-ui";
+import { HERDR_ICONS, MENU, TEXT, menuInput, menuPanel, menuRow } from "@wyattjoh/herdr-ui";
 import type { Theme } from "@wyattjoh/herdr-ui";
 import { GLOBE_ICON, HARNESS_DIALOG } from "./look.ts";
 import { harnessPolicyNotices, machineChoices, modelChoices } from "./model.ts";
@@ -56,6 +56,7 @@ export type HarnessPolicyEditorModel = {
   modelCatalog: HarnessModelCatalogState;
   modelMenu: { role: string; harness: DelegateHarness } | undefined;
   roleNameInput: InputState | undefined;
+  roleDescriptionInput: InputState | undefined;
   renamingRole: string | undefined;
   roleError: string | undefined;
   customModelInput: InputState | undefined;
@@ -154,6 +155,7 @@ const SETTINGS = {
   listText: 13.5,
   modelMenuWidth: 300,
   modelTriggerWidth: 240,
+  roleNameWidth: 160,
 } as const;
 
 // The uppercase dim label that opens the right pane.
@@ -456,7 +458,14 @@ const roleModelPicker = (
     .role("menu")
     .accessibility_label(`${role.name} ${harnessLabel} model`)
     .gap(4)
-    .child(policyInput(t, `${id}-filter`, model.modelFilterInput).flex_none().w_full())
+    .when(model.modelFilterInput !== undefined, (el) =>
+      el.child(
+        div()
+          .id(`${id}-filter`)
+          .w_full()
+          .child(menuInput(t, model.modelFilterInput!, "modal")),
+      ),
+    )
     .child(
       v_flex()
         .id(`${id}-list`)
@@ -509,12 +518,26 @@ const roleCard = (
         .pb(SETTINGS.listPaddingY)
         .border_b(1)
         .border_color(t.border)
-        .child(div().flex_1().text_size(SETTINGS.rowTitle).font_semibold().child(role.name))
+        .child(
+          v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap(3)
+            .child(div().text_size(SETTINGS.rowTitle).font_semibold().child(role.name))
+            .child(
+              div()
+                .id(`harness-policy-role-${role.name}-description`)
+                .text_size(SETTINGS.rowAbout)
+                .line_height(SETTINGS.rowAboutLine)
+                .text_color(t.dim)
+                .child(role.description ?? "No description"),
+            ),
+        )
         .child(
           settingsAction(
             t,
             `harness-policy-role-${role.name}-rename`,
-            "Rename",
+            "Edit",
             editable ? (cx) => model.beginRenameRole(role.name, cx) : undefined,
           ),
         )
@@ -962,6 +985,11 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
   const choices = machineChoices(view.machines);
   const anyMachine = machines.enabled === "any";
   const machineOn = (name: string) => machines.enabled === "any" || machines.enabled.includes(name);
+  // A machine Herdr does not report as connected shows its state, and cannot become the default.
+  const machineState = (name: string): string | undefined => {
+    const state = name === view.machines.local ? undefined : view.machines.states[name];
+    return state === undefined || state === "connected" ? undefined : state;
+  };
   if (model.page === "machines")
     rows.push(
       section(
@@ -992,6 +1020,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
                 machineOn(name),
                 editable && !anyMachine ? (cx) => model.toggleMachine(name, cx) : undefined,
               ),
+              machineState(name),
             ),
           ),
         ],
@@ -1022,8 +1051,11 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
                 t,
                 `harness-policy-default-machine-${name}`,
                 machines.default === name,
-                editable && machineOn(name) ? (cx) => model.setDefaultMachine(name, cx) : undefined,
+                editable && machineOn(name) && machineState(name) === undefined
+                  ? (cx) => model.setDefaultMachine(name, cx)
+                  : undefined,
               ),
+              machineState(name) ?? (machineOn(name) ? undefined : "Not enabled"),
             ),
           ),
         ],
@@ -1038,19 +1070,28 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
         .text_size(SETTINGS.rowAbout)
         .line_height(SETTINGS.rowAboutLine)
         .text_color(t.dim)
-        .child("Choose each role's model per harness. An unset model uses that harness's default."),
+        .child(
+          "Choose each role's model per harness; an unset model uses that harness's default. Coordinators read each description to decide which role fits a task, and a new role needs one.",
+        ),
       ...selection.roles.map((role) => roleCard(t, model, role, editable)),
       h_flex()
         .id("harness-policy-role-editor")
         .gap(SETTINGS.footerGap)
         .items_center()
         .py(SETTINGS.rowPaddingY)
-        .child(policyInput(t, "harness-policy-role-name-input", model.roleNameInput))
+        .child(
+          div()
+            .flex_none()
+            .w(SETTINGS.roleNameWidth)
+            .flex()
+            .child(policyInput(t, "harness-policy-role-name-input", model.roleNameInput)),
+        )
+        .child(policyInput(t, "harness-policy-role-description-input", model.roleDescriptionInput))
         .child(
           settingsAction(
             t,
             "harness-policy-role-name-submit",
-            model.renamingRole === undefined ? "Add role" : "Save name",
+            model.renamingRole === undefined ? "Add role" : "Save role",
             editable ? (cx) => model.commitRoleName(cx) : undefined,
           ),
         )

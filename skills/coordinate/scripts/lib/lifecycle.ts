@@ -107,6 +107,7 @@ import {
   requireRecordedMachineEnabled,
   resolveHarnessForLaunch,
   resolveEffectiveHarnessPolicy,
+  rolesText,
   validDelegateRoleName,
   resolveMachineForLaunch,
 } from "./harness-policy.ts";
@@ -943,7 +944,7 @@ export const delegate = Effect.fn("delegate")(function* (
       effectivePolicy.selection.roles.length > 0
     )
       return yield* new Refused({
-        message: `coordinator delegates require --role: available roles: ${effectivePolicy.selection.roles.map((entry) => entry.name).join(", ")}`,
+        message: `coordinator delegates require --role: available roles: ${rolesText(effectivePolicy.selection.roles)}`,
       });
     if (role !== undefined && !validDelegateRoleName(role))
       return yield* new Refused({
@@ -955,7 +956,7 @@ export const delegate = Effect.fn("delegate")(function* (
         : effectivePolicy.selection.roles.find((entry) => entry.name === role);
     if (role !== undefined && roleEntry === undefined)
       return yield* new Refused({
-        message: `unknown delegate role ${role} for ${domain}; available roles: ${effectivePolicy.selection.roles.map((entry) => entry.name).join(", ") || "none"}`,
+        message: `unknown delegate role ${role} for ${domain}; available roles: ${rolesText(effectivePolicy.selection.roles)}`,
       });
     const roleModel = roleEntry?.models[harness];
     const model = options.model ?? roleModel;

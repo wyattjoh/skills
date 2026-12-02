@@ -13,6 +13,8 @@ import {
   requireRecordedHarnessEnabled,
   modelForRole,
   validDelegateRoleName,
+  validDelegateRoleDescription,
+  rolesText,
   resetHarnessPolicy,
   resolveEffectiveHarnessPolicy,
   resolveHarnessForLaunch,
@@ -64,7 +66,7 @@ describe("delegate harness policy store", () => {
       schemaVersion: 3,
       revision: 0,
       path,
-      machines: { local: null, others: [] },
+      machines: { local: null, others: [], states: {} },
       global: { source: "legacy", policy: LEGACY_HARNESS_SELECTION, reenabledBy: [] },
       domain: null,
     });
@@ -115,6 +117,44 @@ describe("delegate harness policy store", () => {
     ]);
   });
 
+  it("stores role descriptions and lists them for a coordinator choosing a role", async () => {
+    const { config } = await setup();
+    const roles = [
+      {
+        name: "implementer",
+        description: "Builds a scoped change.",
+        models: { pi: "openai/gpt-5" },
+      },
+      { name: "reviewer", models: {} },
+    ] as HarnessSelection["roles"];
+    const lines = await Effect.runPromise(
+      setHarnessPolicy(config, {
+        scope: "global",
+        domain: undefined,
+        selection: { roles },
+        expectedRevision: 0,
+        json: false,
+      }),
+    );
+    expect(lines.slice(-2)).toEqual([
+      "  role implementer: Builds a scoped change. (pi openai/gpt-5, claude default)",
+      "  role reviewer: no description (pi default, claude default)",
+    ]);
+    const saved = (await Effect.runPromise(resolveEffectiveHarnessPolicy(config, "app"))).selection;
+    expect(saved.roles.map((role) => role.description)).toEqual([
+      "Builds a scoped change.",
+      undefined,
+    ]);
+    expect(rolesText(saved.roles)).toBe("implementer (Builds a scoped change.); reviewer");
+    expect(rolesText(DEFAULT_DELEGATE_ROLES)).toBe("implementer, reviewer, researcher, retro");
+    expect([
+      validDelegateRoleDescription("Use for reviews."),
+      validDelegateRoleDescription(" padded"),
+      validDelegateRoleDescription(`two${String.fromCharCode(10)}lines`),
+      validDelegateRoleDescription("x".repeat(401)),
+    ]).toEqual([true, false, false, false]);
+  });
+
   it("resolves explicit legacy choices and only defaults an omitted launch when configured", async () => {
     const { config } = await setup();
     expect((await Effect.runPromise(resolveEffectiveHarnessPolicy(config, "app"))).source).toBe(
@@ -163,7 +203,7 @@ describe("delegate harness policy store", () => {
       schemaVersion: 3,
       revision: 1,
       path,
-      machines: { local: null, others: [] },
+      machines: { local: null, others: [], states: {} },
       global: { source: "configured", policy: globalSelection, reenabledBy: [] },
       domain: {
         name: "app",
@@ -367,6 +407,17 @@ describe("delegate harness policy store", () => {
           default: null,
           machines: { enabled: "any", default: null },
           roles: [{ name: "builder", models: { pi: "bad\u0000id" } }],
+        },
+        domains: {},
+      },
+      {
+        schemaVersion: 3,
+        revision: 1,
+        global: {
+          enabled: ["pi"],
+          default: null,
+          machines: { enabled: "any", default: null },
+          roles: [{ name: "builder", description: " padded ", models: {} }],
         },
         domains: {},
       },

@@ -65,7 +65,8 @@ import {
   roleWithAdded,
   roleWithModel,
   roleWithRemoved,
-  roleWithRenamed,
+  roleWithEdited,
+  validDelegateRoleName,
   harnessPolicyDraftDirty,
   harnessPolicySaveCommand,
   harnessPolicyShowCommand,
@@ -335,6 +336,7 @@ export default class Panel extends View {
   modelCatalogLoading = false;
   policyModelMenu: { role: string; harness: DelegateHarness } | undefined;
   policyRoleNameInput: InputState | undefined;
+  policyRoleDescriptionInput: InputState | undefined;
   policyRenamingRole: string | undefined;
   policyRoleError: string | undefined;
   policyCustomModelInput: InputState | undefined;
@@ -467,6 +469,12 @@ export default class Panel extends View {
       this.policyDialogFocus = cx.focus_handle();
       this.policyRoleNameInput = InputState.new({ placeholder: "Role name" });
       this.policyRoleNameInput.on("submit", (_event, submitted) =>
+        this.commitPolicyRoleName(submitted),
+      );
+      this.policyRoleDescriptionInput = InputState.new({
+        placeholder: "When should a coordinator choose this role?",
+      });
+      this.policyRoleDescriptionInput.on("submit", (_event, submitted) =>
         this.commitPolicyRoleName(submitted),
       );
       this.policyCustomModelInput = InputState.new({ placeholder: "Full Claude model ID" });
@@ -2839,6 +2847,9 @@ export default class Panel extends View {
     this.policyRenamingRole = role;
     this.policyRoleError = undefined;
     this.policyRoleNameInput?.set_value(role);
+    this.policyRoleDescriptionInput?.set_value(
+      draft.selection.roles.find((entry) => entry.name === role)?.description ?? "",
+    );
     this.policyRoleNameInput?.focus();
     cx.notify();
   }
@@ -2860,15 +2871,28 @@ export default class Panel extends View {
     const draft = this.editablePolicyDraft(this.target());
     if (draft === undefined || draft.inherit) return;
     const name = this.policyRoleNameInput?.value().trim() ?? "";
-    const selection =
-      this.policyRenamingRole === undefined
-        ? roleWithAdded(draft.selection, name)
-        : roleWithRenamed(draft.selection, this.policyRenamingRole, name);
+    const description = this.policyRoleDescriptionInput?.value().trim() ?? "";
+    const adding = this.policyRenamingRole === undefined;
+    const selection = adding
+      ? roleWithAdded(draft.selection, name, description)
+      : roleWithEdited(
+          draft.selection,
+          this.policyRenamingRole!,
+          name,
+          description.length === 0 ? undefined : description,
+        );
     if (selection === undefined) {
       this.policyRoleError =
         name.length === 0
           ? "Enter a role name."
-          : `Cannot use ${name}: use a unique lowercase kebab-case name up to 32 characters.`;
+          : !validDelegateRoleName(name) ||
+              draft.selection.roles.some(
+                (role) => role.name === name && role.name !== this.policyRenamingRole,
+              )
+            ? `Cannot use ${name}: use a unique lowercase kebab-case name up to 32 characters.`
+            : adding && description.length === 0
+              ? "Describe when a coordinator should choose this role."
+              : "Keep the description to one line of up to 400 characters.";
       cx.notify();
       return;
     }
@@ -2876,6 +2900,7 @@ export default class Panel extends View {
     this.policyModelMenu = undefined;
     this.policyRoleError = undefined;
     this.policyRoleNameInput?.set_value("");
+    this.policyRoleDescriptionInput?.set_value("");
     this.storePolicyDraft({ ...draft, selection }, cx);
   }
 
@@ -2883,6 +2908,7 @@ export default class Panel extends View {
     this.policyRenamingRole = undefined;
     this.policyRoleError = undefined;
     this.policyRoleNameInput?.set_value("");
+    this.policyRoleDescriptionInput?.set_value("");
     cx.notify();
   }
 
@@ -3082,6 +3108,7 @@ export default class Panel extends View {
       modelCatalog: this.harnessModelCatalogState,
       modelMenu: this.policyModelMenu,
       roleNameInput: this.policyRoleNameInput,
+      roleDescriptionInput: this.policyRoleDescriptionInput,
       renamingRole: this.policyRenamingRole,
       roleError: this.policyRoleError,
       customModelInput: this.policyCustomModelInput,

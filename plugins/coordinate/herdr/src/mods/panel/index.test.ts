@@ -78,7 +78,11 @@ const CONFIG_PATH = "/Users/test/.config/coordinate/config.json";
 const DOC = `${STATE}/backlogs/alpha.json`;
 const NOW = "2026-11-17T12:00:00.000Z";
 type PolicyMachines = { enabled: "any" | string[]; default: string | null };
-type PolicyRole = { name: string; models: { pi?: string; claude?: string } };
+type PolicyRole = {
+  name: string;
+  description?: string;
+  models: { pi?: string; claude?: string };
+};
 type PolicySelection = {
   enabled: ("pi" | "claude")[];
   default: "pi" | "claude" | null;
@@ -101,7 +105,11 @@ const withMachines = (selection: PolicySelection) => ({
   machines: selection.machines ?? ANY_MACHINE,
   roles: selection.roles ?? DEFAULT_ROLES,
 });
-const KNOWN_MACHINES = { local: "here", others: ["nuc"] };
+const KNOWN_MACHINES = {
+  local: "here",
+  others: ["nuc", "studio"],
+  states: { nuc: "connected", studio: "unreachable" },
+};
 const MODEL_CATALOG = JSON.stringify({
   schemaVersion: 1,
   harnesses: {
@@ -4982,7 +4990,7 @@ test("manages roles and per-harness model mappings through the revision-checked 
   );
 
   expect(text(get(root, "harness-policy-role-reviewer"))).toBe(
-    "reviewer Rename Remove Pi Harness default Claude Code Harness default",
+    "reviewer No description Edit Remove Pi Harness default Claude Code Harness default",
   );
   expect(ids(root, "harness-policy-role-reviewer-pi-options")).toEqual([]);
   openModelMenu(root, "reviewer", "pi", ctx);
@@ -5012,13 +5020,21 @@ test("manages roles and per-harness model mappings through the revision-checked 
   get(render(), "harness-policy-role-name-submit").click!({}, ctx.cx);
   view.policyRoleNameInput!.set_value("analyst");
   get(render(), "harness-policy-role-name-submit").click!({}, ctx.cx);
+  expect(text(get(render(), "harness-policy-role-error"))).toBe(
+    "Describe when a coordinator should choose this role.",
+  );
+  view.policyRoleDescriptionInput!.set_value("Analyzes logs and metrics.");
+  get(render(), "harness-policy-role-name-submit").click!({}, ctx.cx);
+  expect(text(get(render(), "harness-policy-role-analyst-description"))).toBe(
+    "Analyzes logs and metrics.",
+  );
   get(render(), "harness-policy-role-retro-remove").click!({}, ctx.cx);
 
   const roles: PolicyRole[] = [
     { name: "builder", models: {} },
     { name: "reviewer", models: { pi: "openai/gpt-5" } },
     { name: "researcher", models: {} },
-    { name: "analyst", models: {} },
+    { name: "analyst", description: "Analyzes logs and metrics.", models: {} },
   ];
   setPolicyOutput(
     policyOutput({
@@ -5101,7 +5117,7 @@ test("the machine rows edit Any machine, each known machine and the default, and
   get(render(), "harness-policy-nav-machines").click!({}, ctx.cx);
   let root = render();
   expect(text(get(root, "harness-policy-row-machines"))).toBe(
-    "Enabled machines Herdr machines delegates may start on. A disabled machine is refused, including on resume. Any machine here nuc",
+    "Enabled machines Herdr machines delegates may start on. A disabled machine is refused, including on resume. Any machine here nuc studio unreachable",
   );
   expect(get(root, "harness-policy-machines-any").styles.bg).toBe(theme().accent);
   expect(get(root, "harness-policy-machine-nuc").click).toBe(undefined);
@@ -5123,7 +5139,11 @@ test("the machine rows edit Any machine, each known machine and the default, and
   await settle();
   expect(policyWrites()).toEqual([
     showArgs(),
-    setArgs(undefined, { ...LEGACY_POLICY, machines: { enabled: ["nuc"], default: "nuc" } }, 4),
+    setArgs(
+      undefined,
+      { ...LEGACY_POLICY, machines: { enabled: ["nuc", "studio"], default: "nuc" } },
+      4,
+    ),
     showArgs(),
   ]);
 });
@@ -5139,12 +5159,22 @@ test("machines Herdr no longer lists are not offered, and a machine edit drops t
   expect(ids(root, "harness-policy-machine-row-")).toEqual([
     "harness-policy-machine-row-here",
     "harness-policy-machine-row-nuc",
+    "harness-policy-machine-row-studio",
   ]);
   expect(ids(root, "harness-policy-default-machine-row-")).toEqual([
     "harness-policy-default-machine-row-none",
     "harness-policy-default-machine-row-here",
     "harness-policy-default-machine-row-nuc",
+    "harness-policy-default-machine-row-studio",
   ]);
+  // An unreachable machine says so beside an inert Make default.
+  expect(text(get(root, "harness-policy-default-machine-row-studio"))).toBe(
+    "studio unreachable Make default",
+  );
+  expect(get(root, "harness-policy-default-machine-studio").click).toBe(undefined);
+  expect(text(get(root, "harness-policy-default-machine-row-nuc"))).toBe(
+    "nuc Not enabled Make default",
+  );
   get(root, "harness-policy-machine-nuc").click!({}, ctx.cx);
   setPolicyOutput(policyOutput({ revision: 5, source: "configured" }));
   get(render(), "harness-policy-save").click!({}, ctx.cx);

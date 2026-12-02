@@ -49,7 +49,8 @@ import {
   roleWithAdded,
   roleWithModel,
   roleWithRemoved,
-  roleWithRenamed,
+  roleWithEdited,
+  validRoleDescription,
   sameHarnessSelection,
   backlogIds,
   idLinkTarget,
@@ -844,27 +845,44 @@ test("modelChoices filters model IDs by a case-insensitive substring and sorts t
   expect(modelChoices(models, "gemini")).toEqual([]);
 });
 
-test("role edits preserve model assignments and reject duplicate or invalid names", () => {
-  const added = roleWithAdded(LEGACY, "security-reviewer");
+test("role edits preserve model assignments, require a new role's description and reject bad names", () => {
+  const added = roleWithAdded(LEGACY, "security-reviewer", "Reviews changes for security risks.");
   expect(added?.roles.at(-1)).toEqual({
     name: "security-reviewer",
+    description: "Reviews changes for security risks.",
     models: { pi: undefined, claude: undefined },
   });
-  expect(roleWithAdded(LEGACY, "reviewer")).toBeUndefined();
-  expect(roleWithAdded(LEGACY, "Bad Role")).toBeUndefined();
+  expect(roleWithAdded(LEGACY, "security-reviewer", "")).toBeUndefined();
+  expect(roleWithAdded(LEGACY, "security-reviewer", " padded")).toBeUndefined();
+  expect(roleWithAdded(LEGACY, "reviewer", "Reviews.")).toBeUndefined();
+  expect(roleWithAdded(LEGACY, "Bad Role", "Reviews.")).toBeUndefined();
   const mapped = roleWithModel(added!, "security-reviewer", "pi", "openai/gpt-5");
   expect(mapped.roles.at(-1)?.models).toEqual({ pi: "openai/gpt-5", claude: undefined });
-  const renamed = roleWithRenamed(mapped, "security-reviewer", "security");
+  const renamed = roleWithEdited(mapped, "security-reviewer", "security", undefined);
   expect(renamed?.roles.at(-1)).toEqual({
     name: "security",
+    description: undefined,
     models: { pi: "openai/gpt-5", claude: undefined },
   });
-  expect(roleWithRenamed(renamed!, "security", "reviewer")).toBeUndefined();
+  expect(
+    roleWithEdited(renamed!, "security", "security", "Audits.")?.roles.at(-1)?.description,
+  ).toBe("Audits.");
+  expect(roleWithEdited(renamed!, "security", "reviewer", undefined)).toBeUndefined();
+  expect([validRoleDescription("One line."), validRoleDescription("x".repeat(401))]).toEqual([
+    true,
+    false,
+  ]);
   expect(roleWithRemoved(renamed!, "security").roles.map((role) => role.name)).toEqual(
     LEGACY.roles.map((role) => role.name),
   );
   expect(
     sameHarnessSelection(LEGACY, { ...LEGACY, roles: roleWithRemoved(LEGACY, "retro").roles }),
+  ).toBe(false);
+  expect(
+    sameHarnessSelection(
+      added!,
+      roleWithEdited(added!, "security-reviewer", "security-reviewer", "Other.")!,
+    ),
   ).toBe(false);
 });
 

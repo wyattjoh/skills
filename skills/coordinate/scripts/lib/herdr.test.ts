@@ -10,6 +10,7 @@ import {
   execOn,
   get,
   isAgent,
+  machineList,
   machineNames,
   newSpace,
   parseGet,
@@ -53,6 +54,10 @@ describe("machineNames", () => {
       ),
     );
     expect(await runWith(machineNames(), fake.layer)).toEqual(["strix", "nuc"]);
+    expect(await runWith(machineList(), fake.layer)).toEqual([
+      { name: "strix", state: "connected" },
+      { name: "nuc", state: "disconnected" },
+    ]);
   });
 });
 

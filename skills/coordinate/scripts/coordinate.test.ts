@@ -1450,7 +1450,11 @@ eachBackend("coordinate CLI harness policy", () => {
       },
       reenabledBy: [],
     });
-    expect(legacy.machines).toEqual({ local: FAKE_CORE, others: ["strix"] });
+    expect(legacy.machines).toEqual({
+      local: FAKE_CORE,
+      others: ["strix"],
+      states: { strix: "connected" },
+    });
 
     const global = run(
       [

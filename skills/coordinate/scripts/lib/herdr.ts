@@ -285,16 +285,21 @@ export const coreName = Effect.fn("hc.coreName")(function* () {
 
 const MachineList = Schema.Struct({
   machines: Schema.Array(
-    Schema.Struct({ name: Schema.String, temporary: Schema.optionalKey(Schema.Boolean) }),
+    Schema.Struct({
+      name: Schema.String,
+      state: Schema.optionalKey(Schema.String),
+      temporary: Schema.optionalKey(Schema.Boolean),
+    }),
   ),
 });
 
 /**
- * The other Herdr machines this core knows, connected or not. A temporary machine (a throwaway
- * peer Herdr keeps listing after its host is gone) is left out, as Herdr's own machine list does.
- * @returns Their Herdr machine names, as `hc machine ls` lists them.
+ * The other Herdr machines this core knows, connected or not, with their connection state. A
+ * temporary machine (a throwaway peer Herdr keeps listing after its host is gone) is left out, as
+ * Herdr's own machine list does.
+ * @returns Each machine's name and state ("unknown" when Herdr gives none).
  */
-export const machineNames = Effect.fn("hc.machineNames")(function* () {
+export const machineList = Effect.fn("hc.machineList")(function* () {
   const listed = yield* decodeJson(
     MachineList,
     "hc machine ls",
@@ -302,7 +307,15 @@ export const machineNames = Effect.fn("hc.machineNames")(function* () {
   );
   return listed.machines
     .filter((machine) => machine.temporary !== true)
-    .map((machine) => machine.name);
+    .map((machine) => ({ name: machine.name, state: machine.state ?? "unknown" }));
+});
+
+/**
+ * The other Herdr machines this core knows, connected or not, temporary ones left out.
+ * @returns Their Herdr machine names, as `hc machine ls` lists them.
+ */
+export const machineNames = Effect.fn("hc.machineNames")(function* () {
+  return (yield* machineList()).map((machine) => machine.name);
 });
 
 /**

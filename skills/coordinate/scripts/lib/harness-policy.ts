@@ -37,10 +37,12 @@ export type MachineSelection = {
 };
 
 /**
- * A delegate role and the optional model selected for each supported harness.
+ * A delegate role, the optional model selected for each supported harness, and an optional
+ * description telling a coordinator when to choose it.
  */
 export type DelegateRole = {
   name: string;
+  description?: string;
   models: Record<DelegateHarness, string | undefined>;
 };
 
@@ -125,6 +127,11 @@ export type HarnessReenable = {
 export type KnownMachines = {
   local: string | null;
   others: string[];
+  /**
+   * Each other machine's connection state as Herdr reports it (connected, disconnected,
+   * unreachable).
+   */
+  states: Record<string, string>;
 };
 
 /**
@@ -191,6 +198,39 @@ const defaultRoles = (): DelegateRole[] =>
  */
 export const validDelegateRoleName = (name: string): boolean =>
   name.length <= 32 && ROLE_NAME.test(name);
+
+/**
+ * The longest role description the policy stores.
+ */
+export const ROLE_DESCRIPTION_MAX = 400;
+
+/**
+ * Whether a value can be stored as a role description: one line of trimmed text.
+ * @param value Candidate description.
+ * @returns True for 1 to ROLE_DESCRIPTION_MAX characters without control characters.
+ */
+export const validDelegateRoleDescription = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length <= ROLE_DESCRIPTION_MAX &&
+  value.trim() === value &&
+  !hasControlCharacter(value);
+
+/**
+ * Roles as a coordinator reads them when choosing one: each name with its description.
+ * @param roles The scope's roles.
+ * @returns One line per role, or "none".
+ */
+export const rolesText = (roles: readonly DelegateRole[]): string =>
+  roles.length === 0
+    ? "none"
+    : roles.some((role) => role.description !== undefined)
+      ? roles
+          .map((role) =>
+            role.description === undefined ? role.name : `${role.name} (${role.description})`,
+          )
+          .join("; ")
+      : roles.map((role) => role.name).join(", ");
 
 /**
  * Without a machine policy every machine is allowed and a launch starts on the coordinator's own.
@@ -278,13 +318,18 @@ const validateRoles = (value: unknown, context: string): DelegateRole[] => {
   const names = new Set<string>();
   return value.map((candidate, index) => {
     const entry = `${context}[${index}]`;
-    if (!isRecord(candidate) || !hasOnlyKeys(candidate, ["name", "models"]))
-      throw new Error(`${entry} must have only name and models`);
+    if (!isRecord(candidate) || !hasOnlyKeys(candidate, ["name", "description", "models"]))
+      throw new Error(`${entry} must have only name, description and models`);
     const name = candidate.name;
     if (typeof name !== "string" || !validDelegateRoleName(name))
       throw new Error(`${entry}.name must be a lowercase kebab-case role name`);
     if (names.has(name)) throw new Error(`${context} contains duplicate role ${name}`);
     names.add(name);
+    const description = candidate.description;
+    if (description !== undefined && !validDelegateRoleDescription(description))
+      throw new Error(
+        `${entry}.description must be 1 to ${ROLE_DESCRIPTION_MAX} characters of one-line text`,
+      );
     if (!isRecord(candidate.models) || !hasOnlyKeys(candidate.models, HARNESS_ORDER))
       throw new Error(`${entry}.models must contain only supported harnesses`);
     const models: DelegateRole["models"] = { pi: undefined, claude: undefined };
@@ -304,7 +349,7 @@ const validateRoles = (value: unknown, context: string): DelegateRole[] => {
         );
       models[harness] = model;
     }
-    return { name, models };
+    return description === undefined ? { name, models } : { name, description, models };
   });
 };
 
@@ -509,7 +554,7 @@ const policyOf = (state: HarnessPolicyDocument, domain: string): EffectiveHarnes
   };
 };
 
-const NO_KNOWN_MACHINES: KnownMachines = { local: null, others: [] };
+const NO_KNOWN_MACHINES: KnownMachines = { local: null, others: [], states: {} };
 
 const viewOf = (
   config: Config,
@@ -563,6 +608,16 @@ const reenableText = (harnesses: DelegateHarness[], machines: MachineReenable): 
 const resetCommand = (domain: string, revision: number): string =>
   `coordinate harness-policy domain-reset ${domain} --expected-revision ${revision}`;
 
+// A role line per role once any role is described, so a coordinator choosing --role reads why
+// each exists.
+const roleLines = (roles: readonly DelegateRole[]): string[] =>
+  roles.every((role) => role.description === undefined)
+    ? []
+    : roles.map(
+        (role) =>
+          `  role ${role.name}: ${role.description ?? "no description"} (${DELEGATE_HARNESSES.map((harness) => `${harness} ${role.models[harness] ?? "default"}`).join(", ")})`,
+      );
+
 const renderView = (view: HarnessPolicyView, json: boolean): string[] => {
   if (json) return [JSON.stringify(view, null, 2)];
   const lines = [
@@ -572,6 +627,7 @@ const renderView = (view: HarnessPolicyView, json: boolean): string[] => {
   if (view.domain) {
     lines.push(
       `domain ${view.domain.name} (${view.domain.mode}): ${selectionText(view.domain.effective)}`,
+      ...roleLines(view.domain.effective.roles),
     );
     if (view.domain.override) lines.push(`  replacement: ${selectionText(view.domain.override)}`);
     if (view.domain.reenabled.length > 0 || view.domain.reenabledMachines.length > 0)
@@ -580,6 +636,7 @@ const renderView = (view: HarnessPolicyView, json: boolean): string[] => {
       );
     return lines;
   }
+  lines.push(...roleLines(view.global.policy.roles));
   for (const entry of view.global.reenabledBy)
     lines.push(
       `note: ${entry.domain} keeps ${reenableText(entry.harnesses, entry.machines)} via its replacement; reset with ${resetCommand(entry.domain, view.revision)}`,
@@ -731,10 +788,12 @@ export const modelForRole = (
  */
 export const knownMachines = Effect.fn("knownMachines")(function* () {
   const local = yield* localMachine().pipe(Effect.catch(() => Effect.succeed(null)));
-  const others = yield* hc.machineNames().pipe(Effect.catch(() => Effect.succeed([])));
+  const listed = yield* hc.machineList().pipe(Effect.catch(() => Effect.succeed([])));
+  const others = listed.filter((machine) => machine.name !== local);
   return {
     local,
-    others: others.filter((name) => name !== local).toSorted(),
+    others: others.map((machine) => machine.name).toSorted(),
+    states: Object.fromEntries(others.map((machine) => [machine.name, machine.state])),
   } satisfies KnownMachines;
 });
 
