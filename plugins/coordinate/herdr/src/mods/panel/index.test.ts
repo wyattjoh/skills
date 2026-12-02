@@ -23,6 +23,7 @@ import {
   text,
   typeInto,
   useRenderer,
+  walk,
 } from "@wyattjoh/herdr-dev/test/renderer";
 import type { Node } from "@wyattjoh/herdr-dev/test/renderer";
 import { BUTTON_STYLE, CARD, HERDR_ICONS, PANEL } from "@wyattjoh/herdr-ui";
@@ -4827,12 +4828,12 @@ test("model discovery uses the newly selected domain's first owned boundary", as
   );
   setPolicyOutput(policyOutput({ revision: 4, domain: "alpha" }));
   const { ctx, view } = await mountDialog("alpha");
-  view.setPolicyModelMenu("reviewer", "pi", ctx.cx);
+  view.setPolicyModelMenu("reviewer", "pi", true, ctx.cx);
   await settle();
   view.selectPolicyDomain("beta", ctx.cx);
   setPolicyOutput(policyOutput({ revision: 4, domain: "beta" }));
   await settle();
-  view.setPolicyModelMenu("reviewer", "pi", ctx.cx);
+  view.setPolicyModelMenu("reviewer", "pi", true, ctx.cx);
   await settle();
   expect(policyWrites().filter((args) => args.includes("models"))).toEqual([
     ["harness-policy", "models", "--cwd", "/repo/alpha", "--json"],
@@ -4867,6 +4868,27 @@ test("validates canonical policy views and classifies stale and older CLI errors
   );
 });
 
+// A role's model picker: the Popover built as `Popover.new(<id>)`, which keeps its id as ctor.
+const modelPicker = (root: Parameters<typeof walk>[0], role: string, harness: string) => {
+  const found = walk(root).find(
+    (node) => node.styles.ctor === `harness-policy-role-${role}-${harness}-picker`,
+  );
+  if (found === undefined) throw new Error(`no model picker for ${role} ${harness}`);
+  return found;
+};
+
+// Open a role's model picker as its Popover does when the trigger is pressed.
+const openModelMenu = (
+  root: ReturnType<typeof get>,
+  role: string,
+  harness: string,
+  ctx: { cx: unknown },
+) =>
+  (modelPicker(root, role, harness).styles.on_open_change as (open: boolean, cx: unknown) => void)(
+    true,
+    ctx.cx,
+  );
+
 // What the CLI is asked to write for a selection, built by the same command the panel uses.
 const setArgs = (domain: string | undefined, selection: PolicySelection, revision: number) =>
   policyCommandArgs(
@@ -4878,7 +4900,7 @@ const showArgs = (domain?: string) =>
     : ["harness-policy", "show", "--domain", domain, "--json"];
 const policyWrites = () => harnessPolicyCalls().map(({ args }) => policyCommandArgs(args));
 
-test("the Global pane lists enabled harnesses as switches and the default as a segmented picker", async () => {
+test("the Global pane lists each harness on its own row with a switch, and the default as Make default buttons", async () => {
   setPolicyOutput(policyOutput({ revision: 4 }));
   const { render } = await mountDialog(undefined);
   const root = render();
@@ -4896,8 +4918,16 @@ test("the Global pane lists enabled harnesses as switches and the default as a s
   expect(get(root, "harness-policy-enabled-claude").styles.bg).toBe(theme().accent);
   expect(get(root, "harness-policy-enabled-codex").styles.bg).toBe(theme().hover);
   expect(get(root, "harness-policy-enabled-codex").click).toBe(undefined);
-  expect(get(root, "harness-policy-default-none").styles.bg).toBe(theme().accent);
-  expect(get(root, "harness-policy-default-pi").styles.bg).toBe(theme().surface);
+  expect(ids(root, "harness-policy-enabled-row-")).toEqual([
+    "harness-policy-enabled-row-pi",
+    "harness-policy-enabled-row-claude",
+    "harness-policy-enabled-row-codex",
+  ]);
+  expect(text(get(root, "harness-policy-row-default"))).toBe(
+    "Default harness Used when a delegate is launched without naming a harness. Only enabled harnesses can be the default. No default Default Pi Make default Claude Code Make default",
+  );
+  expect(get(root, "harness-policy-default-none").click).toBe(undefined);
+  expect(get(root, "harness-policy-default-pi").click).toBeDefined();
 });
 
 test("a switch edits the draft only: nothing is written and Save lights up until it is pressed", async () => {
@@ -4951,8 +4981,25 @@ test("manages roles and per-harness model mappings through the revision-checked 
     "harness-policy-role-implementer",
   );
 
-  get(root, "harness-policy-role-reviewer-pi-trigger").click!({}, ctx.cx);
+  expect(text(get(root, "harness-policy-role-reviewer"))).toBe(
+    "reviewer Rename Remove Pi Harness default Claude Code Harness default",
+  );
+  expect(ids(root, "harness-policy-role-reviewer-pi-options")).toEqual([]);
+  openModelMenu(root, "reviewer", "pi", ctx);
   await settle();
+  root = render();
+  expect(modelPicker(root, "reviewer", "pi").styles.open).toBe(true);
+  expect(modelPicker(root, "reviewer", "pi").styles.anchor).toBe("top_right");
+  expect(ids(root, "harness-policy-role-reviewer-pi-").filter((id) => id.includes("/"))).toEqual([
+    "harness-policy-role-reviewer-pi-anthropic/claude-sonnet-4",
+    "harness-policy-role-reviewer-pi-openai/gpt-5",
+  ]);
+  typeInto(view.policyModelFilterInput as never, "GPT", ctx.cx);
+  root = render();
+  expect(text(get(root, "harness-policy-role-reviewer-pi-list"))).toBe("openai/gpt-5");
+  typeInto(view.policyModelFilterInput as never, "gemini", ctx.cx);
+  expect(text(get(render(), "harness-policy-role-reviewer-pi-list"))).toBe("No models match.");
+  typeInto(view.policyModelFilterInput as never, "", ctx.cx);
   root = render();
   expect(policyWrites().filter((args) => args.includes("models"))).toEqual([
     ["harness-policy", "models", "--cwd", "/Users/test", "--json"],
@@ -4998,12 +5045,13 @@ test("turning off the default's harness clears the default in the draft, and onl
   const { ctx, render } = await mountDialog(undefined);
   get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
   let root = render();
-  expect(get(root, "harness-policy-default-none").styles.bg).toBe(theme().accent);
+  expect(text(get(root, "harness-policy-default-none"))).toBe("Default");
   expect(get(root, "harness-policy-default-pi").click).toBe(undefined);
   expect(get(root, "harness-policy-default-claude").click).toBeDefined();
   get(root, "harness-policy-default-claude").click!({}, ctx.cx);
   root = render();
-  expect(get(root, "harness-policy-default-claude").styles.bg).toBe(theme().accent);
+  expect(text(get(root, "harness-policy-default-claude"))).toBe("Default");
+  expect(text(get(root, "harness-policy-default-none"))).toBe("Make default");
   get(root, "harness-policy-save").click!({}, ctx.cx);
   await settle();
   expect(policyWrites()[1]).toEqual(
@@ -5043,7 +5091,7 @@ test("turning Inherit global on previews the global policy the domain will use",
   get(render(), "harness-policy-inherit-toggle").click!({}, ctx.cx);
   const root = render();
   expect(get(root, "harness-policy-enabled-pi").styles.bg).toBe(theme().accent);
-  expect(get(root, "harness-policy-default-none").styles.bg).toBe(theme().accent);
+  expect(text(get(root, "harness-policy-default-none"))).toBe("Default");
   expect(get(root, "harness-policy-enabled-pi").click).toBe(undefined);
 });
 
@@ -5057,7 +5105,7 @@ test("the machine rows edit Any machine, each known machine and the default, and
   );
   expect(get(root, "harness-policy-machines-any").styles.bg).toBe(theme().accent);
   expect(get(root, "harness-policy-machine-nuc").click).toBe(undefined);
-  expect(get(root, "harness-policy-default-machine-none").styles.bg).toBe(theme().accent);
+  expect(text(get(root, "harness-policy-default-machine-none"))).toBe("Default");
 
   get(root, "harness-policy-machines-any").click!({}, ctx.cx);
   get(render(), "harness-policy-machine-here").click!({}, ctx.cx);
@@ -5066,7 +5114,8 @@ test("the machine rows edit Any machine, each known machine and the default, and
   expect(get(root, "harness-policy-machines-any").styles.bg).toBe(theme().hover);
   expect(get(root, "harness-policy-machine-here").styles.bg).toBe(theme().hover);
   expect(get(root, "harness-policy-machine-nuc").styles.bg).toBe(theme().accent);
-  expect(get(root, "harness-policy-default-machine-nuc").styles.bg).toBe(theme().accent);
+  expect(text(get(root, "harness-policy-default-machine-nuc"))).toBe("Default");
+  expect(text(get(root, "harness-policy-default-machine-here"))).toBe("Make default");
   expect(get(root, "harness-policy-default-machine-here").click).toBe(undefined);
 
   setPolicyOutput(policyOutput({ revision: 5, source: "configured" }));
@@ -5077,6 +5126,36 @@ test("the machine rows edit Any machine, each known machine and the default, and
     setArgs(undefined, { ...LEGACY_POLICY, machines: { enabled: ["nuc"], default: "nuc" } }, 4),
     showArgs(),
   ]);
+});
+
+test("machines Herdr no longer lists are not offered, and a machine edit drops them from the draft", async () => {
+  const machines = { enabled: ["here", "gone"], default: "gone" };
+  setPolicyOutput(
+    policyOutput({ revision: 4, source: "configured", global: { ...LEGACY_POLICY, machines } }),
+  );
+  const { ctx, render } = await mountDialog(undefined);
+  get(render(), "harness-policy-nav-machines").click!({}, ctx.cx);
+  const root = render();
+  expect(ids(root, "harness-policy-machine-row-")).toEqual([
+    "harness-policy-machine-row-here",
+    "harness-policy-machine-row-nuc",
+  ]);
+  expect(ids(root, "harness-policy-default-machine-row-")).toEqual([
+    "harness-policy-default-machine-row-none",
+    "harness-policy-default-machine-row-here",
+    "harness-policy-default-machine-row-nuc",
+  ]);
+  get(root, "harness-policy-machine-nuc").click!({}, ctx.cx);
+  setPolicyOutput(policyOutput({ revision: 5, source: "configured" }));
+  get(render(), "harness-policy-save").click!({}, ctx.cx);
+  await settle();
+  expect(policyWrites()[1]).toEqual(
+    setArgs(
+      undefined,
+      { ...LEGACY_POLICY, machines: { enabled: ["here", "nuc"], default: null } },
+      4,
+    ),
+  );
 });
 
 test("a domain pane starts inherited: Inherit global is on, the other rows and Save are inert", async () => {
@@ -5447,7 +5526,7 @@ test("the dialog reloads when the state-directory watcher sees the policy file",
   await settle();
   const root = render();
   expect(text(get(root, "harness-policy-source"))).toBe("Global policy");
-  expect(get(root, "harness-policy-default-claude").styles.bg).toBe(theme().accent);
+  expect(text(get(root, "harness-policy-default-claude"))).toBe("Default");
 });
 
 test("the sidebar has navigation for each policy page, and the scope dropdown lists Global then every domain", async () => {
@@ -5457,9 +5536,7 @@ test("the sidebar has navigation for each policy page, and the scope dropdown li
   const { ctx, render, view } = await mountDialog(undefined);
   expect(view.policyDomains).toEqual(["alpha", "beta"]);
   let root = render();
-  expect(text(get(root, "harness-policy-nav"))).toBe(
-    "Backlog Harnesses Agents and models Machines",
-  );
+  expect(text(get(root, "harness-policy-nav"))).toBe("Backlog Harnesses Agents Machines");
   await settle();
   expect(get(root, "harness-policy-nav").styles.w).toBe(190);
   expect(get(root, "harness-policy-nav-harness").styles.bg).toBe(theme().raised);
@@ -5506,7 +5583,7 @@ test("each policy page raises its sidebar entry, isolates content, and keeps the
     },
     {
       nav: "harness-policy-nav-agents",
-      heading: "AGENTS AND MODELS Global",
+      heading: "AGENTS Global",
       content: "harness-policy-role-heading",
       other: ["harness-policy-row-enabled", "harness-policy-row-machines"],
     },
@@ -5763,7 +5840,7 @@ test("the dialog is Finbar-sized and drawn as a sidebar beside a scrolling pane"
   });
   expect([HARNESS_DIALOG.width, HARNESS_DIALOG.height]).toEqual([880, 620]);
   expect(get(root, "harness-policy-pane").styles.px).toBe(28);
-  expect(get(root, "harness-policy-row-enabled").styles.border_b).toBe(1);
+  expect(get(root, "harness-policy-enabled-row-pi").styles.border_b).toBe(1);
 });
 
 test("the dialog copy reads only its policy and domain names, and starts nothing under herdr-app check", async () => {

@@ -87,6 +87,7 @@ import {
   seedHarnessPolicyDraft,
   machineChoices,
   machinesWithAny,
+  machinesWithin,
   machinesWithDefault,
   machinesWithToggle,
   overridingDomains,
@@ -337,6 +338,8 @@ export default class Panel extends View {
   policyRenamingRole: string | undefined;
   policyRoleError: string | undefined;
   policyCustomModelInput: InputState | undefined;
+  // The open model picker's filter field, emptied each time a picker opens.
+  policyModelFilterInput: InputState | undefined;
   // The domains the dialog's picker lists, which of them have their own saved override, and
   // whether that menu is open.
   policyDomains: string[] = [];
@@ -470,6 +473,8 @@ export default class Panel extends View {
       this.policyCustomModelInput.on("submit", (_event, submitted) =>
         this.applyCustomPolicyModel(submitted),
       );
+      this.policyModelFilterInput = InputState.new({ placeholder: "Filter models" });
+      this.policyModelFilterInput.on("change", (_event, changed) => changed.notify());
       if (checking()) return;
       this.policyDialogFocus.focus();
       this.loadPolicyDialog(cx);
@@ -2778,22 +2783,28 @@ export default class Panel extends View {
     const draft = this.editablePolicyDraft(domain);
     const view = this.policyViewFor(domain);
     if (draft === undefined || draft.inherit || view === undefined) return;
-    const machines = change(
-      draft.selection.machines,
-      machineChoices(view.machines, draft.selection.machines),
-    );
+    const choices = machineChoices(view.machines);
+    const machines = change(machinesWithin(draft.selection.machines, choices), choices);
     if (machines === draft.selection.machines) return;
     this.storePolicyDraft({ ...draft, selection: { ...draft.selection, machines } }, cx);
   }
 
-  setPolicyModelMenu(role: string, harness: DelegateHarness, cx: Context) {
-    if (this.harnessPolicyBusy || this.policyConflict(this.target())) return;
+  // A role's model picker opens or closes as its Popover asks; opening one closes any other and
+  // starts it with an empty filter.
+  setPolicyModelMenu(role: string, harness: DelegateHarness, open: boolean, cx: Context) {
     const current = this.policyModelMenu;
-    this.policyModelMenu =
-      current?.role === role && current.harness === harness ? undefined : { role, harness };
-    if (this.policyModelMenu !== undefined) this.loadHarnessModelCatalog(cx);
+    const shown = current?.role === role && current.harness === harness;
+    if (!open) {
+      if (shown) this.closePolicyModelMenu(cx);
+      return;
+    }
+    if (shown || this.harnessPolicyBusy || this.policyConflict(this.target())) return;
+    this.policyModelMenu = { role, harness };
+    this.loadHarnessModelCatalog(cx);
     this.policyRoleError = undefined;
     this.policyCustomModelInput?.set_value("");
+    this.policyModelFilterInput?.set_value("");
+    this.policyModelFilterInput?.focus();
     cx.notify();
   }
 
@@ -3074,6 +3085,7 @@ export default class Panel extends View {
       renamingRole: this.policyRenamingRole,
       roleError: this.policyRoleError,
       customModelInput: this.policyCustomModelInput,
+      modelFilterInput: this.policyModelFilterInput,
       selectGlobal: (cx) => this.selectPolicyDomain(undefined, cx),
       selectDomain: (name, cx) => this.selectPolicyDomain(name, cx),
       setDomainMenuOpen: (open, cx) => this.setPolicyDomainMenuOpen(open, cx),
@@ -3090,7 +3102,7 @@ export default class Panel extends View {
         this.editPolicyMachines(domain, (machines) => machinesWithToggle(machines, name), cx),
       setDefaultMachine: (name, cx) =>
         this.editPolicyMachines(domain, (machines) => machinesWithDefault(machines, name), cx),
-      setModelMenu: (role, harness, cx) => this.setPolicyModelMenu(role, harness, cx),
+      setModelMenu: (role, harness, open, cx) => this.setPolicyModelMenu(role, harness, open, cx),
       closeModelMenu: (cx) => this.closePolicyModelMenu(cx),
       setRoleModel: (role, harness, model, cx) => this.setPolicyRoleModel(role, harness, model, cx),
       beginRenameRole: (role, cx) => this.beginPolicyRoleRename(role, cx),

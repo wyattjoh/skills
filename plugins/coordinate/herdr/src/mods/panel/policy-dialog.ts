@@ -5,13 +5,13 @@
 // its pieces rather than importing them. The editor's state and CLI calls live in the panel View.
 import { div, svg } from "gpui-kit";
 import type { Context, Element, FocusHandle } from "gpui-kit";
-import { Input } from "gpui-base";
+import { Input, Popover } from "gpui-base";
 import type { InputState } from "gpui-base";
 import { h_flex, v_flex } from "gpui-base";
 import { HERDR_ICONS, MENU, TEXT, menuPanel, menuRow } from "@wyattjoh/herdr-ui";
 import type { Theme } from "@wyattjoh/herdr-ui";
 import { GLOBE_ICON, HARNESS_DIALOG } from "./look.ts";
-import { harnessPolicyNotices, machineChoices } from "./model.ts";
+import { harnessPolicyNotices, machineChoices, modelChoices } from "./model.ts";
 import type {
   DelegateHarness,
   DelegateRole,
@@ -59,6 +59,7 @@ export type HarnessPolicyEditorModel = {
   renamingRole: string | undefined;
   roleError: string | undefined;
   customModelInput: InputState | undefined;
+  modelFilterInput: InputState | undefined;
   selectGlobal: (cx: Context) => void;
   selectDomain: (domain: string, cx: Context) => void;
   setDomainMenuOpen: (open: boolean, cx: Context) => void;
@@ -68,7 +69,7 @@ export type HarnessPolicyEditorModel = {
   setAnyMachine: (any: boolean, cx: Context) => void;
   toggleMachine: (name: string, cx: Context) => void;
   setDefaultMachine: (name: string | null, cx: Context) => void;
-  setModelMenu: (role: string, harness: DelegateHarness, cx: Context) => void;
+  setModelMenu: (role: string, harness: DelegateHarness, open: boolean, cx: Context) => void;
   closeModelMenu: (cx: Context) => void;
   setRoleModel: (
     role: string,
@@ -148,6 +149,11 @@ const SETTINGS = {
   scopeMenuWidth: 220,
   scopeMenuTop: 58,
   scopeLabelWidth: 180,
+  listIndent: 12,
+  listPaddingY: 9,
+  listText: 13.5,
+  modelMenuWidth: 300,
+  modelTriggerWidth: 240,
 } as const;
 
 // The uppercase dim label that opens the right pane.
@@ -220,44 +226,77 @@ const settingsSwitch = (
         .bg(checked ? t.accent_foreground : t.muted),
     );
 
-// A switch with its harness name beside it, for the enabled-harnesses row.
-const harnessSwitch = (
+// A setting that holds a list: its title and dim description, then one row per entry beneath.
+const section = (
+  t: Theme,
+  id: string,
+  title: string,
+  about: string,
+  entries: readonly Element[],
+): Element =>
+  v_flex()
+    .id(id)
+    .w_full()
+    .child(
+      v_flex()
+        .gap(3)
+        .pt(SETTINGS.rowPaddingY)
+        .pb(SETTINGS.listPaddingY)
+        .border_b(1)
+        .border_color(t.border)
+        .child(div().text_size(SETTINGS.rowTitle).text_color(t.foreground).child(title))
+        .child(
+          div()
+            .text_size(SETTINGS.rowAbout)
+            .line_height(SETTINGS.rowAboutLine)
+            .text_color(t.dim)
+            .child(about),
+        ),
+    )
+    .children(entries);
+
+// One entry of a section: its name (and an optional dim note), with its control at the right.
+const listRow = (
   t: Theme,
   id: string,
   label: string,
-  checked: boolean,
-  onClick: ((cx: Context) => void) | undefined,
-  note: string | undefined,
+  control: Element,
+  note: string | undefined = undefined,
 ): Element =>
   h_flex()
-    .id(`${id}-group`)
-    .gap(8)
+    .id(id)
+    .w_full()
+    .gap(SETTINGS.rowGap)
+    .pl(SETTINGS.listIndent)
+    .py(SETTINGS.listPaddingY)
     .items_center()
-    .child(div().text_size(SETTINGS.segmentText).text_color(t.dim).child(label))
-    .child(settingsSwitch(t, id, checked, onClick))
+    .border_b(1)
+    .border_color(t.border)
+    .child(
+      div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_size(SETTINGS.listText)
+        .text_color(t.foreground)
+        .child(label),
+    )
     .when(note !== undefined, (el) =>
-      el.child(div().text_size(SETTINGS.segmentText).text_color(t.dim).child(note!)),
-    );
+      el.child(div().flex_none().text_size(SETTINGS.segmentText).text_color(t.dim).child(note!)),
+    )
+    .child(control);
 
-// One segment of a segmented picker: the chosen one is filled with the accent.
-const segment = (
+// The Default tag on the entry a single choice has picked, in the scope menu's Override style.
+const defaultBadge = (t: Theme, id: string): Element =>
+  div().id(id).flex_none().text_size(TEXT.label).text_color(t.accent).child("Default");
+
+// A single-choice entry's control: the Default tag on the chosen one, Make default on the rest.
+const defaultControl = (
   t: Theme,
   id: string,
-  label: string,
-  selected: boolean,
+  chosen: boolean,
   onClick: ((cx: Context) => void) | undefined,
-): Element =>
-  div()
-    .id(id)
-    .px(SETTINGS.segmentPaddingX)
-    .py(SETTINGS.segmentPaddingY)
-    .rounded(SETTINGS.segmentRadius)
-    .text_size(SETTINGS.segmentText)
-    .text_color(selected ? t.accent_foreground : t.dim)
-    .bg(selected ? t.accent : t.surface)
-    .when(onClick === undefined && !selected, (el) => el.opacity(INERT_OPACITY))
-    .when(onClick !== undefined, (el) => el.cursor_pointer().on_click((_event, cx) => onClick!(cx)))
-    .child(label);
+): Element => (chosen ? defaultBadge(t, id) : settingsAction(t, id, "Make default", onClick));
 
 // Finbar's settings action: a bordered raised button.
 const settingsAction = (
@@ -339,6 +378,13 @@ const policyInput = (t: Theme, id: string, state: InputState | undefined): Eleme
       el.child(Input.new(state!).h_full().text_size(SETTINGS.segmentText)),
     );
 
+// A dim or failure line inside the model menu.
+const menuNote = (t: Theme, id: string, message: string, color: `#${string}`): Element =>
+  div().id(id).py(6).text_color(color).child(message);
+
+// A role's model picker: a bordered trigger naming the model, and a menu floating above the page
+// (a Popover, so it scrolls on its own and shifts nothing) with a filter field over the harness's
+// models, sorted. The Popover owns the press on its trigger; the trigger has no click of its own.
 const roleModelPicker = (
   t: Theme,
   model: HarnessPolicyEditorModel,
@@ -346,15 +392,48 @@ const roleModelPicker = (
   harness: DelegateHarness,
   editable: boolean,
 ): Element => {
+  const id = `harness-policy-role-${role.name}-${harness}`;
   const catalogState = model.modelCatalog;
   const options =
     catalogState.kind === "loaded" ? catalogState.catalog.harnesses[harness] : undefined;
   const open = model.modelMenu?.role === role.name && model.modelMenu.harness === harness;
   const selected = role.models[harness];
   const harnessLabel = HARNESS_LABELS[harness];
-  const option = (id: string, label: string, value: string | undefined): Element =>
+  const trigger = h_flex()
+    .id(`${id}-trigger`)
+    .flex_none()
+    .w(SETTINGS.modelTriggerWidth)
+    .gap(8)
+    .items_center()
+    .px(SETTINGS.actionPaddingX)
+    .py(SETTINGS.actionPaddingY)
+    .rounded(SETTINGS.actionRadius)
+    .border_1()
+    .border_color(t.border)
+    .bg(t.raised ?? t.selected)
+    .text_size(SETTINGS.actionText)
+    .text_color(editable ? t.foreground : t.dim)
+    .when(editable, (el) => el.cursor_pointer().hover((style) => style.bg(t.hover)))
+    .child(
+      div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .child(selected ?? "Harness default"),
+    )
+    .child(
+      svg(HERDR_ICONS.chevronDown)
+        .size(SETTINGS.entryIcon - 3)
+        .text_color(t.dim),
+    );
+  if (!editable) return trigger;
+  const query = open ? (model.modelFilterInput?.value() ?? "") : "";
+  const needle = query.trim().toLowerCase();
+  const matches = modelChoices(options?.models ?? [], query);
+  const showDefault = "harness default".includes(needle);
+  const option = (optionId: string, label: string, value: string | undefined): Element =>
     menuRow(t, {
-      id,
+      id: optionId,
       label,
       selected: value === selected,
       onClick: (cx) => {
@@ -362,81 +441,56 @@ const roleModelPicker = (
         model.closeModelMenu(cx);
       },
     });
-  return v_flex()
-    .id(`harness-policy-role-${role.name}-${harness}-picker`)
-    .flex_1()
-    .min_w(0)
+  const status =
+    catalogState.kind === "loading"
+      ? [menuNote(t, `${id}-loading`, "Loading models…", t.dim)]
+      : catalogState.kind === "error"
+        ? [menuNote(t, `${id}-error`, catalogState.message, t.blocked)]
+        : options?.error
+          ? [menuNote(t, `${id}-error`, options.error, t.blocked)]
+          : matches.length === 0 && !showDefault
+            ? [menuNote(t, `${id}-empty`, "No models match.", t.dim)]
+            : [];
+  const menu = menuPanel(t, SETTINGS.modelMenuWidth, MENU.padding)
+    .id(`${id}-options`)
+    .role("menu")
+    .accessibility_label(`${role.name} ${harnessLabel} model`)
     .gap(4)
+    .child(policyInput(t, `${id}-filter`, model.modelFilterInput).flex_none().w_full())
     .child(
-      settingsAction(
-        t,
-        `harness-policy-role-${role.name}-${harness}-trigger`,
-        `${harnessLabel}: ${selected ?? "Harness default"}`,
-        editable ? (cx) => model.setModelMenu(role.name, harness, cx) : undefined,
-      ),
+      v_flex()
+        .id(`${id}-list`)
+        .max_h(SETTINGS.menuMaxHeight)
+        .overflow_y_scroll()
+        .children([
+          ...(showDefault ? [option(`${id}-default`, "Harness default", undefined)] : []),
+          ...matches.map((value) => option(`${id}-${value}`, value, value)),
+          ...status,
+        ]),
     )
-    .when(open, (el) =>
-      el.child(
-        menuPanel(t, 250, MENU.padding)
-          .id(`harness-policy-role-${role.name}-${harness}-options`)
-          .role("menu")
-          .accessibility_label(`${role.name} ${harnessLabel} model`)
-          .max_h(SETTINGS.menuMaxHeight)
-          .overflow_y_scroll()
-          .children([
-            option(
-              `harness-policy-role-${role.name}-${harness}-default`,
-              "Harness default",
-              undefined,
-            ),
-            ...(options?.models ?? []).map((value) =>
-              option(`harness-policy-role-${role.name}-${harness}-${value}`, value, value),
-            ),
-            ...(catalogState.kind === "loading"
-              ? [
-                  div()
-                    .id(`harness-policy-role-${role.name}-${harness}-loading`)
-                    .py(6)
-                    .text_color(t.dim)
-                    .child("Loading models…"),
-                ]
-              : catalogState.kind === "error"
-                ? [
-                    div()
-                      .id(`harness-policy-role-${role.name}-${harness}-error`)
-                      .py(6)
-                      .text_color(t.blocked)
-                      .child(catalogState.message),
-                  ]
-                : options?.error
-                  ? [
-                      div()
-                        .id(`harness-policy-role-${role.name}-${harness}-error`)
-                        .py(6)
-                        .text_color(t.blocked)
-                        .child(options.error),
-                    ]
-                  : []),
-            ...(options?.allowCustom && model.customModelInput !== undefined
-              ? [
-                  policyInput(
-                    t,
-                    `harness-policy-role-${role.name}-custom-input`,
-                    model.customModelInput,
-                  ),
-                  settingsAction(
-                    t,
-                    `harness-policy-role-${role.name}-custom-apply`,
-                    "Use custom model ID",
-                    editable ? (cx) => model.applyCustomModel(cx) : undefined,
-                  ),
-                ]
-              : []),
-          ]),
-      ),
+    .when(options?.allowCustom === true && model.customModelInput !== undefined, (el) =>
+      el
+        .child(
+          policyInput(t, `harness-policy-role-${role.name}-custom-input`, model.customModelInput),
+        )
+        .child(
+          settingsAction(
+            t,
+            `harness-policy-role-${role.name}-custom-apply`,
+            "Use custom model ID",
+            (cx) => model.applyCustomModel(cx),
+          ),
+        ),
     );
+  return Popover.new(`${id}-picker`)
+    .open(open)
+    .anchor("top_right")
+    .on_open_change((next, cx) => model.setModelMenu(role.name, harness, next, cx))
+    .trigger(trigger)
+    .when(open, (el) => el.content(menu));
 };
 
+// A role: its name with Rename and Remove, then one row per harness with that harness's picker.
 const roleCard = (
   t: Theme,
   model: HarnessPolicyEditorModel,
@@ -446,15 +500,15 @@ const roleCard = (
   v_flex()
     .id(`harness-policy-role-${role.name}`)
     .w_full()
-    .gap(8)
-    .py(SETTINGS.rowPaddingY)
-    .border_b(1)
-    .border_color(t.border)
     .child(
       h_flex()
         .id(`harness-policy-role-${role.name}-actions`)
         .items_center()
         .gap(SETTINGS.footerGap)
+        .pt(SETTINGS.rowPaddingY)
+        .pb(SETTINGS.listPaddingY)
+        .border_b(1)
+        .border_color(t.border)
         .child(div().flex_1().text_size(SETTINGS.rowTitle).font_semibold().child(role.name))
         .child(
           settingsAction(
@@ -473,14 +527,15 @@ const roleCard = (
           ),
         ),
     )
-    .child(
-      h_flex()
-        .id(`harness-policy-role-${role.name}-models`)
-        .gap(SETTINGS.footerGap)
-        .children([
-          roleModelPicker(t, model, role, "pi", editable),
-          roleModelPicker(t, model, role, "claude", editable),
-        ]),
+    .children(
+      (["pi", "claude"] as const).map((harness) =>
+        listRow(
+          t,
+          `harness-policy-role-${role.name}-${harness}`,
+          HARNESS_LABELS[harness],
+          roleModelPicker(t, model, role, harness, editable),
+        ),
+      ),
     );
 
 // The Discard changes? confirm, in the same window: a dim layer over everything, with a card
@@ -678,7 +733,7 @@ const scopeMenu = (t: Theme, model: HarnessPolicyEditorModel): Element[] => [
 
 const PAGE_LABELS: Record<HarnessPolicyPage, string> = {
   harnesses: "Harnesses",
-  agents: "Agents and models",
+  agents: "Agents",
   machines: "Machines",
 };
 
@@ -840,144 +895,143 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
   const editable = canEdit && !inheriting;
   if (model.page === "harnesses")
     rows.push(
-      row(
+      section(
         t,
         "harness-policy-row-enabled",
         "Enabled harnesses",
         "Harnesses delegates may be launched with. A disabled harness is refused, including on resume.",
-        h_flex()
-          .id("harness-policy-enabled")
-          .flex_none()
-          .gap(18)
-          .items_center()
-          .children([
-            ...(["pi", "claude"] as const).map((harness) =>
-              harnessSwitch(
+        [
+          ...(["pi", "claude"] as const).map((harness) =>
+            listRow(
+              t,
+              `harness-policy-enabled-row-${harness}`,
+              HARNESS_LABELS[harness],
+              settingsSwitch(
                 t,
                 `harness-policy-enabled-${harness}`,
-                HARNESS_LABELS[harness],
                 selection.enabled.includes(harness),
                 editable ? (cx) => model.toggle(harness, cx) : undefined,
-                undefined,
               ),
             ),
-            harnessSwitch(
-              t,
-              "harness-policy-enabled-codex",
-              "Codex",
-              false,
-              undefined,
-              "Unavailable",
-            ),
-          ]),
+          ),
+          listRow(
+            t,
+            "harness-policy-enabled-row-codex",
+            "Codex",
+            settingsSwitch(t, "harness-policy-enabled-codex", false, undefined),
+            "Unavailable",
+          ),
+        ],
       ),
-      row(
+      section(
         t,
         "harness-policy-row-default",
         "Default harness",
         "Used when a delegate is launched without naming a harness. Only enabled harnesses can be the default.",
-        h_flex()
-          .id("harness-policy-default")
-          .flex_none()
-          .gap(SETTINGS.segmentGap)
-          .children([
-            segment(
+        [
+          listRow(
+            t,
+            "harness-policy-default-row-none",
+            "No default",
+            defaultControl(
               t,
               "harness-policy-default-none",
-              "No default",
               selection.default === null,
-              editable && selection.default !== null
-                ? (cx) => model.setDefault(null, cx)
-                : undefined,
+              editable ? (cx) => model.setDefault(null, cx) : undefined,
             ),
-            ...(["pi", "claude"] as const).map((harness) =>
-              segment(
+          ),
+          ...(["pi", "claude"] as const).map((harness) =>
+            listRow(
+              t,
+              `harness-policy-default-row-${harness}`,
+              HARNESS_LABELS[harness],
+              defaultControl(
                 t,
                 `harness-policy-default-${harness}`,
-                HARNESS_LABELS[harness],
                 selection.default === harness,
-                editable && selection.enabled.includes(harness) && selection.default !== harness
+                editable && selection.enabled.includes(harness)
                   ? (cx) => model.setDefault(harness, cx)
                   : undefined,
               ),
             ),
-          ]),
+          ),
+        ],
       ),
     );
   const machines = selection.machines;
-  const choices = machineChoices(view.machines, machines);
+  const choices = machineChoices(view.machines);
   const anyMachine = machines.enabled === "any";
   const machineOn = (name: string) => machines.enabled === "any" || machines.enabled.includes(name);
   if (model.page === "machines")
     rows.push(
-      row(
+      section(
         t,
         "harness-policy-row-machines",
         "Enabled machines",
         "Herdr machines delegates may start on. A disabled machine is refused, including on resume.",
-        v_flex()
-          .id("harness-policy-machines")
-          .flex_none()
-          .gap(8)
-          .items_end()
-          .children([
-            harnessSwitch(
+        [
+          listRow(
+            t,
+            "harness-policy-machines-row-any",
+            "Any machine",
+            settingsSwitch(
               t,
               "harness-policy-machines-any",
-              "Any machine",
               anyMachine,
               editable ? (cx) => model.setAnyMachine(!anyMachine, cx) : undefined,
-              undefined,
             ),
-            ...choices.map((name) =>
-              harnessSwitch(
+          ),
+          ...choices.map((name) =>
+            listRow(
+              t,
+              `harness-policy-machine-row-${name}`,
+              name,
+              settingsSwitch(
                 t,
                 `harness-policy-machine-${name}`,
-                name,
                 machineOn(name),
                 editable && !anyMachine ? (cx) => model.toggleMachine(name, cx) : undefined,
-                undefined,
               ),
             ),
-          ]),
+          ),
+        ],
       ),
-      row(
+      section(
         t,
         "harness-policy-row-default-machine",
         "Default machine",
         "Where a delegate with its own worktree starts when no machine is named. Only enabled machines can be the default.",
-        v_flex()
-          .id("harness-policy-default-machine")
-          .flex_none()
-          .gap(SETTINGS.segmentGap)
-          .items_end()
-          .children([
-            segment(
+        [
+          listRow(
+            t,
+            "harness-policy-default-machine-row-none",
+            "Coordinator's machine",
+            defaultControl(
               t,
               "harness-policy-default-machine-none",
-              "Coordinator's machine",
               machines.default === null,
-              editable && machines.default !== null
-                ? (cx) => model.setDefaultMachine(null, cx)
-                : undefined,
+              editable ? (cx) => model.setDefaultMachine(null, cx) : undefined,
             ),
-            ...choices.map((name) =>
-              segment(
+          ),
+          ...choices.map((name) =>
+            listRow(
+              t,
+              `harness-policy-default-machine-row-${name}`,
+              name,
+              defaultControl(
                 t,
                 `harness-policy-default-machine-${name}`,
-                name,
                 machines.default === name,
-                editable && machineOn(name) && machines.default !== name
-                  ? (cx) => model.setDefaultMachine(name, cx)
-                  : undefined,
+                editable && machineOn(name) ? (cx) => model.setDefaultMachine(name, cx) : undefined,
               ),
             ),
-          ]),
+          ),
+        ],
       ),
     );
   if (model.page === "agents")
     rows.push(
-      heading(t, "harness-policy-role-heading", "Role models"),
+      heading(t, "harness-policy-role-heading", "Roles"),
       div()
         .id("harness-policy-role-about")
         .pb(SETTINGS.rowPaddingY)
