@@ -1,0 +1,6 @@
+interface:
+  display_name: "Converge"
+  short_description: "Loop reviewers and fixers over a scope until nothing blocking remains"
+
+policy:
+  allow_implicit_invocation: false
