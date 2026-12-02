@@ -33,6 +33,7 @@ import {
   loadingState,
   paneScrollRegion,
   panelBody,
+  panelFooter,
   panelFrame,
   role,
   rowNote,
@@ -249,16 +250,18 @@ export type FindingActionsModel = {
 
 /**
  * An item detail's Change status control: the statuses it offers, whether its menu is open, which
- * status is being set, the CLI's last refusal, and what the button and each choice do.
+ * status is being set, its available viewport height, the CLI's last refusal, and its callbacks.
  */
 export type StatusChangeModel = {
   targets: ItemStatus[];
   open: boolean;
   running: ItemStatus | undefined;
-  // Whether any item's status change is running; the control stays inert until it ends.
+  // Whether Start or Change status is running; the control stays inert until it ends.
   busy: boolean;
   error: string | undefined;
-  toggle: (cx: Context) => void;
+  menuMaxHeight: number | undefined;
+  measureViewport: (height: number, cx: Context) => void;
+  setOpen: (open: boolean, cx: Context) => void;
   change: (status: ItemStatus, cx: Context) => void;
 };
 
@@ -1239,8 +1242,14 @@ const answerChild = (
     { inline: true },
   );
 
-// An answered ask's answer line: the answer as prose, then when it was given.
-const answerRow = (t: Theme, links: IdLinks, id: string, answered: AnsweredAsk): Element =>
+// An answered ask's answer line: the answer as prose, with the date in the full card.
+const answerRow = (
+  t: Theme,
+  links: IdLinks,
+  id: string,
+  answered: AnsweredAsk,
+  showDate = true,
+): Element =>
   askBodyRow(t, `${id}-answer`)
     .child(small(t, t.muted, "Answer"))
     .child(
@@ -1249,7 +1258,13 @@ const answerRow = (t: Theme, links: IdLinks, id: string, answered: AnsweredAsk):
         .min_w_0()
         .child(answerChild(t, links, `${id}-answer-markdown`, answered)),
     )
-    .child(small(t, t.muted, answered.answeredAt));
+    .when(showDate, (el) => el.child(small(t, t.muted, answered.answeredAt)));
+
+const askQuestionRow = (t: Theme, links: IdLinks, id: string, ask: Ask): Element =>
+  detailRow(t, `${id}-question`)
+    .bg(t.popover)
+    .font_medium()
+    .child(questionChild(t, links, `${id}-question-markdown`, ask));
 
 // An answered ask's note row, when the answer carried one.
 const answerNoteRows = (t: Theme, links: IdLinks, id: string, answered: AnsweredAsk): Element[] => {
@@ -1289,10 +1304,7 @@ const askCardRows = (
           : answer.draft.choice;
   const question = flowHeader
     ? answerFlowPrompt(t, links, id, ask)
-    : detailRow(t, `${id}-question`)
-        .bg(t.popover)
-        .font_medium()
-        .child(questionChild(t, links, `${id}-question-markdown`, ask));
+    : askQuestionRow(t, links, id, ask);
   const contextProse = prose(ask.context, ask.contextMarkdown);
   const context =
     !flowHeader && contextProse !== null
@@ -1540,8 +1552,7 @@ const askCard = (
   ),
 ];
 
-// An answered ask starts compact, its question, context and answer line (with its note) above its
-// reveal row; expanded, it is the full answered card with the same row below.
+// An answered ask starts with its question and answer; the reveal row toggles the full card.
 const answeredAskCard = (
   t: Theme,
   links: IdLinks,
@@ -1550,30 +1561,20 @@ const answeredAskCard = (
   expanded: boolean,
   toggle: (cx: Context) => void,
 ): Element => {
-  const rows = askCardRows(t, links, id, answered, undefined, answered, undefined);
-  const contextRows = prose(answered.context, answered.contextMarkdown) === null ? 0 : 1;
   const shown = expanded
-    ? rows
-    : [
-        ...rows.slice(0, 1 + contextRows),
-        answerRow(t, links, id, answered),
-        ...answerNoteRows(t, links, id, answered),
-      ];
+    ? askCardRows(t, links, id, answered, undefined, answered, undefined)
+    : [askQuestionRow(t, links, id, answered), answerRow(t, links, id, answered, false)];
   return detailCard(t, id, "Answered ask", [...shown, askRevealRow(t, id, expanded, toggle)]);
 };
 
-const askCards = (
+const answeredAskCards = (
   t: Theme,
   links: IdLinks,
   item: Item,
-  answer: AnswerModel | undefined,
-  home: string,
   expanded: (index: number) => boolean,
   toggle: (index: number, cx: Context) => void,
 ): Element[] => {
-  const touches = item.touches.map((path) => tildePath(path, home));
-  const cards =
-    item.ask === null ? [] : askCard(t, links, "ask", item.ask, answer, undefined, touches);
+  const cards: Element[] = [];
   for (let index = item.answered.length - 1; index >= 0; index -= 1) {
     cards.push(
       answeredAskCard(
@@ -1882,98 +1883,99 @@ const findingActionRows = (t: Theme, actions: FindingActionsModel): Element[] =>
 const startLabel = (start: StartModel): string =>
   start.running ? "Starting…" : start.pending === undefined ? "Start" : "Start requested";
 
-// Start and Change status, right-aligned like a finding's actions, Start first as the primary
-// action. Until a request is pending, Start's optional note field fills the row before it, as the
-// answer field sits before Answer. Change status's menu is plain state drawn in the flow below the buttons (not a Popover,
-// which also reacts to its trigger's press), then any refusal.
+// The optional note fills the row before Start and Change status. Both actions stay visible
+// even when unavailable; refusal messages stay with the footer, not the scrollable detail.
 const itemActionRows = (
   t: Theme,
   change: StatusChangeModel | undefined,
   start: StartModel | undefined,
-): Element[] => [
-  h_flex()
-    .id("item-actions")
-    .gap(ANSWER.gap)
-    .justify_end()
-    .when(
-      start !== undefined && start.pending === undefined && start.noteInput !== undefined,
-      (el) => el.child(answerField(t, "item-start-note", start!.noteInput, start!.noteTyping)),
-    )
-    .when(start !== undefined, (el) => {
-      const enabled = !start!.busy && start!.pending === undefined;
-      return el.child(
+): Element[] => {
+  const canStart = start !== undefined && !start.busy && start.pending === undefined;
+  return [
+    h_flex()
+      .id("item-actions")
+      .gap(ANSWER.gap)
+      .justify_end()
+      .when(
+        start !== undefined && start.pending === undefined && start.noteInput !== undefined,
+        (el) => el.child(answerField(t, "item-start-note", start!.noteInput, start!.noteTyping)),
+      )
+      .child(
         button(t, {
           id: "item-actions-start",
-          label: startLabel(start!),
-          style: enabled ? ANSWER_BUTTON_STYLE : { ...ANSWER_BUTTON_STYLE, background: "raised" },
-          onClick: enabled ? (cx) => start!.start(cx) : undefined,
-        }),
-      );
-    })
-    .when(change !== undefined, (el) =>
-      el.child(
-        button(t, {
-          id: "item-actions-status",
-          label:
-            change!.running === undefined
-              ? "Change status"
-              : `Moving to ${GROUP_LABELS[change!.running]}…`,
-          icon: HERDR_ICONS.chevronDown,
-          style: ANSWER_SECONDARY_BUTTON_STYLE,
-          onClick: change!.busy ? undefined : (cx) => change!.toggle(cx),
-        }),
-      ),
+          label: start === undefined ? "Start" : startLabel(start),
+          style: canStart ? ANSWER_BUTTON_STYLE : ANSWER_SECONDARY_BUTTON_STYLE,
+          onClick: canStart ? (cx) => start.start(cx) : undefined,
+        })
+          .role("button")
+          .disabled(!canStart),
+      )
+      .child(statusControl(t, change)),
+    ...(
+      [
+        ["item-start-error", start?.error],
+        ["item-status-error", change?.error],
+      ] as const
+    ).flatMap(([id, error]) =>
+      error === undefined ? [] : [small(t, role(t, "ansi1"), error).id(id)],
     ),
-  ...(start?.error === undefined
-    ? []
-    : [
-        div()
-          .id("item-start-error")
-          .text_size(TEXT.label)
-          .text_color(role(t, "ansi1"))
-          .child(start.error),
-      ]),
-  ...(change === undefined ? [] : statusMenuRows(t, change)),
-];
-
-// Change status's open menu, then its refusal.
-const statusMenuRows = (t: Theme, change: StatusChangeModel): Element[] => {
-  const { busy } = change;
-  return [
-    ...(change.open && !busy
-      ? [
-          h_flex()
-            .id("item-status-menu")
-            .justify_end()
-            .child(
-              menuPanel(t, STATUS_MENU_WIDTH, MENU.padding)
-                .id("item-status-options")
-                .role("menu")
-                .accessibility_label("Change status")
-                .children(
-                  change.targets.map((status, index) =>
-                    menuRow(t, {
-                      id: `item-status-option-${status}`,
-                      label: GROUP_LABELS[status],
-                      onClick: (cx) => change.change(status, cx),
-                    })
-                      .role("menu_item")
-                      .set_position(index + 1, change.targets.length),
-                  ),
-                ),
-            ),
-        ]
-      : []),
-    ...(change.error === undefined
-      ? []
-      : [
-          div()
-            .id("item-status-error")
-            .text_size(TEXT.label)
-            .text_color(role(t, "ansi1"))
-            .child(change.error),
-        ]),
   ];
+};
+
+const statusMenuRows = (t: Theme, change: StatusChangeModel): Element[] =>
+  change.targets.map((status, index) =>
+    menuRow(t, {
+      id: `item-status-option-${status}`,
+      label: GROUP_LABELS[status],
+      onClick: (cx) => change.change(status, cx),
+    })
+      .role("menu_item")
+      .set_position(index + 1, change.targets.length),
+  );
+
+const statusControl = (t: Theme, change: StatusChangeModel | undefined): Element => {
+  const enabled = change !== undefined && !change.busy;
+  const trigger = button(t, {
+    id: "item-actions-status",
+    label:
+      change?.running === undefined
+        ? "Change status"
+        : `Moving to ${GROUP_LABELS[change.running]}…`,
+    icon: HERDR_ICONS.chevronDown,
+    style: ANSWER_SECONDARY_BUTTON_STYLE,
+  })
+    .role("button")
+    .disabled(!enabled);
+  if (!enabled) return trigger;
+
+  // As in the harness model picker, the Popover owns the press. A second click handler
+  // on the trigger would toggle it again on release.
+  const open = change.open;
+  const frame = 2 * (MENU.padding + 1);
+  const naturalHeight = MENU.row * change.targets.length + frame;
+  const maxHeight = Math.max(MENU.row + frame, change.menuMaxHeight ?? naturalHeight);
+  return Popover.new("item-status-menu")
+    .id("item-status-menu")
+    .anchor("bottom_right")
+    .open(open)
+    .on_open_change((next, cx) => change.setOpen(next, cx))
+    .trigger(
+      trigger
+        .text_color(t.foreground)
+        .cursor_pointer()
+        .hover((s) => s.bg(t.hover)),
+    )
+    .when(open, (el) =>
+      el.content(
+        menuPanel(t, STATUS_MENU_WIDTH)
+          .id("item-status-options")
+          .role("menu")
+          .accessibility_label("Change status")
+          .max_h(maxHeight)
+          .when(maxHeight < naturalHeight, (menu) => menu.overflow_y_scrollbar())
+          .children(statusMenuRows(t, change)),
+      ),
+    );
 };
 
 // Blocked by lists each blocker, linked, with where it stands; Blocks links the items waiting on
@@ -2032,15 +2034,17 @@ const detailScreen = (t: Theme, item: Item, model: PanelModel): Element =>
         ),
       ),
     )
-    .children(
-      askCards(
-        t,
-        model.links,
-        item,
-        model.answer,
-        model.home,
-        (index) => model.askExpanded(item, index),
-        (index, cx) => model.toggleAsk(item, index, cx),
+    .when(item.ask !== null, (el) =>
+      el.children(
+        askCard(
+          t,
+          model.links,
+          "ask",
+          item.ask!,
+          model.answer,
+          undefined,
+          item.touches.map((path) => tildePath(path, model.home)),
+        ),
       ),
     )
     .child(
@@ -2085,11 +2089,17 @@ const detailScreen = (t: Theme, item: Item, model: PanelModel): Element =>
             )),
       ]),
     )
+    .children(
+      answeredAskCards(
+        t,
+        model.links,
+        item,
+        (index) => model.askExpanded(item, index),
+        (index, cx) => model.toggleAsk(item, index, cx),
+      ),
+    )
     .children(decidedCard(t, model.links, item, model.edit))
-    .children(delegatesCard(t, item, model.delegates.byItem.get(item.id) ?? [], model.home))
-    .when(model.statusChange !== undefined || model.start !== undefined, (el) =>
-      el.children(itemActionRows(t, model.statusChange, model.start)),
-    );
+    .children(delegatesCard(t, item, model.delegates.byItem.get(item.id) ?? [], model.home));
 
 const answerFlowKey = (
   event: { key: string; keystroke: string },
@@ -3237,7 +3247,15 @@ const domainScreens = (t: Theme, model: PanelModel): Element =>
           .bg(t.surface)
           .when(model.flow !== undefined, (detail) => detail.invisible())
           .child(
-            paneScrollRegion("detail-scroll", detailScreen(t, model.detail!, model), PANEL.padding),
+            paneScrollRegion(
+              "detail-scroll",
+              detailScreen(t, model.detail!, model),
+              PANEL.padding,
+            ).when(model.statusChange !== undefined, (el) =>
+              el.on_size_change(({ height }, cx) =>
+                model.statusChange!.measureViewport(height, cx),
+              ),
+            ),
           ),
       ),
     )
@@ -3320,5 +3338,15 @@ export const panel = (t: Theme, model: PanelModel): Element => {
             ? paneScrollRegion("panel-scroll", listingBody(t, model.listing, model), PANEL.padding)
             : domainScreens(t, model),
       }),
+    )
+    .when(model.detail !== undefined && model.flow === undefined, (root) =>
+      root.child(
+        panelFooter(t, "item-footer", [
+          v_flex()
+            .w_full()
+            .gap(ANSWER.gap)
+            .children(itemActionRows(t, model.statusChange, model.start)),
+        ]).w_full(),
+      ),
     );
 };

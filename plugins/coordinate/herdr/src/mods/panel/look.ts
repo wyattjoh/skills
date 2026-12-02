@@ -147,7 +147,7 @@ export const GHOST_FILL = "#00000000";
 export const EDIT_CHIN_INSET = 2;
 
 /**
- * The width of an item detail's Change status menu, which lists at most four statuses.
+ * The width of an item detail's Change status menu.
  */
 export const STATUS_MENU_WIDTH = 160;
 

@@ -522,7 +522,7 @@ test("builds the dismiss call and says which items can be dismissed", () => {
   ).toEqual([true, true, true, true, true, true, false, false]);
 });
 
-test("offers open, building, in-review and parked minus the item's own, on items not closed", () => {
+test("offers the supported updates and Dismissed, minus the current status, only for unclosed items", () => {
   const statuses = [
     "waiting-user",
     "building",
@@ -538,12 +538,12 @@ test("offers open, building, in-review and parked minus the item's own, on items
       statusTargets({ ...emptyItem, status } as Parameters<typeof statusTargets>[0]),
     ),
   ).toEqual([
-    ["open", "building", "in-review", "parked"],
-    ["open", "in-review", "parked"],
-    ["open", "building", "in-review", "parked"],
-    ["open", "building", "parked"],
-    ["building", "in-review", "parked"],
-    ["open", "building", "in-review"],
+    ["open", "building", "in-review", "parked", "dismissed"],
+    ["open", "in-review", "parked", "dismissed"],
+    ["open", "building", "in-review", "parked", "dismissed"],
+    ["open", "building", "parked", "dismissed"],
+    ["building", "in-review", "parked", "dismissed"],
+    ["open", "building", "in-review", "dismissed"],
     [],
     [],
   ]);

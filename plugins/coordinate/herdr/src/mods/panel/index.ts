@@ -17,7 +17,7 @@ import {
   theme,
   watchFolder,
 } from "herdr";
-import { closeOverlay, openOverlay } from "./overlay.ts";
+import { closeOverlay, openOverlay, viewportScale } from "./overlay.ts";
 import type { FolderWatch } from "herdr";
 import {
   FOLDED_BY_DEFAULT,
@@ -451,6 +451,7 @@ export default class Panel extends View {
   startNoteInput: ReturnType<typeof createAnswerInput> | undefined;
   startNoteTyping = false;
 
+  detailViewportHeight: number | undefined;
   statusChange:
     | {
         domain: string;
@@ -2427,20 +2428,15 @@ export default class Panel extends View {
     };
   }
 
-  // Open or close an item's Change status menu. Another item's menu or refusal is dropped.
-  toggleStatusMenu(domain: string, item: Item, cx: Context) {
-    if (this.actionRunning()) return;
+  // The Popover owns the press and dismissal; the View owns the controlled open state.
+  setStatusMenuOpen(domain: string, item: Item, open: boolean, cx: Context) {
+    if (this.actionRunning() || statusTargets(item).length === 0) return;
     const state =
       this.statusChange?.domain === domain && this.statusChange.id === item.id
         ? this.statusChange
         : undefined;
-    this.statusChange = {
-      domain,
-      id: item.id,
-      open: !(state?.open ?? false),
-      running: undefined,
-      error: state?.error,
-    };
+    if (open === (state?.open ?? false)) return;
+    this.statusChange = { domain, id: item.id, open, running: undefined, error: state?.error };
     cx.notify();
   }
 
@@ -2448,7 +2444,10 @@ export default class Panel extends View {
   // shows the new status, and a refusal shows inline and leaves the item as it was.
   changeStatus(domain: string, item: Item, status: ItemStatus, cx: Context) {
     if (this.actionRunning() || !statusTargets(item).includes(status)) return;
-    const { command, args } = statusCommand(home(), domain, item.id, status);
+    const { command, args } =
+      status === "dismissed"
+        ? dismissCommand(home(), domain, item.id, "Dismissed from item detail")
+        : statusCommand(home(), domain, item.id, status);
     const running = { domain, id: item.id, open: false, running: status, error: undefined };
     this.statusChange = running;
     cx.notify();
@@ -2540,7 +2539,16 @@ export default class Panel extends View {
       running: state?.running,
       busy: this.actionRunning(),
       error: state?.error,
-      toggle: (cx) => this.toggleStatusMenu(domain, item, cx),
+      menuMaxHeight:
+        this.detailViewportHeight === undefined
+          ? undefined
+          : this.detailViewportHeight / viewportScale(),
+      measureViewport: (height, cx) => {
+        if (height === this.detailViewportHeight) return;
+        this.detailViewportHeight = height;
+        cx.notify();
+      },
+      setOpen: (open, cx) => this.setStatusMenuOpen(domain, item, open, cx),
       change: (status, cx) => this.changeStatus(domain, item, status, cx),
     };
   }

@@ -1816,17 +1816,19 @@ const panelCli = (home: string, args: string[]): { command: string; args: string
 });
 
 /**
- * Build the `coordinate item close --dismissed` call that closes an item as dismissed from the
- * answer flow. It runs the way `answerCommand` does: as the panel, outside any Herdr terminal.
+ * Build the `coordinate item close --dismissed` call. It runs the way `answerCommand` does:
+ * outside any Herdr terminal.
  * @param home The user's home directory.
  * @param domain The item's domain.
  * @param id The item id.
+ * @param outcome The one-line dismissal outcome. Defaults to the answer flow's outcome.
  * @returns The program and its arguments for exec.
  */
 export const dismissCommand = (
   home: string,
   domain: string,
   id: string,
+  outcome = DISMISS_OUTCOME,
 ): { command: string; args: string[] } =>
   panelCli(home, [
     "item",
@@ -1835,20 +1837,21 @@ export const dismissCommand = (
     domain,
     "--dismissed",
     "--outcome",
-    DISMISS_OUTCOME,
+    outcome,
     "--",
     id,
   ]);
 
 /**
- * The statuses an item's Change status menu offers: open, building, in-review and parked, minus
- * the item's own, on an item that is not done or dismissed. Delegated, waiting-user and the
- * closed statuses each need more than a status (a delegate, an ask, an outcome).
+ * Offer the outside-terminal updates (minus the current status) and the guarded Dismissed close
+ * on items that are not closed. Delegated, Waiting on you and Done still need their own inputs.
  * @param item The item.
  * @returns The statuses to offer, in menu order; empty when the item takes none.
  */
 export const statusTargets = (item: Item): ItemStatus[] =>
-  canDismissItem(item) ? OUTSIDE_TERMINAL_STATUSES.filter((status) => status !== item.status) : [];
+  canDismissItem(item)
+    ? [...OUTSIDE_TERMINAL_STATUSES.filter((status) => status !== item.status), "dismissed"]
+    : [];
 
 /**
  * Build the `coordinate item update --status` call behind a Change status choice. It runs as

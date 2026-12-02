@@ -59,6 +59,7 @@ mock.module("./overlay.ts", () => ({
     closedOverlays.push(id);
     return null;
   },
+  viewportScale: () => 2,
 }));
 const { theme } = await import("herdr");
 const { default: Panel } = await import("./index.ts");
@@ -2889,7 +2890,7 @@ const withAskHistory = (): Backlog => {
   };
 };
 
-test("shows the open ask first and earlier answered asks read-only, newest first", async () => {
+test("keeps the open ask at the top and shows read-only ask history between Details and Decided", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withAskHistory()));
   const { ctx, view, render } = await mount();
@@ -2898,11 +2899,19 @@ test("shows the open ask first and earlier answered asks read-only, newest first
   toggleAnswered(render, 1, ctx.cx);
   const root = render();
 
-  expect(ids(root, "ask-").filter((id) => id.endsWith("-header"))).toEqual([
+  const headers = [
     "ask-header",
+    "facts-header",
     "ask-answered-1-header",
     "ask-answered-0-header",
-  ]);
+    "decided-header",
+    "delegates-header",
+  ];
+  expect(
+    walk(get(root, "detail-scroll")).flatMap(({ elementId }) =>
+      elementId !== undefined && headers.includes(elementId) ? [elementId] : [],
+    ),
+  ).toEqual(headers);
   expect([
     text(get(root, "ask-question")),
     text(get(root, "ask-answered-1-question")),
@@ -2939,7 +2948,7 @@ test("shows the open ask first and earlier answered asks read-only, newest first
   expect(get(root, "ask-option-0").click).toBeDefined();
 });
 
-test("shows answered asks compact, question, context and answer only, until Show all", async () => {
+test("shows only the question and answer in each compact card, and reveals the rest on demand", async () => {
   focusDomain("alpha");
   const history = withAskHistory();
   host.files.set(
@@ -2962,27 +2971,17 @@ test("shows answered asks compact, question, context and answer only, until Show
   openDetail(view, "i1", ctx.cx);
   const compact = render();
 
-  expect(text(get(compact, "ask-answered-0-question"))).toBe("Which format?");
-  expect(text(get(compact, "ask-answered-0-context"))).toBe("Used in CI");
-  expect(text(get(compact, "ask-answered-1-question"))).toBe("Which folder?");
-  expect(ids(compact, "ask-answered-1-context")).toEqual([]);
-  expect(ids(compact, "ask-answered-0-option-")).toEqual([]);
-  expect(ids(compact, "ask-answered-0-answered-at")).toEqual([]);
-  expect(ids(compact, "ask-answered-0-rec-reason")).toEqual([]);
-  expect(ids(compact, "ask-answered-1-option-")).toEqual([]);
-  expect(ids(compact, "ask-answered-1-rec-reason")).toEqual([]);
-  expect(text(get(compact, "ask-answered-0-answer"))).toBe("Answer json 2026-11-15");
-  expect(ids(compact, "ask-answered-0-answer-note")).toEqual([]);
-  expect(text(get(compact, "ask-answered-1-answer"))).toBe(
-    "Answer keep it beside the docs 2026-11-16",
-  );
-  expect(get(compact, "ask-answered-1-answer-note-markdown").styles.markdown).toBe(
-    "see [i1](coordinate-panel:i1)",
-  );
-  expect([
-    text(get(compact, "ask-answered-0-reveal")),
-    text(get(compact, "ask-answered-1-reveal")),
-  ]).toEqual(["Show all", "Show all"]);
+  expect([0, 1].map((index) => text(get(compact, `ask-answered-${index}`)))).toEqual([
+    "Which format? Answer json Show all",
+    "Which folder? Answer keep it beside the docs Show all",
+  ]);
+  for (const index of [0, 1]) {
+    expect(ids(get(compact, `ask-answered-${index}`), `ask-answered-${index}-`)).toEqual([
+      `ask-answered-${index}-question`,
+      `ask-answered-${index}-answer`,
+      `ask-answered-${index}-reveal`,
+    ]);
+  }
   expect(ids(compact, "ask-option-")).toEqual(["ask-option-1", "ask-option-0", "ask-option-2"]);
   expect(ids(compact, "ask-reveal")).toEqual([]);
 
@@ -2995,7 +2994,7 @@ test("shows answered asks compact, question, context and answer only, until Show
       "ask-answer",
       "ask-rec-reason",
       "ask-answered-0-question",
-      "ask-answered-0-context",
+      "ask-answered-0-answer",
       "ask-answered-0-reveal",
     ].flatMap((id) => outlineStyles(get(compact, id))),
   ).toEqual([]);
@@ -3010,6 +3009,8 @@ test("shows answered asks compact, question, context and answer only, until Show
     "ask-answered-0-option-1",
     "ask-answered-0-option-0",
   ]);
+  expect(text(get(expanded, "ask-answered-0-context"))).toBe("Used in CI");
+  expect(text(get(expanded, "ask-answered-0-rec-reason"))).toBe("Why recommended existing tooling");
   expect(text(get(expanded, "ask-answered-0-answered-at"))).toBe("Answered 2026-11-15");
   expect(ids(expanded, "ask-answered-0-answer")).toEqual(["ask-answered-0-answered-at"]);
   expect(text(get(expanded, "ask-answered-0-reveal"))).toBe("Show less");
@@ -3019,8 +3020,14 @@ test("shows answered asks compact, question, context and answer only, until Show
   toggleAnswered(render, 0, ctx.cx);
   const collapsed = render();
   expect(ids(collapsed, "ask-answered-0-option-")).toEqual([]);
-  expect(text(get(collapsed, "ask-answered-0-context"))).toBe("Used in CI");
-  expect(text(get(collapsed, "ask-answered-0-reveal"))).toBe("Show all");
+  expect(text(get(collapsed, "ask-answered-0"))).toBe("Which format? Answer json Show all");
+
+  toggleAnswered(render, 1, ctx.cx);
+  expect(get(render(), "ask-answered-1-answer-note-markdown").styles.markdown).toBe(
+    "see [i1](coordinate-panel:i1)",
+  );
+  toggleAnswered(render, 1, ctx.cx);
+  expect(ids(render(), "ask-answered-1-answer-note")).toEqual([]);
 });
 
 test("shows a recorded note beneath completed answers and discussions", async () => {
@@ -4021,46 +4028,82 @@ const openStatusDetail = async (id: string) => {
   return mounted;
 };
 
-test("a parked item's detail ends with Change status, whose menu offers the other statuses", async () => {
+// Drive the controlled Popover callback recorded by the renderer, as native press/dismiss do.
+const setStatusMenuOpen = (root: Node, open: boolean, cx: unknown) =>
+  (get(root, "item-status-menu").styles.on_open_change as (open: boolean, cx: unknown) => void)(
+    open,
+    cx,
+  );
+
+test("the full-width item footer sits outside the detail scroll, with an upward status Popover", async () => {
   const { ctx, render } = await openStatusDetail("i6");
   const root = render();
-  expect(ids(root, "item-actions")).toEqual([
+  const footer = get(root, "item-footer");
+  expect(get(root, "coordinate-panel").children.at(-1)).toBe(footer);
+  expect(footer.styles).toMatchObject({ flex_none: true, w_full: true });
+  expect(get(root, "detail-scroll").styles.overflow_y_scroll).toBe(true);
+  expect(ids(get(root, "screen-item"), "item-actions")).toEqual([]);
+  expect(ids(footer, "item-actions")).toEqual([
     "item-actions",
     "item-actions-start",
     "item-actions-status",
   ]);
-  expect([
-    text(get(root, "item-actions-status")),
-    get(root, "item-actions").styles.justify_end,
-    get(root, "item-actions-status").styles.bg,
-    ids(root, "item-status-"),
-  ]).toEqual(["Change status", true, theme().raised, []]);
-  get(root, "item-actions-status").click!({}, ctx.cx);
+  expect(get(footer, "item-status-menu").styles).toMatchObject({
+    ctor: "item-status-menu",
+    anchor: "bottom_right",
+    open: false,
+  });
+  expect(get(footer, "item-actions-status").click).toBe(undefined);
+  expect(ids(footer, "item-status-options")).toEqual([]);
+
+  const measure = get(root, "detail-scroll-frame").styles.on_size_change as (
+    size: { width: number; height: number },
+    cx: unknown,
+  ) => void;
+  measure({ width: 300, height: 160 }, ctx.cx);
+  setStatusMenuOpen(render(), true, ctx.cx);
   const open = render();
-  expect(ids(open, "item-status-option-")).toEqual([
+  const menu = get(get(open, "item-footer"), "item-status-menu");
+  const choices = get(menu, "item-status-options");
+  expect(menu.styles.open).toBe(true);
+  expect(choices.styles).toMatchObject({ max_h: 80, overflow_y_scrollbar: true });
+  expect(ids(choices, "item-status-option-")).toEqual([
     "item-status-option-open",
     "item-status-option-building",
     "item-status-option-in-review",
+    "item-status-option-dismissed",
   ]);
   expect(
-    ["open", "building", "in-review"].map((status) =>
-      text(get(open, `item-status-option-${status}`)),
+    ["open", "building", "in-review", "dismissed"].map((status) =>
+      text(get(choices, `item-status-option-${status}`)),
     ),
-  ).toEqual(["Open", "Building", "In review"]);
-  get(open, "item-actions-status").click!({}, ctx.cx);
-  expect(ids(render(), "item-status-")).toEqual([]);
+  ).toEqual(["Open", "Building", "In review", "Dismissed"]);
+  expect(ids(get(open, "screen-item"), "item-status-options")).toEqual([]);
+  setStatusMenuOpen(open, false, ctx.cx);
+  expect(ids(render(), "item-status-options")).toEqual([]);
 });
 
-test("a done or dismissed item's detail has no Change status", async () => {
+test("done and dismissed items keep both footer actions visibly disabled", async () => {
   const { ctx, view, render } = await openStatusDetail("i7");
-  expect(ids(render(), "item-actions")).toEqual([]);
-  openDetail(view, "i8", ctx.cx);
-  expect(ids(render(), "item-actions")).toEqual([]);
+  for (const id of ["i7", "i8"]) {
+    openDetail(view, id, ctx.cx);
+    const footer = get(render(), "item-footer");
+    const start = get(footer, "item-actions-start");
+    const status = get(footer, "item-actions-status");
+    expect([text(start), start.styles.disabled, start.click]).toEqual(["Start", true, undefined]);
+    expect([text(status), status.styles.disabled, status.click]).toEqual([
+      "Change status",
+      true,
+      undefined,
+    ]);
+    expect(ids(footer, "item-status-menu")).toEqual([]);
+    expect(ids(footer, "item-start-note")).toEqual([]);
+  }
 });
 
 test("choosing a status runs item update with the exact arguments, then reloads to show it", async () => {
   const { ctx, render } = await openStatusDetail("i6");
-  get(render(), "item-actions-status").click!({}, ctx.cx);
+  setStatusMenuOpen(render(), true, ctx.cx);
   host.files.set(DOC, JSON.stringify(withStatus(everyStatus(), "i6", "open")));
   get(render(), "item-status-option-open").click!({}, ctx.cx);
   const busy = render();
@@ -4079,12 +4122,55 @@ test("choosing a status runs item update with the exact arguments, then reloads 
     text(get(root, "item-actions-status")),
     ids(root, "item-status-error"),
   ]).toEqual(["Open", "Change status", []]);
-  get(root, "item-actions-status").click!({}, ctx.cx);
+  setStatusMenuOpen(root, true, ctx.cx);
   expect(ids(render(), "item-status-option-")).toEqual([
     "item-status-option-building",
     "item-status-option-in-review",
     "item-status-option-parked",
+    "item-status-option-dismissed",
   ]);
+});
+
+test("choosing Dismissed closes through the CLI with an outcome, and reloads the closed detail", async () => {
+  const { ctx, render } = await openStatusDetail("i6");
+  setStatusMenuOpen(render(), true, ctx.cx);
+  const closed = closeItem(everyStatus(), {
+    id: "i6",
+    outcome: "Dismissed from item detail",
+    dismissed: true,
+    now: NOW,
+  });
+  if (!closed.ok) throw new Error(closed.reason);
+  host.files.set(DOC, JSON.stringify(closed.backlog));
+  get(render(), "item-status-option-dismissed").click!({}, ctx.cx);
+  const busy = render();
+  expect(text(get(busy, "item-actions-status"))).toBe("Moving to Dismissed…");
+  expect(ids(busy, "item-status-options")).toEqual([]);
+  await settle();
+  expect(
+    host.execs
+      .filter(({ args }) => args.includes("close"))
+      .map(({ command, args }) => [command, ...args]),
+  ).toEqual([
+    [
+      ...cliPrefix,
+      "item",
+      "close",
+      "--domain",
+      "alpha",
+      "--dismissed",
+      "--outcome",
+      "Dismissed from item detail",
+      "--",
+      "i6",
+    ],
+  ]);
+  expect(statusExecs()).toEqual([]);
+  const root = render();
+  expect(text(get(root, "detail-status"))).toBe("Dismissed");
+  expect(text(get(root, "fact-outcome"))).toBe("Outcome Dismissed from item detail");
+  expect(get(root, "item-actions-status").styles.disabled).toBe(true);
+  expect(ids(root, "item-status-menu")).toEqual([]);
 });
 
 const startExecs = () =>
@@ -4097,22 +4183,17 @@ const withStart = (backlog: Backlog, id: string): Backlog => {
   return started.backlog;
 };
 
-test("Start shows beside Change status unless the item is done, dismissed or delegated", async () => {
-  const { ctx, view, render } = await openStatusDetail("i1");
-  const shown: [string, string[]][] = [];
-  for (const id of ["i1", "i2", "i3", "i4", "i6", "i7", "i8"]) {
-    openDetail(view, id, ctx.cx);
-    shown.push([id, ids(render(), "item-actions-start")]);
-  }
-  expect(shown).toEqual([
-    ["i1", ["item-actions-start"]],
-    ["i2", ["item-actions-start"]],
-    ["i3", []],
-    ["i4", ["item-actions-start"]],
-    ["i6", ["item-actions-start"]],
-    ["i7", []],
-    ["i8", []],
+test("Start is visible but inert when delegated, while Change status remains available", async () => {
+  const { ctx, view, render } = await openStatusDetail("i3");
+  const delegated = render();
+  const disabledStart = get(delegated, "item-actions-start");
+  expect([text(disabledStart), disabledStart.styles.disabled, disabledStart.click]).toEqual([
+    "Start",
+    true,
+    undefined,
   ]);
+  expect(ids(delegated, "item-start-note")).toEqual([]);
+  expect(get(delegated, "item-actions-status").styles.disabled).toBe(false);
   openDetail(view, "i6", ctx.cx);
   const root = render();
   expect([
@@ -4130,8 +4211,8 @@ test("Start runs item start with the exact arguments, shows Starting…, then th
   expect([
     text(get(busy, "item-actions-start")),
     get(busy, "item-actions-start").click,
-    get(busy, "item-actions-status").click,
-  ]).toEqual(["Starting…", undefined, undefined]);
+    get(busy, "item-actions-status").styles.disabled,
+  ]).toEqual(["Starting…", undefined, true]);
   await settle();
   expect(startExecs()).toEqual([[...cliPrefix, "item", "start", "--domain", "alpha", "--", "i6"]]);
   const root = render();
@@ -4140,13 +4221,13 @@ test("Start runs item start with the exact arguments, shows Starting…, then th
     get(root, "item-actions-start").click,
     get(root, "item-actions-start").styles.bg,
     text(get(root, "fact-start")),
-    typeof get(root, "item-actions-status").click,
+    get(root, "item-actions-status").styles.disabled,
   ]).toEqual([
     "Start requested",
     undefined,
     theme().raised,
     `Start requested ${NOW.slice(0, 10)}`,
-    "function",
+    false,
   ]);
 });
 
@@ -4232,21 +4313,25 @@ test("a refused Start shows the CLI's message and keeps the button", async () =>
   ]).toEqual(["refused: i6 is delegated, so there is nothing to start", "Start", "function", []]);
 });
 
-test("a refused status change shows the CLI's message below the control and keeps the item", async () => {
-  const { ctx, render } = await openStatusDetail("i6");
-  host.execExit = { code: 1, stdout: "", stderr: "refused: no item i6 in alpha" };
-  get(render(), "item-actions-status").click!({}, ctx.cx);
-  get(render(), "item-status-option-building").click!({}, ctx.cx);
-  await settle();
-  host.execExit = undefined;
-  const root = render();
-  expect([
-    text(get(root, "item-status-error")),
-    text(get(root, "detail-status")),
-    text(get(root, "item-actions-status")),
-    typeof get(root, "item-actions-status").click,
-  ]).toEqual(["refused: no item i6 in alpha", "Parked", "Change status", "function"]);
-});
+test.each(["building", "dismissed"])(
+  "a refused move to %s shows the CLI's message in the footer and keeps the item",
+  async (status) => {
+    const { ctx, render } = await openStatusDetail("i6");
+    host.execExit = { code: 1, stdout: "", stderr: "refused: no item i6 in alpha" };
+    setStatusMenuOpen(render(), true, ctx.cx);
+    get(render(), `item-status-option-${status}`).click!({}, ctx.cx);
+    await settle();
+    host.execExit = undefined;
+    const root = render();
+    const footer = get(root, "item-footer");
+    expect([
+      text(get(footer, "item-status-error")),
+      text(get(root, "detail-status")),
+      text(get(footer, "item-actions-status")),
+      get(footer, "item-actions-status").styles.disabled,
+    ]).toEqual(["refused: no item i6 in alpha", "Parked", "Change status", false]);
+  },
+);
 
 test("a finding that leaves the document falls back to the lists", async () => {
   focusDomain("alpha");
