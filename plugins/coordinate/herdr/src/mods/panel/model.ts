@@ -1384,19 +1384,50 @@ export const roleWithModel = (
 });
 
 /**
- * The machines the policy pane offers for a selection: every machine the CLI knows, then any the
- * selection names that Herdr no longer lists, so they can still be turned off.
+ * The machines the policy pane offers: every machine the CLI knows, and none Herdr no longer
+ * lists, even when a saved selection still names it.
  * @param known The machines the CLI found.
- * @param selection The machines shown.
  * @returns Machine names, this core first, then the rest sorted.
  */
-export const machineChoices = (known: KnownMachines, selection: MachineSelection): string[] => {
-  const listed = [
-    ...known.others,
-    ...(selection.enabled === "any" ? [] : selection.enabled),
-    ...(selection.default === null ? [] : [selection.default]),
-  ].filter((name) => name !== known.local);
-  return [...(known.local === null ? [] : [known.local]), ...new Set(sortedNames(listed))];
+export const machineChoices = (known: KnownMachines): string[] => [
+  ...(known.local === null ? [] : [known.local]),
+  ...new Set(sortedNames(known.others.filter((name) => name !== known.local))),
+];
+
+/**
+ * Drop the machines Herdr no longer lists from a selection, so an edit never keeps a machine the
+ * pane cannot show and the CLI would refuse. With no machines known (Herdr could not be asked) the
+ * selection is kept as it is.
+ * @param machines The machines being edited.
+ * @param choices The machines the pane offers.
+ * @returns The selection without unlisted machines, the same object when none were dropped.
+ */
+export const machinesWithin = (
+  machines: MachineSelection,
+  choices: readonly string[],
+): MachineSelection => {
+  if (choices.length === 0) return machines;
+  const enabled =
+    machines.enabled === "any"
+      ? machines.enabled
+      : machines.enabled.filter((name) => choices.includes(name));
+  const defaultMachine =
+    machines.default !== null && choices.includes(machines.default) ? machines.default : null;
+  return enabled.length === machines.enabled.length && defaultMachine === machines.default
+    ? machines
+    : { enabled, default: defaultMachine };
+};
+
+/**
+ * The models a role's picker lists for a filter: those whose ID contains the typed text, ignoring
+ * case, sorted by ID.
+ * @param models The harness's models.
+ * @param query The filter text.
+ * @returns The matching model IDs.
+ */
+export const modelChoices = (models: readonly string[], query: string): string[] => {
+  const needle = query.trim().toLowerCase();
+  return sortedNames(models.filter((model) => model.toLowerCase().includes(needle)));
 };
 
 /**

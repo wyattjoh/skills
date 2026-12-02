@@ -44,6 +44,8 @@ import {
   machinesWithAny,
   machinesWithDefault,
   machinesWithToggle,
+  machinesWithin,
+  modelChoices,
   roleWithAdded,
   roleWithModel,
   roleWithRemoved,
@@ -809,9 +811,37 @@ test("machine draft edits keep the default enabled and list every offered machin
     enabled: ["here"],
     default: null,
   });
-  expect(
-    machineChoices({ local: "here", others: ["nuc"] }, { enabled: ["gone"], default: null }),
-  ).toEqual(["here", "gone", "nuc"]);
+  expect(machineChoices({ local: "here", others: ["nuc", "here", "amp"] })).toEqual([
+    "here",
+    "amp",
+    "nuc",
+  ]);
+});
+
+test("machinesWithin drops machines Herdr no longer lists, unless none are known", () => {
+  const kept = { enabled: ["here", "nuc"], default: "nuc" };
+  expect(machinesWithin(kept, ["here", "nuc"])).toBe(kept);
+  expect(machinesWithin({ enabled: ["here", "gone"], default: "gone" }, ["here", "nuc"])).toEqual({
+    enabled: ["here"],
+    default: null,
+  });
+  expect(machinesWithin({ enabled: "any", default: "gone" }, ["here"])).toEqual({
+    enabled: "any",
+    default: null,
+  });
+  const stale = { enabled: ["gone"], default: null };
+  expect(machinesWithin(stale, [])).toBe(stale);
+});
+
+test("modelChoices filters model IDs by a case-insensitive substring and sorts them", () => {
+  const models = ["openai/gpt-6.2-sol", "anthropic/opus", "openai/gpt-6.1-terra"];
+  expect(modelChoices(models, "")).toEqual([
+    "anthropic/opus",
+    "openai/gpt-6.1-terra",
+    "openai/gpt-6.2-sol",
+  ]);
+  expect(modelChoices(models, " GPT-6 ")).toEqual(["openai/gpt-6.1-terra", "openai/gpt-6.2-sol"]);
+  expect(modelChoices(models, "gemini")).toEqual([]);
 });
 
 test("role edits preserve model assignments and reject duplicate or invalid names", () => {

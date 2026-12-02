@@ -10,6 +10,7 @@ import {
   execOn,
   get,
   isAgent,
+  machineNames,
   newSpace,
   parseGet,
   parseList,
@@ -33,6 +34,25 @@ describe("parseList", () => {
       ["t4", false, true],
     ]);
     expect(terminals[1]?.name).toBe("fix-a");
+  });
+});
+
+describe("machineNames", () => {
+  it("lists every machine but the temporary ones", async () => {
+    const fake = fakeProc((argv) =>
+      ok(
+        argv.join(" ") === "hc machine ls --json"
+          ? JSON.stringify({
+              machines: [
+                { name: "strix", state: "connected", temporary: false },
+                { name: "nuc", state: "disconnected" },
+                { name: "peer-1", state: "unreachable", temporary: true },
+              ],
+            })
+          : "{}",
+      ),
+    );
+    expect(await runWith(machineNames(), fake.layer)).toEqual(["strix", "nuc"]);
   });
 });
 

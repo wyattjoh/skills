@@ -284,11 +284,14 @@ export const coreName = Effect.fn("hc.coreName")(function* () {
 });
 
 const MachineList = Schema.Struct({
-  machines: Schema.Array(Schema.Struct({ name: Schema.String })),
+  machines: Schema.Array(
+    Schema.Struct({ name: Schema.String, temporary: Schema.optionalKey(Schema.Boolean) }),
+  ),
 });
 
 /**
- * The other Herdr machines this core knows, connected or not.
+ * The other Herdr machines this core knows, connected or not. A temporary machine (a throwaway
+ * peer Herdr keeps listing after its host is gone) is left out, as Herdr's own machine list does.
  * @returns Their Herdr machine names, as `hc machine ls` lists them.
  */
 export const machineNames = Effect.fn("hc.machineNames")(function* () {
@@ -297,7 +300,9 @@ export const machineNames = Effect.fn("hc.machineNames")(function* () {
     "hc machine ls",
     yield* herdr(["hc", "machine", "ls", "--json"], 10_000),
   );
-  return listed.machines.map((machine) => machine.name);
+  return listed.machines
+    .filter((machine) => machine.temporary !== true)
+    .map((machine) => machine.name);
 });
 
 /**
