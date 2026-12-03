@@ -30,13 +30,14 @@ const childEnvironment = (overrides: Record<string, string>): Record<string, str
   return { ...env, ...overrides };
 };
 
-const cliRun = async (
+const cliResult = async (
   args: string[],
   configPath: string,
   hcPath: string,
   root: string,
-): Promise<string> => {
-  const child = Bun.spawn([process.execPath, CLI_PATH, ...args, "--domain", DOMAIN], {
+  domain = DOMAIN,
+) => {
+  const child = Bun.spawn([process.execPath, CLI_PATH, ...args, "--domain", domain], {
     cwd: process.cwd(),
     env: childEnvironment({
       COORDINATE_CONFIG: configPath,
@@ -55,8 +56,13 @@ const cliRun = async (
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
   ]);
+  return { exitCode, stdout, stderr };
+};
+
+const cliRun = async (...params: Parameters<typeof cliResult>): Promise<string> => {
+  const { exitCode, stdout, stderr } = await cliResult(...params);
   if (exitCode !== 0)
-    throw new Error(`coordinate CLI ${args.join(" ")} exited ${exitCode}: ${stderr}`);
+    throw new Error(`coordinate CLI ${params[0].join(" ")} exited ${exitCode}: ${stderr}`);
   return stdout;
 };
 
@@ -298,6 +304,102 @@ describe("coordinate MCP stdio server", () => {
     expect(await failure("backlog_show", { id: "i99" })).toBe(
       "no item or finding i99 in mcp-spike; pass done to include closed ones",
     );
+  });
+
+  it("infers CLI ask kinds from i3 and f2 and refuses a contradictory kind", async () => {
+    const domain = "ask-cli";
+    await Effect.runPromise(
+      createDocument(await Effect.runPromise(loadConfig(configPath)), domain),
+    );
+    const run = (args: string[]) => cliRun(args, configPath, hcPath, root, domain);
+    await run(["item", "add", "Seed item"]);
+    await run(["finding", "add", "Seed finding", "--kind", "issue", "--detail-md", FINDING_DETAIL]);
+    await run(["item", "add", "Askable item"]);
+
+    const problem = await cliResult(
+      ["ask", "i3", "--kind", "finding", "--question", "Contradictory?"],
+      configPath,
+      hcPath,
+      root,
+      domain,
+    );
+    expect(problem).toEqual({
+      exitCode: 1,
+      stdout: "",
+      stderr: "refused: --kind finding contradicts i3 (item id)\n",
+    });
+    for (const [id, status] of [
+      ["i3", "waiting-user"],
+      ["f2", "open"],
+    ] as const) {
+      const question = `Ask about ${id}?`;
+      const output = await run(["ask", id, "--question", question]);
+      const backlog = structured(await call("backlog_show", { domain }));
+      const record = (backlog[id === "i3" ? "items" : "findings"] as JsonObject[]).find(
+        (entry) => entry.id === id,
+      );
+      expect(record).toMatchObject({ id, status });
+      expect(output).toContain(`Question: ${question}\n`);
+    }
+
+    // The docs put both a Discuss request and the final answer in the label position.
+    const record = structured(await call("backlog_show", { domain, id: "i3" }));
+    const [askId] = (record.asks as Array<{ id: string }>).map(({ id }) => id);
+    if (askId === undefined) throw new Error("i3 has no open ask");
+    await run(["item", "answer", "i3", "Discuss: I'd like context", "--ask-id", askId]);
+    const discussed = structured(await call("backlog_show", { domain, id: "i3" }));
+    expect(discussed.item).toMatchObject({ status: "waiting-user", openAsks: [askId] });
+    await run(["item", "answer", "i3", "Push", "--ask-id", askId]);
+    const answered = structured(await call("backlog_show", { domain, id: "i3" }));
+    expect(answered.item).toMatchObject({ status: "answered", openAsks: [] });
+  });
+
+  it("sets touched repos and the final repeated due date when the CLI adds an item", async () => {
+    const domain = "add-cli";
+    await Effect.runPromise(
+      createDocument(await Effect.runPromise(loadConfig(configPath)), domain),
+    );
+    const run = (args: string[]) => cliRun(args, configPath, hcPath, root, domain);
+    const added = JSON.parse(
+      await run([
+        "item",
+        "add",
+        "New item",
+        "--touch",
+        " repo-a ",
+        "--touch",
+        "repo-b",
+        "--touch",
+        "repo-a",
+        "--due",
+        "2026-12-10",
+        "--due",
+        "2026-12-15",
+        "--json",
+      ]),
+    );
+    expect(added).toMatchObject({
+      id: "i1",
+      title: "New item",
+      touches: ["repo-a", "repo-b"],
+      due: "2026-12-15",
+    });
+    const stored = structured(await call("backlog_show", { domain, id: "i1" }));
+    expect(stored.item).toMatchObject({ touches: ["repo-a", "repo-b"], due: "2026-12-15" });
+
+    const problem = await cliResult(
+      ["item", "add", "Invalid", "--due", "2026-02-30"],
+      configPath,
+      hcPath,
+      root,
+      domain,
+    );
+    expect(problem).toEqual({
+      exitCode: 1,
+      stdout: "",
+      stderr: "refused: due must be a date as YYYY-MM-DD\n",
+    });
+    expect(await run(["item", "add", "Next valid item"])).toBe("added i2: Next valid item\n");
   });
 
   it("sets and clears the focus, returning it as Markdown", async () => {

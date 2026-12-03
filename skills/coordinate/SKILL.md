@@ -56,9 +56,9 @@ A question gets an answer: read what it needs and reply. A change is an item:
 
 A step the harness or permission classifier denies belongs to the user, even when a policy authorizes it. Record it once as a waiting-user ask naming the exact command and denial, plus a policy note so later items queue the same ask, and wait for the user's explicit permission. Resending it, splitting it into allowed pieces, or routing it through another tool all count as retrying. Keep steps that may be denied separate from backlog writes.
 
-Record every question as a **backlog ask** before raising it, including grilling and spec interviews. Create an item first if needed. `coordinate ask <id> --question "<question>" --context-md "<why>" --option-md "<label> :: <detail>" --rec <label> --why-md "<reason>"` records the ask and prints its question-tool prompt; use `--kind finding` before the id for a finding. Repeat `--option-md` for each choice, omitting ` :: <detail>` when unnecessary. Labels stay plain. When the answer is needed now, use the printed prompt ([Claude Code](references/harness-claude.md#questions), [pi](references/harness-pi.md#questions)); `coordinate ask-check` checks every question against open asks. `--decided-only` records decisions, not asks.
+Record every question as a **backlog ask** before raising it, including grilling and spec interviews. Create an item first if needed. `coordinate ask <id> --question "<question>" --context-md "<why>" --option-md "<label> :: <detail>" --rec <label> --why-md "<reason>"` records the ask and prints its question-tool prompt for an item (`i3`) or a finding (`f2`). Repeat `--option-md` for each choice, omitting ` :: <detail>` when unnecessary. Labels stay plain. When the answer is needed now, use the printed prompt ([Claude Code](references/harness-claude.md#questions), [pi](references/harness-pi.md#questions)); `coordinate ask-check` checks every question against open asks. Use `coordinate item update <id> --decided-md "<decision>"` to record a decision without an ask.
 
-Record the answer in the turn the user gives it: `coordinate item answer <id> --ask-id <ask-id> --answer <label>` or `--md "<their words>"`, with `--note-md` for context; use `coordinate finding answer` for a finding. This clears only that ask and keeps the answer as a decision. Set the item's next status. An item waiting on the user always carries an ask; when the next move is theirs, record one ("Run X, then say Done"). A request to discuss is `--answer "Discuss[: <note>]"`; keep the ask open and item waiting-user until a real answer.
+Record the answer in the turn the user gives it: `coordinate item answer <id> <label> --ask-id <ask-id>` or `coordinate item answer <id> --ask-id <ask-id> --md "<their words>"`, with `--note-md` for context; use `coordinate finding answer` for a finding. This clears only that ask and keeps the answer as a decision. Set the item's next status. An item waiting on the user always carries an ask; when the next move is theirs, record one ("Run X, then say Done"). For a request to discuss, run `coordinate item answer <id> "Discuss" --ask-id <ask-id>` (or use `"Discuss: <note>"` as the label); keep the ask open and item waiting-user until a real answer.
 
 Raise at most five questions at once, most consequential first; the rest wait as asks. A question a delegate is blocked on goes out at once. A dismissed or unanswered question stays open: absorb what they said, revise the ask, and raise it again. An answer that sets a reusable rule (including "answer dialogs yourself") becomes `coordinate backlog policy add --md "<policy>"`.
 
@@ -138,7 +138,7 @@ The CLI is the backlog's only writer and refuses a change that breaks an invaria
 
 | State change                                       | Command                                                                                 |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| New work                                           | `item add "<title>"` (prints its id, such as `i4`)                                      |
+| New work                                           | `coordinate item add "<title>" [--touch <repo>] [--due YYYY-MM-DD]` (prints the id)     |
 | Building here, pushed for review, parked, reopened | `item update <id> --status building\|in-review\|parked\|open`                           |
 | What it touches, a due date                        | `--touch <repo>`, `--due YYYY-MM-DD` (the watcher fires on the date)                    |
 | Waits on another item                              | `--blocked-by <id>\|<domain>:<id>` (`--unblock` removes); the watcher fires `unblocked` |
@@ -186,4 +186,4 @@ If takeover fails, do not infer success from the request, acknowledgment or noti
 
 ## Compound
 
-When friction repeats, note its first occurrence with `coordinate finding add --kind opportunity`; on the second, propose the skill, rule or script that removes it, or file it in the owning domain's backlog.
+When friction repeats, note its first occurrence with `coordinate finding add "<title>" --kind opportunity --detail-file <path>`; on the second, propose the skill, rule or script that removes it, or file it in the owning domain's backlog.

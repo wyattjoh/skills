@@ -34,7 +34,7 @@ import {
   ITEM_STATUSES,
   type ItemStatus,
 } from "./lib/backlog-store/schema.ts";
-import { filedUnder } from "./lib/backlog-store/ops.ts";
+import { filedUnder, recordKindFromId } from "./lib/backlog-store/ops.ts";
 import { answerDialog, answerDialogHerdr } from "./lib/answer-dialog.ts";
 import { absolutePath, loadConfig, MissingFolder, type Config } from "./lib/config.ts";
 import { useStateBackend } from "./lib/state.ts";
@@ -405,7 +405,9 @@ const policySetFlags = {
 };
 
 const repeatedStringFlag = (name: string, description: string) =>
-  Flag.atMost(stringFlag(name, description), Number.MAX_SAFE_INTEGER);
+  Flag.atMost(stringFlag(name, description), Number.MAX_SAFE_INTEGER).pipe(
+    Flag.withDefault([] as readonly string[]),
+  );
 
 const valueOptions = new Set([
   "--task",
@@ -537,13 +539,14 @@ const normalizeLeadingDashValues = (args: readonly string[]): string[] => {
  * `--due`. Collapse those occurrences to the final one before Effect CLI validates its flags.
  */
 const normalizeDueOverrides = (args: readonly string[]): string[] => {
-  if (args[0] !== "item" || args[1] !== "update") return [...args];
+  const updating = args[1] === "update";
+  if (args[0] !== "item" || (!updating && args[1] !== "add")) return [...args];
   const delimiter = args.indexOf("--");
   const end = delimiter === -1 ? args.length : delimiter;
   const events: Array<{ start: number; end: number; value: string[] }> = [];
   for (let index = 0; index < end; index += 1) {
     const current = args[index] ?? "";
-    if (current === "--no-due") {
+    if (updating && current === "--no-due") {
       events.push({ start: index, end: index + 1, value: [current] });
       continue;
     }
@@ -1626,6 +1629,8 @@ const itemAddCommand = Command.make(
   {
     title: argument("title", "one-line title"),
     domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
+    touch: repeatedStringFlag("touch", "record a repo the item touches (repeatable)"),
+    due: optionalStringFlag("due", "due date, YYYY-MM-DD"),
     json: booleanFlag("json", "print the new item as JSON"),
   },
   (options) =>
@@ -1633,6 +1638,8 @@ const itemAddCommand = Command.make(
       Effect.flatMap(coordinatorDomain(Option.getOrUndefined(options.domain)), (domain) =>
         itemAdd(config, domain, {
           title: options.title,
+          touch: options.touch,
+          due: Option.getOrUndefined(options.due),
           json: options.json,
           now: new Date().toISOString(),
         }),
@@ -1792,7 +1799,11 @@ const itemUpdateCommand = Command.make(
 const askCommand = Command.make(
   "ask",
   {
-    kind: choiceFlag("kind", ["item", "finding"] as const, "record type"),
+    kind: optionalChoiceFlag(
+      "kind",
+      ["item", "finding"] as const,
+      "record type (default: inferred from id)",
+    ),
     id: argument("id", "item or finding id, such as i3 or f2"),
     question: stringFlag("question", "the question as one line of Markdown"),
     contextMd: optionalStringFlag("context-md", "why the ask is asked, as Markdown"),
@@ -1806,10 +1817,21 @@ const askCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        (options.kind === "item" ? itemUpdate : findingAsk)(config, domain, {
+      Effect.gen(function* () {
+        const kind = recordKindFromId(options.id);
+        if (kind === undefined)
+          return yield* new Refused({
+            message: `expected an item (i) or finding (f) id, got ${options.id}`,
+          });
+        const explicitKind = Option.getOrUndefined(options.kind);
+        if (explicitKind !== undefined && explicitKind !== kind)
+          return yield* new Refused({
+            message: `--kind ${explicitKind} contradicts ${options.id} (${kind} id)`,
+          });
+        const domain = yield* answerDomain(Option.getOrUndefined(options.domain));
+        return yield* (kind === "item" ? itemUpdate : findingAsk)(config, domain, {
           id: options.id,
-          status: options.kind === "item" ? "waiting-user" : undefined,
+          status: kind === "item" ? "waiting-user" : undefined,
           outcome: undefined,
           decided: [],
           touch: [],
@@ -1832,8 +1854,8 @@ const askCommand = Command.make(
           optionsMarkdown: [...options.optionMd],
           blockedBy: [],
           unblock: [],
-        }),
-      ),
+        });
+      }),
     ),
 ).pipe(
   Command.withDescription(
@@ -3025,19 +3047,25 @@ const cliLayer = (args: readonly string[]) =>
     CliConfig.layer({ builtIns: [GlobalFlag.Help] }),
   );
 
-const cliExit = await Effect.runPromiseExit(
-  Command.run(program, { version: "0.0.0" }).pipe(
-    Effect.provide(cliLayer(normalizeArgs(process.argv.slice(2)))),
-  ),
-);
-if (Exit.isFailure(cliExit)) {
-  const failure = reportedFailure(cliExit.cause);
-  if (failure instanceof CliError.ShowHelp) {
-    process.exitCode = failure.errors.length > 0 ? 1 : 0;
-  } else {
-    console.error(
-      `could not check: ${failure instanceof Error ? `${failure.constructor.name}: ${failure.message}` : Cause.pretty(cliExit.cause)}`,
-    );
-    process.exitCode = 2;
+/**
+ * Run the CLI with an explicit argv, without setting the process exit code.
+ * @param args Arguments after the program name.
+ * @returns The CLI effect, including its structured help events.
+ */
+export const runCoordinateCli = (args: readonly string[]) =>
+  Command.run(program, { version: "0.0.0" }).pipe(Effect.provide(cliLayer(normalizeArgs(args))));
+
+if (import.meta.main) {
+  const cliExit = await Effect.runPromiseExit(runCoordinateCli(process.argv.slice(2)));
+  if (Exit.isFailure(cliExit)) {
+    const failure = reportedFailure(cliExit.cause);
+    if (failure instanceof CliError.ShowHelp) {
+      process.exitCode = failure.errors.length > 0 ? 1 : 0;
+    } else {
+      console.error(
+        `could not check: ${failure instanceof Error ? `${failure.constructor.name}: ${failure.message}` : Cause.pretty(cliExit.cause)}`,
+      );
+      process.exitCode = 2;
+    }
   }
 }

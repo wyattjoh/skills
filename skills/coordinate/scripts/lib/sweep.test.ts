@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
 import { Effect, Layer } from "effect";
@@ -177,6 +177,45 @@ const worktreeRows = async (
 
 const verdicts = async (repo: string, sessions: Array<{ address: string; cwd: string }> = []) =>
   (await worktreeRows(repo, sessions)).map((row) => row.verdict);
+
+it("reports stale scratch directories but keeps old directories containing fresh logs", async () => {
+  const repo = track(initRepo());
+  commitFile(repo, ".gitignore", ".scratch/\n");
+  const scratch = join(repo, ".scratch");
+  const now = new Date("2026-12-03T12:00:00Z");
+  const old = new Date("2026-11-23T12:00:00Z");
+  for (const [name, logTime] of [
+    ["verify", now],
+    ["old-logs", old],
+  ] as const) {
+    const dir = join(scratch, name);
+    const nested = join(dir, "steps");
+    const log = join(nested, "check.log");
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(log, "check passed\n");
+    utimesSync(log, logTime, logTime);
+    utimesSync(nested, old, old);
+    utimesSync(dir, old, old);
+  }
+
+  const rows = await runWith(
+    report(await config(track(tempDir())), [repo], {
+      bases: [],
+      keep: [],
+      sizes: false,
+      nowMs: +now,
+    }),
+    gitAndFake(fakes()).layer,
+  );
+  expect(rows.filter((row) => row.path === scratch)).toEqual([
+    {
+      verdict: "ASK",
+      path: scratch,
+      stop: [],
+      text: `scratch ${scratch}: 1 entries untouched 7+ days: old-logs`,
+    },
+  ]);
+});
 
 describe("parseLsof", () => {
   it("reads pid, command, fd and name fields", () => {

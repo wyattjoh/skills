@@ -17,6 +17,7 @@ import {
   itemUpdate,
   policyLs,
 } from "./lib/backlog-doc.ts";
+import { recordKindFromId } from "./lib/backlog-store/ops.ts";
 import { policyView } from "./lib/backlog-view.ts";
 import type { Policy } from "./lib/backlog-store/schema.ts";
 import { loadConfig, type Config } from "./lib/config.ts";
@@ -52,7 +53,7 @@ const idInput = (kind: string) =>
     .describe(
       `The ${kind}'s id, such as ${kind === "item" ? "i3" : kind === "finding" ? "f2" : "i3 or f2"}.`,
     );
-const isFinding = (id: string): boolean => id.startsWith("f");
+const isFinding = (id: string): boolean => recordKindFromId(id) === "finding";
 const markdownLine = (what: string) => z.string().min(1).describe(what);
 
 const backlogShowInput = z.object({

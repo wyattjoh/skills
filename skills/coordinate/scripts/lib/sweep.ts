@@ -625,11 +625,29 @@ const sizeMb = Effect.fn("sizeMb")(function* (path: string) {
   return Math.floor(Number(out.stdout.split(/\s/)[0] ?? "0") / 1024);
 });
 
+// A directory is stale only if every entry we can reach is old. Do not follow symlinks
+// or recommend cleanup if the walk is incomplete (too large or changed while scanning).
+const isStaleScratchEntry = (root: string, cutoffMs: number): boolean => {
+  let remaining = 10_000;
+  const allOld = (path: string): boolean => {
+    if (--remaining < 0) return false;
+    const stat = lstatSync(path);
+    if (stat.mtimeMs > cutoffMs) return false;
+    return !stat.isDirectory() || readdirSync(path).every((name) => allOld(join(path, name)));
+  };
+  try {
+    return allOld(root);
+  } catch {
+    return false;
+  }
+};
+
 const scratchRows = (repo: string, nowMs: number): Row[] => {
   const scratch = join(repo, ".scratch");
   if (!existsSync(scratch)) return [];
-  const stale = readdirSync(scratch).filter(
-    (name) => nowMs - lstatSync(join(scratch, name)).mtimeMs >= SCRATCH_STALE_DAYS * 86_400_000,
+  const cutoffMs = nowMs - SCRATCH_STALE_DAYS * 86_400_000;
+  const stale = readdirSync(scratch).filter((name) =>
+    isStaleScratchEntry(join(scratch, name), cutoffMs),
   );
   return stale.length === 0
     ? []

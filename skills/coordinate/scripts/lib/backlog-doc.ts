@@ -488,17 +488,21 @@ const checkForeignBlockers = Effect.fn("checkForeignBlockers")(function* (
  * `coordinate item add`: add an open item.
  * @param config Config.
  * @param domain Domain.
- * @param input Title, `--json`, and the time.
+ * @param input Title, touched repos, optional due date, `--json`, and the time.
  * @returns Lines to print.
  */
 export const itemAdd = Effect.fn("itemAdd")(function* (
   config: Config,
   domain: string,
-  input: { title: string; json: boolean; now: string },
+  input: {
+    title: string;
+    touch?: readonly string[];
+    due?: string | undefined;
+    json: boolean;
+    now: string;
+  },
 ) {
-  const item = yield* change(config, domain, (backlog) =>
-    addItem(backlog, { title: input.title, now: input.now }),
-  );
+  const item = yield* change(config, domain, (backlog) => addItem(backlog, input));
   return input.json ? json(item) : [`added ${item.id}: ${item.title}`];
 });
 

@@ -84,26 +84,40 @@ const without = <R extends object, K extends keyof R>(record: R, key: K): Omit<R
 };
 
 /**
+ * Identify a backlog record by its id prefix.
+ * @param id Backlog record id.
+ * @returns The record kind, or undefined for an unknown prefix.
+ */
+export const recordKindFromId = (id: string): "item" | "finding" | undefined => {
+  if (id.startsWith("i")) return "item";
+  if (id.startsWith("f")) return "finding";
+  return undefined;
+};
+
+/**
  * Add an open item with the next short id.
  * @param backlog Current document.
- * @param input The title, and the time as an ISO string.
+ * @param input Title, touched repos, optional due date, and the time as an ISO string.
  * @returns The next document and the new item.
  */
 export const addItem = (
   backlog: Backlog,
-  input: { title: string; now: string },
+  input: { title: string; touch?: readonly string[]; due?: string | undefined; now: string },
 ): OpResult<Item> => {
-  const problem = oneLine("title", input.title);
+  const touch = input.touch ?? [];
+  const problem = oneLine("title", input.title) ?? firstProblem("touch", touch);
   if (problem) return { ok: false, reason: problem };
+  if (input.due !== undefined && !isDate(input.due))
+    return refuse("due must be a date as YYYY-MM-DD");
   const item: Item = {
     id: `i${backlog.nextId}`,
     title: input.title.trim(),
     status: "open",
-    touches: [],
+    touches: [...new Set(touch.map((path) => path.trim()))],
     decided: [],
     ask: null,
     answered: [],
-    due: null,
+    due: input.due ?? null,
     delegates: [],
     createdAt: input.now,
     closedAt: null,
@@ -523,7 +537,7 @@ const isDate = (value: string): boolean => {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
 
-const firstProblem = (field: string, values: string[]): string | undefined =>
+const firstProblem = (field: string, values: readonly string[]): string | undefined =>
   values.map((value) => oneLine(field, value)).find((problem) => problem !== undefined);
 
 const flatten = (text: string): string => text.replace(/[\r\n]+/g, " ").trim();
