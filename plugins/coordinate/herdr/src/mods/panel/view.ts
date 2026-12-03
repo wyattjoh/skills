@@ -1,12 +1,13 @@
 // The panel's regions as element functions: everything it draws, from data the View hands in.
 import { div, svg } from "gpui-kit";
 import type { Color, Context, Element, FocusHandle } from "gpui-kit";
-import { Input, InputState, Popover, TextView, h_flex, v_flex } from "gpui-base";
+import { Input, InputState, TextView, h_flex, v_flex } from "gpui-base";
 import { answerInputElement } from "./textarea.ts";
 import type { AnswerInputState } from "./textarea.ts";
 import {
   BUTTON_STYLE,
   CARD,
+  LIT_STYLE,
   CHIP,
   HERDR_ICONS,
   MENU,
@@ -126,7 +127,7 @@ import type {
   WaitingAsk,
 } from "./model.ts";
 import { layoutAnswerFlowCards } from "./answer-flow.ts";
-import { menuPopover } from "./menu-popover.ts";
+import { menuPopover, menuScrollList } from "./menu-popover.ts";
 import {
   memoizedInlineMarkdown,
   memoizedLinkMarkdown,
@@ -2122,14 +2123,14 @@ const answerFlowKey = (
 
 const ANSWER_FLOW_SPEED_MENU_MAX_HEIGHT = 200;
 
+// The rows scroll in their own list so the wheel moves the menu, not the window; the panel
+// around them keeps the keyboard focus and the arrow keys.
 const flowSpeedMenu = (t: Theme, flow: AnswerFlowModel): Element =>
   menuPanel(t, ANSWER_FLOW_MENU_WIDTH, MENU.padding)
     .id("answer-flow-speed-options")
     .role("menu")
     .accessibility_label("Animation speed")
     .tab_index(0)
-    .max_h(ANSWER_FLOW_SPEED_MENU_MAX_HEIGHT)
-    .overflow_y_scroll()
     .track_focus(flow.speedMenuFocus)
     .on_key_down((event, cx) => {
       if (answerFlowKey(event, "down")) flow.moveSpeedMenu(1, cx);
@@ -2140,36 +2141,45 @@ const flowSpeedMenu = (t: Theme, flow: AnswerFlowModel): Element =>
       else return;
       cx.stop_propagation();
     })
-    .children(
-      ANSWER_FLOW_SPEED_OPTIONS.map((option, index) =>
-        menuRow(t, {
-          id: `answer-flow-speed-option-${option.id}`,
-          label: option.name,
-          selected: flow.speedActiveIndex === index,
-          checked: flow.speedIndex === index,
-          onClick: (cx) => flow.setSpeed(index, cx),
-        })
-          .role("menu_item")
-          .set_position(index + 1, ANSWER_FLOW_SPEED_OPTIONS.length)
-          .when(flow.speedActiveIndex === index, (el) =>
-            el.aria_active_descendant().border_1().border_color(t.accent),
-          )
-          .on_hover((hovered, cx) => {
-            if (hovered) flow.setSpeedActiveIndex(index, cx);
-          }),
+    .child(
+      menuScrollList(
+        "answer-flow-speed-list",
+        ANSWER_FLOW_SPEED_MENU_MAX_HEIGHT,
+        ANSWER_FLOW_SPEED_OPTIONS.map((option, index) =>
+          menuRow(t, {
+            id: `answer-flow-speed-option-${option.id}`,
+            label: option.name,
+            selected: flow.speedActiveIndex === index,
+            checked: flow.speedIndex === index,
+            onClick: (cx) => flow.setSpeed(index, cx),
+          })
+            .role("menu_item")
+            .set_position(index + 1, ANSWER_FLOW_SPEED_OPTIONS.length)
+            .when(flow.speedActiveIndex === index, (el) =>
+              el.aria_active_descendant().border_1().border_color(t.accent),
+            )
+            .on_hover((hovered, cx) => {
+              if (hovered) flow.setSpeedActiveIndex(index, cx);
+            }),
+        ),
       ),
     );
 
 const flowSpeedSelector = (t: Theme, flow: AnswerFlowModel): Element => {
   const name = ANSWER_FLOW_SPEED_OPTIONS[flow.speedIndex]?.name ?? "Normal";
+  const lit = flow.speedMenuOpen || flow.speedIndex !== 0;
+  // No click of its own: the Popover owns the press. togglePill dims a pill without one, so the
+  // live ink, pointer and hover go back on here.
   const trigger = togglePill(t, {
     id: "answer-flow-speed-trigger",
     label: `Speed: ${name}`,
     icon: HERDR_ICONS.chevronDown,
-    lit: flow.speedMenuOpen || flow.speedIndex !== 0,
+    lit,
     tooltip: `Animation speed: ${name}`,
-    onClick: (cx) => flow.setSpeedMenuOpen(!flow.speedMenuOpen, cx),
   })
+    .text_color(role(t, lit ? LIT_STYLE.text : BUTTON_STYLE.text))
+    .cursor_pointer()
+    .hover((s) => s.bg(role(t, BUTTON_STYLE.hover)))
     .role("button")
     .accessibility_label(`Animation speed: ${name}`)
     .tab_index(0)
@@ -2184,12 +2194,14 @@ const flowSpeedSelector = (t: Theme, flow: AnswerFlowModel): Element => {
         cx.stop_propagation();
       }
     });
-  return Popover.new("answer-flow-speed-popover")
-    .id("answer-flow-speed-popover")
-    .open(flow.speedMenuOpen)
-    .on_open_change((open, cx) => flow.setSpeedMenuOpen(open, cx))
-    .trigger(trigger)
-    .when(flow.speedMenuOpen, (el) => el.content(flowSpeedMenu(t, flow)));
+  return menuPopover({
+    id: "answer-flow-speed-popover",
+    anchor: "top_left",
+    open: flow.speedMenuOpen,
+    onOpenChange: (open, cx) => flow.setSpeedMenuOpen(open, cx),
+    trigger,
+    menu: () => flowSpeedMenu(t, flow),
+  });
 };
 
 const flowHeader = (t: Theme, flow: AnswerFlowModel): Element =>

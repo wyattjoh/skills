@@ -517,6 +517,15 @@ const outlineStyles = (node: Node): string[] =>
 const toggleAnswered = (render: () => Node, index: number, cx: unknown) =>
   get(render(), `ask-answered-${index}-reveal`).click!({}, cx as never);
 
+// Open or close the answer flow's speed menu through its controlled Popover, as a native press does.
+const setSpeedMenuOpen = (root: Node, open: boolean, cx: unknown) =>
+  (
+    get(root, "answer-flow-speed-popover").styles.on_open_change as (
+      open: boolean,
+      cx: unknown,
+    ) => void
+  )(open, cx);
+
 test("renders the Files-style toolbar header", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(emptyBacklog("alpha", null)));
@@ -1089,7 +1098,11 @@ test("the carousel keeps every question mounted and moves the stack in one fixed
   ]);
   expect(get(root, "answer-flow-preview-i2").styles).toMatchObject({ py: 8 });
   expect(get(root, "answer-flow-preview-i2").styles.justify_center).toBe(undefined);
-  expect(typeof get(root, "answer-flow-speed-trigger").click).toBe("function");
+  // The Popover owns the press: the trigger has no click of its own to close it again on release.
+  expect([
+    get(root, "answer-flow-speed-trigger").click,
+    typeof get(root, "answer-flow-speed-popover").styles.on_open_change,
+  ]).toEqual([undefined, "function"]);
   ctx.tick(599);
   expect(text(get(render(), "answer-flow-progress"))).toBe("Question 1 of 5");
   ctx.tick(600);
@@ -1129,9 +1142,8 @@ test("Slow 5 scales one whole transition and remains live during motion", async 
     { id: "i1", expandedHeight: 248 },
     { id: "i2", expandedHeight: 176 },
   ]);
-  const toggle = get(root, "answer-flow-speed-trigger");
-  expect(text(toggle)).toBe("Speed: Normal");
-  toggle.click!({}, ctx.cx);
+  expect(text(get(root, "answer-flow-speed-trigger"))).toBe("Speed: Normal");
+  setSpeedMenuOpen(root, true, ctx.cx);
   root = render();
   get(root, "answer-flow-speed-option-slow-5").click!({}, ctx.cx);
   root = render();
@@ -1154,7 +1166,7 @@ test("Slow 5 scales one whole transition and remains live during motion", async 
 
   expect(view.answerFlowSpeed).toBe(5);
   expect(ctx.timers.at(-1)?.ms).toBe(3_000);
-  get(root, "answer-flow-speed-trigger").click!({}, ctx.cx);
+  setSpeedMenuOpen(root, true, ctx.cx);
   root = render();
   get(root, "answer-flow-speed-option-normal").click!({}, ctx.cx);
   root = render();
@@ -1213,7 +1225,7 @@ test("offers eleven named speeds and keeps menu focus and drafts intact", async 
   ]);
   expect(view.answerFlowSpeed).toBe(0);
   expect(text(get(root, "answer-flow-speed-trigger"))).toBe("Speed: Normal");
-  get(root, "answer-flow-speed-trigger").click!({}, ctx.cx);
+  setSpeedMenuOpen(root, true, ctx.cx);
   root = render();
   expect(view.answerFlowSpeedMenuOpen).toBe(true);
   expect(ids(root, "answer-flow-speed-option-")).toEqual(
@@ -1226,6 +1238,8 @@ test("offers eleven named speeds and keeps menu focus and drafts intact", async 
     role: "menu",
     tab_index: 0,
     w: 216,
+  });
+  expect(get(root, "answer-flow-speed-list").styles).toMatchObject({
     max_h: 200,
     overflow_y_scroll: true,
   });
@@ -1258,7 +1272,7 @@ test("offers eleven named speeds and keeps menu focus and drafts intact", async 
     view.answerFlowSpeedTriggerFocus.is_focused(),
   ]).toEqual([1, false, 0, "Coordinate backlog", true]);
 
-  get(root, "answer-flow-speed-trigger").click!({}, ctx.cx);
+  setSpeedMenuOpen(root, true, ctx.cx);
   root = render();
   keyDown = get(root, "answer-flow-speed-options").styles.on_key_down as typeof keyDown;
   keyDown({ key: "Escape", keystroke: "Escape" }, ctx.cx);
@@ -1282,7 +1296,7 @@ test("each named speed uses one captured duration for rendering and completion",
   ]);
 
   for (const [index, speed] of ANSWER_FLOW_SPEED_OPTIONS.entries()) {
-    get(root, "answer-flow-speed-trigger").click!({}, ctx.cx);
+    setSpeedMenuOpen(root, true, ctx.cx);
     root = render();
     get(root, `answer-flow-speed-option-${speed.id}`).click!({}, ctx.cx);
     root = render();
@@ -1794,7 +1808,7 @@ test("an intermediate flow answer advances without returning to the domain", asy
     { id: "i1", expandedHeight: 248 },
     { id: "i2", expandedHeight: 176 },
   ]);
-  get(root, "answer-flow-speed-trigger").click!({}, ctx.cx);
+  setSpeedMenuOpen(root, true, ctx.cx);
   root = render();
   get(root, "answer-flow-speed-option-fast-5").click!({}, ctx.cx);
   root = render();
