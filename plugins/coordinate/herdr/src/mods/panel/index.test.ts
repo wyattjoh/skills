@@ -4996,6 +4996,16 @@ const modelPicker = (root: Parameters<typeof walk>[0], role: string, harness: st
   return found;
 };
 
+// Open or close the policy dialog's scope menu as its Popover does on a press on the trigger or
+// a click outside.
+const setScopeMenuOpen = (root: Node, open: boolean, cx: unknown) =>
+  (
+    get(root, "harness-policy-scope-menu").styles.on_open_change as (
+      open: boolean,
+      cx: unknown,
+    ) => void
+  )(open, cx);
+
 // Open a role's model picker as its Popover does when the trigger is pressed.
 const openModelMenu = (
   root: ReturnType<typeof get>,
@@ -5550,7 +5560,7 @@ test("switching scope keeps each scope's draft and asks nothing; a click beside 
   await settle();
   get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
   setPolicyOutput(policyOutput({ revision: 2, domain: "alpha" }));
-  get(render(), "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), true, ctx.cx);
   get(render(), "harness-policy-scope-domain-alpha").click!({}, ctx.cx);
   await settle();
   expect(ids(render(), "harness-policy-confirm")).toEqual([]);
@@ -5563,7 +5573,7 @@ test("switching scope keeps each scope's draft and asks nothing; a click beside 
   get(render(), "harness-policy-keep-editing").click!({}, ctx.cx);
 
   setPolicyOutput(policyOutput({ revision: 2 }));
-  get(render(), "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), true, ctx.cx);
   get(render(), "harness-policy-scope-global").click!({}, ctx.cx);
   await settle();
   const root = render();
@@ -5580,7 +5590,7 @@ test("a save on one scope keeps another scope's draft, carried onto the new revi
   await settle();
   get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
   setPolicyOutput(policyOutput({ revision: 2, domain: "alpha" }));
-  get(render(), "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), true, ctx.cx);
   get(render(), "harness-policy-scope-domain-alpha").click!({}, ctx.cx);
   await settle();
   get(render(), "harness-policy-inherit-toggle").click!({}, ctx.cx);
@@ -5592,7 +5602,7 @@ test("a save on one scope keeps another scope's draft, carried onto the new revi
   expect(view.policyDirty("alpha")).toBe(false);
 
   setPolicyOutput(policyOutput({ revision: 3 }));
-  get(render(), "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), true, ctx.cx);
   get(render(), "harness-policy-scope-global").click!({}, ctx.cx);
   await settle();
   const root = render();
@@ -5611,7 +5621,7 @@ test("after Save on a domain, switching to another scope goes at once without as
   host.files.set(`${STATE}/backlogs/beta.json`, JSON.stringify(emptyBacklog("beta", null)));
   const { ctx, view, render } = await mountDialog(undefined);
   setPolicyOutput(policyOutput({ revision: 2, domain: "alpha" }));
-  get(render(), "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), true, ctx.cx);
   get(render(), "harness-policy-scope-domain-alpha").click!({}, ctx.cx);
   await settle();
   get(render(), "harness-policy-inherit-toggle").click!({}, ctx.cx);
@@ -5623,7 +5633,7 @@ test("after Save on a domain, switching to another scope goes at once without as
   await settle();
   expect(view.policyDirty("alpha")).toBe(false);
   setPolicyOutput(policyOutput({ revision: 3, domain: "beta" }));
-  get(render(), "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), true, ctx.cx);
   get(render(), "harness-policy-scope-domain-beta").click!({}, ctx.cx);
   await settle();
   expect(ids(render(), "harness-policy-confirm")).toEqual([]);
@@ -5634,7 +5644,7 @@ test("after Save on a domain, switching to another scope goes at once without as
 test("switching scope with nothing changed goes at once", async () => {
   host.files.set(DOC, JSON.stringify(emptyBacklog("alpha", null)));
   const { ctx, view, render } = await mountDialog(undefined);
-  get(render(), "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), true, ctx.cx);
   get(render(), "harness-policy-scope-domain-alpha").click!({}, ctx.cx);
   expect(ids(render(), "harness-policy-confirm")).toEqual([]);
   expect(view.policyDialog?.domain).toBe("alpha");
@@ -5682,12 +5692,15 @@ test("the sidebar has navigation for each policy page, and the scope dropdown li
   expect(get(root, "harness-policy-nav").styles.w).toBe(190);
   expect(get(root, "harness-policy-nav-harness").styles.bg).toBe(theme().raised);
   expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESSES Global");
-  expect(ids(root, "harness-policy-scope-")).toEqual(["harness-policy-scope-trigger"]);
-  get(root, "harness-policy-scope-trigger").click!({}, ctx.cx);
+  expect(ids(root, "harness-policy-scope-")).toEqual([
+    "harness-policy-scope-menu",
+    "harness-policy-scope-trigger",
+  ]);
+  setScopeMenuOpen(root, true, ctx.cx);
   root = render();
   expect(ids(root, "harness-policy-scope-")).toEqual([
+    "harness-policy-scope-menu",
     "harness-policy-scope-trigger",
-    "harness-policy-scope-backdrop",
     "harness-policy-scope-options",
     "harness-policy-scope-global",
     "harness-policy-scope-global-icon",
@@ -5699,10 +5712,13 @@ test("the sidebar has navigation for each policy page, and the scope dropdown li
   get(root, "harness-policy-scope-domain-beta").click!({}, ctx.cx);
   await settle();
   root = render();
-  expect(ids(root, "harness-policy-scope-")).toEqual(["harness-policy-scope-trigger"]);
+  expect(ids(root, "harness-policy-scope-")).toEqual([
+    "harness-policy-scope-menu",
+    "harness-policy-scope-trigger",
+  ]);
   expect(text(get(root, "harness-policy-pane-head"))).toBe("HARNESSES beta");
   expect(policyWrites().at(-1)).toEqual(showArgs("beta"));
-  get(root, "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(root, true, ctx.cx);
   setPolicyOutput(policyOutput({ revision: 1 }));
   get(render(), "harness-policy-scope-global").click!({}, ctx.cx);
   await settle();
@@ -5745,13 +5761,13 @@ test("each policy page raises its sidebar entry, isolates content, and keeps the
     expect(ids(root, page.content)).toEqual([page.content]);
     for (const other of page.other) expect(ids(root, other)).toEqual([]);
 
-    get(root, "harness-policy-scope-trigger").click!({}, ctx.cx);
+    setScopeMenuOpen(root, true, ctx.cx);
     root = render();
     expect(ids(root, "harness-policy-scope-global")).toEqual([
       "harness-policy-scope-global",
       "harness-policy-scope-global-icon",
     ]);
-    get(root, "harness-policy-scope-backdrop").click!({}, ctx.cx);
+    setScopeMenuOpen(root, false, ctx.cx);
   }
 
   get(render(), "harness-policy-nav-harness").click!({}, ctx.cx);
@@ -5880,7 +5896,7 @@ test("the scope menu marks Global with the globe and each domain with its own po
   });
   const { ctx, render } = await mount(true);
   expect(policyWrites()).toEqual([showArgs("alpha"), showArgs("alpha"), showArgs("beta")]);
-  get(render(), "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), true, ctx.cx);
   let root = render();
   expect(get(root, "harness-policy-scope-global").children[0]).toMatchObject({
     kind: "svg",
@@ -5894,11 +5910,11 @@ test("the scope menu marks Global with the globe and each domain with its own po
   ]);
   expect(ids(root, "harness-policy-scope-check-")).toEqual(["harness-policy-scope-check-alpha"]);
 
-  get(root, "harness-policy-scope-backdrop").click!({}, ctx.cx);
+  setScopeMenuOpen(root, false, ctx.cx);
   get(render(), "harness-policy-inherit-toggle").click!({}, ctx.cx);
   get(render(), "harness-policy-save").click!({}, ctx.cx);
   await settle();
-  get(render(), "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), true, ctx.cx);
   root = render();
   expect(ids(root, "harness-policy-scope-override-")).toEqual([
     "harness-policy-scope-override-alpha",
@@ -5916,36 +5932,64 @@ test("the scope menu marks Global with the globe and each domain with its own po
   ]);
 });
 
-test("one click opens the scope dropdown and it stays open until a choice, Escape or a click outside", async () => {
+test("the scope dropdown is a controlled Popover, open until a choice, Escape or a click outside", async () => {
   host.files.set(DOC, JSON.stringify(emptyBacklog("alpha", null)));
   setPolicyOutput(policyOutput({ revision: 2 }));
   const { ctx, view, render } = await mountDialog(undefined);
   const menuIds = () => ids(render(), "harness-policy-scope-options");
 
-  // The trigger reacts to its click alone. A Popover also reports a change from the press on its
-  // trigger, and that second toggle closed the menu again when the button was released.
-  const trigger = get(render(), "harness-policy-scope-trigger");
-  expect(trigger.styles.on_open_change).toBe(undefined);
-  trigger.click!({}, ctx.cx);
+  // The Popover owns the press on its trigger. A click handler on the trigger as well toggled the
+  // menu open on the press and closed it again on release.
+  expect(get(render(), "harness-policy-scope-trigger").click).toBe(undefined);
+  expect(get(render(), "harness-policy-scope-menu").styles).toMatchObject({
+    ctor: "harness-policy-scope-menu",
+    anchor: "top_right",
+    open: false,
+  });
+  expect(menuIds()).toEqual([]);
+  setScopeMenuOpen(render(), true, ctx.cx);
   expect(view.policyDomainMenuOpen).toBe(true);
   for (let frame = 0; frame < 3; frame += 1)
     expect(menuIds()).toEqual(["harness-policy-scope-options"]);
   ctx.tick(30_000);
   await settle();
   expect(menuIds()).toEqual(["harness-policy-scope-options"]);
-  trigger.click!({}, ctx.cx);
-  expect(view.policyDomainMenuOpen).toBe(true);
 
-  get(render(), "harness-policy-scope-backdrop").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), false, ctx.cx);
   expect(menuIds()).toEqual([]);
   expect(closedOverlays).toEqual([]);
 
-  get(render(), "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), true, ctx.cx);
   get(render(), "harness-policy-scope-global").click!({}, ctx.cx);
   expect(menuIds()).toEqual([]);
   expect(view.harnessPolicyBusy).toBe(false);
   // The slow refresh read the policy again; nothing wrote it.
   expect(policyWrites().map((args) => args[1])).toEqual(["show", "show"]);
+});
+
+test("the scope menu is the Popover's content and scrolls inside it, with no backdrop over the window", async () => {
+  host.files.set(DOC, JSON.stringify(emptyBacklog("alpha", null)));
+  setPolicyOutput(policyOutput({ revision: 2 }));
+  const { ctx, render } = await mountDialog(undefined);
+  setScopeMenuOpen(render(), true, ctx.cx);
+  const root = render();
+  const popover = get(root, "harness-policy-scope-menu");
+  expect(popover.styles.open).toBe(true);
+  expect(
+    popover.children.map((child) => (typeof child === "string" ? child : child.elementId)),
+  ).toEqual(["harness-policy-scope-trigger", "harness-policy-scope-options"]);
+  const options = get(popover, "harness-policy-scope-options");
+  expect(options.styles).toMatchObject({
+    role: "menu",
+    accessibility_label: "Scope",
+    max_h: 240,
+    overflow_y_scrollbar: true,
+  });
+  expect([options.styles.absolute, options.styles.overflow_y_scroll]).toEqual([
+    undefined,
+    undefined,
+  ]);
+  expect(ids(root, "harness-policy-scope-backdrop")).toEqual([]);
 });
 
 test("Escape closes the scope dropdown first, then the dialog, and the dialog takes the keyboard", async () => {
@@ -5954,7 +5998,7 @@ test("Escape closes the scope dropdown first, then the dialog, and the dialog ta
   const { ctx, view, focusHandles, render } = await mountDialog(undefined);
   expect(view.policyDialogFocus?.is_focused()).toBe(true);
   expect(focusHandles.length).toBe(1);
-  get(render(), "harness-policy-scope-trigger").click!({}, ctx.cx);
+  setScopeMenuOpen(render(), true, ctx.cx);
   const escape = () =>
     (
       get(render(), "harness-policy-dialog").styles.on_key_down as (

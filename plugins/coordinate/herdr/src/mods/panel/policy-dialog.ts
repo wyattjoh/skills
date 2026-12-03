@@ -5,12 +5,13 @@
 // its pieces rather than importing them. The editor's state and CLI calls live in the panel View.
 import { div, svg } from "gpui-kit";
 import type { Context, Element, FocusHandle } from "gpui-kit";
-import { Input, Popover } from "gpui-base";
+import { Input } from "gpui-base";
 import type { InputState } from "gpui-base";
 import { h_flex, v_flex } from "gpui-base";
 import { HERDR_ICONS, MENU, TEXT, menuInput, menuPanel, menuRow } from "@wyattjoh/herdr-ui";
 import type { Theme } from "@wyattjoh/herdr-ui";
 import { GLOBE_ICON, HARNESS_DIALOG } from "./look.ts";
+import { menuPopover } from "./menu-popover.ts";
 import { harnessPolicyNotices, machineChoices, modelChoices } from "./model.ts";
 import type {
   DelegateHarness,
@@ -148,7 +149,6 @@ const SETTINGS = {
   confirmTitle: 15,
   windowRadius: 10,
   scopeMenuWidth: 220,
-  scopeMenuTop: 58,
   scopeLabelWidth: 180,
   listIndent: 12,
   listPaddingY: 9,
@@ -491,12 +491,14 @@ const roleModelPicker = (
           ),
         ),
     );
-  return Popover.new(`${id}-picker`)
-    .open(open)
-    .anchor("top_right")
-    .on_open_change((next, cx) => model.setModelMenu(role.name, harness, next, cx))
-    .trigger(trigger)
-    .when(open, (el) => el.content(menu));
+  return menuPopover({
+    id: `${id}-picker`,
+    anchor: "top_right",
+    open,
+    onOpenChange: (next, cx) => model.setModelMenu(role.name, harness, next, cx),
+    trigger,
+    menu: () => menu,
+  });
 };
 
 // A role: its name with Rename and Remove, then one row per harness with that harness's picker.
@@ -655,9 +657,8 @@ const navEntry = (
         .child(label),
     );
 
-// The scope control: a bordered button at the pane's top right showing the scope shown. One click
-// opens the menu below it. The menu is plain state, not a Popover: a Popover also reacts to the
-// press on its trigger, and a toggle on the click then closed it again on release.
+// The scope control's button: a bordered button at the pane's top right showing the scope shown.
+// It has no click of its own; the menu's Popover owns the press.
 const scopeTrigger = (t: Theme, model: HarnessPolicyEditorModel): Element =>
   h_flex()
     .id("harness-policy-scope-trigger")
@@ -674,7 +675,6 @@ const scopeTrigger = (t: Theme, model: HarnessPolicyEditorModel): Element =>
     .text_color(t.foreground)
     .cursor_pointer()
     .hover((style) => style.bg(t.hover))
-    .on_click((_event, cx) => model.setDomainMenuOpen(true, cx))
     .child(
       div()
         .max_w(SETTINGS.scopeLabelWidth)
@@ -692,25 +692,14 @@ const scopeTrigger = (t: Theme, model: HarnessPolicyEditorModel): Element =>
 const overrideBadge = (t: Theme, id: string): Element =>
   div().id(id).flex_none().text_size(TEXT.label).text_color(t.accent).child("Override");
 
-// The scope menu, over the pane: Global first with the globe, then every backlog domain, each
+// The scope menu, below its button: Global first with the globe, then every backlog domain, each
 // with an Override tag when it has its own policy. The check is drawn here rather than by
-// menuRow, so it stays at the far end after the tag. A backdrop under the menu catches a click
-// anywhere else and closes it.
-const scopeMenu = (t: Theme, model: HarnessPolicyEditorModel): Element[] => [
-  div()
-    .id("harness-policy-scope-backdrop")
-    .absolute()
-    .inset_0()
-    .on_click((_event, cx) => model.setDomainMenuOpen(false, cx)),
+// menuRow, so it stays at the far end after the tag.
+const scopeMenu = (t: Theme, model: HarnessPolicyEditorModel): Element =>
   menuPanel(t, SETTINGS.scopeMenuWidth, MENU.padding)
     .id("harness-policy-scope-options")
     .role("menu")
     .accessibility_label("Scope")
-    .absolute()
-    .top(SETTINGS.scopeMenuTop)
-    .right(SETTINGS.panePaddingX)
-    .max_h(SETTINGS.menuMaxHeight)
-    .overflow_y_scroll()
     .children(
       [undefined, ...model.domains].map((name, index) =>
         menuRow(t, {
@@ -751,8 +740,19 @@ const scopeMenu = (t: Theme, model: HarnessPolicyEditorModel): Element[] => [
           .role("menu_item")
           .set_position(index + 1, model.domains.length + 1),
       ),
-    ),
-];
+    );
+
+// The scope dropdown: its button, and the menu in a Popover that scrolls on its own.
+const scopeDropdown = (t: Theme, model: HarnessPolicyEditorModel): Element =>
+  menuPopover({
+    id: "harness-policy-scope-menu",
+    anchor: "top_right",
+    open: model.domainMenuOpen,
+    onOpenChange: (open, cx) => model.setDomainMenuOpen(open, cx),
+    trigger: scopeTrigger(t, model),
+    menu: () => scopeMenu(t, model),
+    maxHeight: SETTINGS.menuMaxHeight,
+  });
 
 const PAGE_LABELS: Record<HarnessPolicyPage, string> = {
   harnesses: "Harnesses",
@@ -1189,7 +1189,7 @@ const settingsWindow = (t: Theme, model: HarnessPolicyEditorModel): Element =>
                     .flex_1()
                     .child(heading(t, "harness-policy-title", PAGE_LABELS[model.page])),
                 )
-                .child(scopeTrigger(t, model)),
+                .child(scopeDropdown(t, model)),
             )
             .children(paneRows(t, model)),
         )
@@ -1222,7 +1222,6 @@ const settingsWindow = (t: Theme, model: HarnessPolicyEditorModel): Element =>
             ),
         ),
     )
-    .when(model.domainMenuOpen, (el) => el.children(scopeMenu(t, model)))
     .when(model.confirming, (el) => el.child(confirmLayer(t, model)));
 
 /**

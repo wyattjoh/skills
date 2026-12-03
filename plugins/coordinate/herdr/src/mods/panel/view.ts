@@ -126,6 +126,7 @@ import type {
   WaitingAsk,
 } from "./model.ts";
 import { layoutAnswerFlowCards } from "./answer-flow.ts";
+import { menuPopover } from "./menu-popover.ts";
 import {
   memoizedInlineMarkdown,
   memoizedLinkMarkdown,
@@ -1963,34 +1964,27 @@ const statusControl = (t: Theme, change: StatusChangeModel | undefined): Element
     .disabled(!enabled);
   if (!enabled) return trigger;
 
-  // As in the harness model picker, the Popover owns the press. A second click handler
-  // on the trigger would toggle it again on release.
-  const open = change.open;
+  // The menu caps its height to the room above the footer and scrolls only when it overflows.
   const frame = 2 * (MENU.padding + 1);
   const naturalHeight = MENU.row * change.targets.length + frame;
   const maxHeight = Math.max(MENU.row + frame, change.menuMaxHeight ?? naturalHeight);
-  return Popover.new("item-status-menu")
-    .id("item-status-menu")
-    .anchor("bottom_right")
-    .open(open)
-    .on_open_change((next, cx) => change.setOpen(next, cx))
-    .trigger(
-      trigger
-        .text_color(t.foreground)
-        .cursor_pointer()
-        .hover((s) => s.bg(t.hover)),
-    )
-    .when(open, (el) =>
-      el.content(
-        menuPanel(t, STATUS_MENU_WIDTH)
-          .id("item-status-options")
-          .role("menu")
-          .accessibility_label("Change status")
-          .max_h(maxHeight)
-          .when(maxHeight < naturalHeight, (menu) => menu.overflow_y_scrollbar())
-          .children(statusMenuRows(t, change)),
-      ),
-    );
+  return menuPopover({
+    id: "item-status-menu",
+    anchor: "bottom_right",
+    open: change.open,
+    onOpenChange: (next, cx) => change.setOpen(next, cx),
+    trigger: trigger
+      .text_color(t.foreground)
+      .cursor_pointer()
+      .hover((s) => s.bg(t.hover)),
+    menu: () =>
+      menuPanel(t, STATUS_MENU_WIDTH)
+        .id("item-status-options")
+        .role("menu")
+        .accessibility_label("Change status")
+        .children(statusMenuRows(t, change)),
+    maxHeight: maxHeight < naturalHeight ? maxHeight : undefined,
+  });
 };
 
 // Blocked by lists each blocker, linked, with where it stands; Blocks links the items waiting on
