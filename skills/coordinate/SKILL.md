@@ -9,7 +9,7 @@ hooks:
     - matcher: AskUserQuestion
       hooks:
         - type: command
-          command: 'bun "${CLAUDE_PLUGIN_ROOT}/skills/coordinate/scripts/question-tool-hook.ts"'
+          command: 'bun "${CLAUDE_SKILL_DIR}/scripts/question-tool-hook.ts"'
           timeout: 15
 ---
 
