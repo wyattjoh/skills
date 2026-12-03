@@ -40,6 +40,7 @@ import {
   rowNote,
   staticRow,
   titleRow,
+  toneLine,
   togglePill,
   letThrough,
   TONES,
@@ -1061,11 +1062,7 @@ const editErrorRows = (t: Theme, edit: FieldEditModel, key: string): Element[] =
   edit.error?.key === key
     ? [
         detailRow(t, `edit-error-row-${key}`).child(
-          div()
-            .id(`edit-error-${key}`)
-            .text_size(TEXT.label)
-            .text_color(role(t, "ansi1"))
-            .child(edit.error.message),
+          toneLine(t, "danger", edit.error.message).id(`edit-error-${key}`),
         ),
       ]
     : [];
@@ -1166,12 +1163,7 @@ const answerRows = (t: Theme, answer: AnswerModel, prefix = "ask"): Element[] =>
     ...noteField,
     ...(draft.error === undefined
       ? []
-      : [
-          askBodyRow(t, `${prefix}-answer-error`)
-            .text_size(TEXT.label)
-            .text_color(role(t, "ansi1"))
-            .child(draft.error),
-        ]),
+      : [askBodyRow(t, `${prefix}-answer-error`).child(toneLine(t, "danger", draft.error))]),
   ];
 };
 
@@ -1886,13 +1878,7 @@ const findingActionRows = (t: Theme, actions: FindingActionsModel): Element[] =>
       ),
     ...(actions.error === undefined
       ? []
-      : [
-          div()
-            .id("finding-action-error")
-            .text_size(TEXT.label)
-            .text_color(role(t, "ansi1"))
-            .child(actions.error),
-        ]),
+      : [toneLine(t, "danger", actions.error).id("finding-action-error")]),
   ];
 };
 
@@ -1933,9 +1919,7 @@ const itemActionRows = (
         ["item-start-error", start?.error],
         ["item-status-error", change?.error],
       ] as const
-    ).flatMap(([id, error]) =>
-      error === undefined ? [] : [small(t, role(t, "ansi1"), error).id(id)],
-    ),
+    ).flatMap(([id, error]) => (error === undefined ? [] : [toneLine(t, "danger", error).id(id)])),
   ];
 };
 
@@ -2668,13 +2652,7 @@ const flowFooter = (t: Theme, flow: AnswerFlowModel): Element =>
     .pb(PANEL.sectionGap)
     .gap(ANSWER.gap)
     .when(flow.sendError !== undefined, (el) =>
-      el.child(
-        div()
-          .id("answer-flow-send-error")
-          .text_size(TEXT.label)
-          .text_color(role(t, "ansi1"))
-          .child(flow.sendError!),
-      ),
+      el.child(toneLine(t, "danger", flow.sendError!).id("answer-flow-send-error")),
     )
     .child(
       h_flex()
@@ -2962,10 +2940,7 @@ const boundaryCard = (
         detailRow(
           t,
           `boundary-${model.domain}-${list}-error${error.path === undefined ? "" : `-${error.path}`}`,
-        )
-          .text_size(TEXT.label)
-          .text_color(role(t, "ansi1"))
-          .child(error.message),
+        ).child(toneLine(t, "danger", error.message)),
       );
     const header = cardHeader(t, `${id}-header`, label)
       .child(div().flex_1())

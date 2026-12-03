@@ -7356,6 +7356,11 @@ test("a refused save keeps the editor open and shows the CLI's message", async (
     "refused: i1 has no decision 0:x",
     [`editor-${key}-save`],
   ]);
+  // herdr-ui's danger tone line.
+  expect(get(render(), `edit-error-${key}`).styles).toMatchObject({
+    text_color: "#ef4444",
+    text_size: 12,
+  });
 });
 
 const withRecords = (): Backlog => {
