@@ -124,11 +124,7 @@ const SETTINGS = {
   rowTitle: 14,
   rowAbout: 12.5,
   rowAboutLine: "18px",
-  segmentPaddingX: 10,
-  segmentPaddingY: 6,
-  segmentRadius: 5,
   segmentText: 12,
-  segmentGap: 4,
   switchWidth: 36,
   switchHeight: 20,
   switchKnob: 16,
@@ -258,7 +254,7 @@ const section = (
     .children(entries);
 
 // One entry of a section: its name (and an optional dim note), with its control at the right.
-const listRow = (
+const settingsEntryRow = (
   t: Theme,
   id: string,
   label: string,
@@ -550,7 +546,7 @@ const roleCard = (
     )
     .children(
       (["pi", "claude"] as const).map((harness) =>
-        listRow(
+        settingsEntryRow(
           t,
           `harness-policy-role-${role.name}-${harness}`,
           HARNESS_LABELS[harness],
@@ -924,7 +920,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
         "Harnesses delegates may be launched with. A disabled harness is refused, including on resume.",
         [
           ...(["pi", "claude"] as const).map((harness) =>
-            listRow(
+            settingsEntryRow(
               t,
               `harness-policy-enabled-row-${harness}`,
               HARNESS_LABELS[harness],
@@ -936,7 +932,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
               ),
             ),
           ),
-          listRow(
+          settingsEntryRow(
             t,
             "harness-policy-enabled-row-codex",
             "Codex",
@@ -951,7 +947,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
         "Default harness",
         "Used when a delegate is launched without naming a harness. Only enabled harnesses can be the default.",
         [
-          listRow(
+          settingsEntryRow(
             t,
             "harness-policy-default-row-none",
             "No default",
@@ -963,7 +959,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
             ),
           ),
           ...(["pi", "claude"] as const).map((harness) =>
-            listRow(
+            settingsEntryRow(
               t,
               `harness-policy-default-row-${harness}`,
               HARNESS_LABELS[harness],
@@ -997,7 +993,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
         "Enabled machines",
         "Herdr machines delegates may start on. A disabled machine is refused, including on resume.",
         [
-          listRow(
+          settingsEntryRow(
             t,
             "harness-policy-machines-row-any",
             "Any machine",
@@ -1009,7 +1005,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
             ),
           ),
           ...choices.map((name) =>
-            listRow(
+            settingsEntryRow(
               t,
               `harness-policy-machine-row-${name}`,
               name,
@@ -1030,7 +1026,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
         "Default machine",
         "Where a delegate with its own worktree starts when no machine is named. Only enabled machines can be the default.",
         [
-          listRow(
+          settingsEntryRow(
             t,
             "harness-policy-default-machine-row-none",
             "Coordinator's machine",
@@ -1042,7 +1038,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
             ),
           ),
           ...choices.map((name) =>
-            listRow(
+            settingsEntryRow(
               t,
               `harness-policy-default-machine-row-${name}`,
               name,
