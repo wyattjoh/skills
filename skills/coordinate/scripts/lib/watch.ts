@@ -630,8 +630,8 @@ const answeredEvents = (
     // Decisions are dated by day, so the same answer twice in a day needs its ordinal to stay distinct.
     const seen = new Map<string, number>();
     return item.decided
-      .flatMap(({ text, at, source }) =>
-        isAnswer(text) && source !== "coordinator" ? [{ text, at }] : [],
+      .flatMap(({ text, at, source, relayed }) =>
+        isAnswer(text) && source !== "coordinator" ? [{ text, at, relayed }] : [],
       )
       .map((decision) => {
         const base = `${item.id} ${decision.at} ${decision.text}`;
@@ -640,6 +640,7 @@ const answeredEvents = (
         return {
           key: `${item.id} ${decision.at} #${ordinal} ${decision.text}`,
           item,
+          relayed: decision.relayed,
           event: watchEvent("answered", { item: item.id }, "", {
             title: item.title,
             answer: decision.text,
@@ -650,7 +651,10 @@ const answeredEvents = (
   const latest = new Map<string, string>();
   for (const answer of answers)
     if (answer.item.status === "answered") latest.set(answer.item.id, answer.key);
-  const current = answers.filter(({ item, key }) => latest.get(item.id) === key);
+  // A relayed answer supersedes any older answer still pending, but is never delivered itself.
+  const current = answers.filter(
+    ({ item, key, relayed }) => !relayed && latest.get(item.id) === key,
+  );
   const currentKeys = new Set(current.map(({ key }) => key));
   const answeredPending = Object.fromEntries(
     Object.entries(pending).filter(([key]) => currentKeys.has(key)),
@@ -658,7 +662,7 @@ const answeredEvents = (
   if (fired === null)
     return {
       events: current.map(({ event }) => event),
-      fired: answers.map(({ key }) => key),
+      fired: answers.flatMap(({ key, relayed }) => (relayed ? [] : [key])),
       answeredPending: Object.fromEntries(current.map(({ key }) => [key, now])),
     };
   const seen = new Set(fired);

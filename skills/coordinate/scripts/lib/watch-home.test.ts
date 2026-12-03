@@ -175,6 +175,24 @@ describe("watch on the herdr-doc backend", () => {
     expect(slept).toEqual([600_000]);
   });
 
+  it("does not echo a relayed answer written on another machine", async () => {
+    const { watcher, writer } = await twoMachines("strix");
+    const sleep = () =>
+      Effect.promise(() =>
+        runWith(
+          itemUpdate(
+            writer.config,
+            "app",
+            update("i1", { answer: "B", answerSource: "user", relayed: true }),
+          ),
+        ),
+      ).pipe(Effect.asVoid);
+    expect(await follow(watcher.config, sleep, 1, "t1")).toEqual({
+      returned: [],
+      emitted: [ownerGone],
+    });
+  });
+
   it("reports blind after three ticks with the home unreachable, and emits nothing else", async () => {
     const { watcher } = await twoMachines("strix");
     watcher.view.machines.homebase = "down";

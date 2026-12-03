@@ -270,8 +270,8 @@ export const proseSource = (
  * coordinator decisions, and the form answer and discussion events keep) or `markdown`, never both.
  */
 export type Dated =
-  | { text: string; markdown?: never; at: string; source?: "coordinator" | "user" }
-  | { text?: never; markdown: string; at: string; source?: "coordinator" | "user" };
+  | { text: string; markdown?: never; at: string; source?: "coordinator" | "user"; relayed?: true }
+  | { text?: never; markdown: string; at: string; source?: "coordinator" | "user"; relayed?: true };
 
 /**
  * Whether a dated entry records a discussion request rather than a decision or answer.
@@ -373,6 +373,7 @@ export type AnsweredAsk = Ask & {
   note: string | null;
   noteMarkdown?: string;
   answeredAt: string;
+  relayed?: true;
 };
 
 /**
@@ -634,6 +635,8 @@ export const validateBacklog = (value: unknown): Validated => {
         nonEmpty(`${where}[${index}].at`, entry.at);
         if ("source" in entry && entry.source !== "coordinator" && entry.source !== "user")
           errors.push(`${where}[${index}].source must be coordinator or user`);
+        if ("relayed" in entry && (entry.relayed !== true || entry.source !== "user"))
+          errors.push(`${where}[${index}].relayed must be true and only on a user decision`);
       }
     });
   };
@@ -1008,6 +1011,8 @@ export const validateBacklog = (value: unknown): Validated => {
         sibling(entryWhere, "note", entry.note, "noteMarkdown", entry.noteMarkdown, false);
         if (typeof entry.answeredAt !== "string" || !DATE.test(entry.answeredAt))
           errors.push(`${entryWhere}.answeredAt must be YYYY-MM-DD`);
+        if ("relayed" in entry && entry.relayed !== true)
+          errors.push(`${entryWhere}.relayed must be true when present`);
       }
     });
     if (item.due !== null && !(typeof item.due === "string" && DATE.test(item.due)))
@@ -1167,6 +1172,8 @@ export const validateBacklog = (value: unknown): Validated => {
         sibling(answerWhere, "note", entry.note, "noteMarkdown", entry.noteMarkdown, false);
         if (typeof entry.answeredAt !== "string" || !DATE.test(entry.answeredAt))
           errors.push(`${answerWhere}.answeredAt must be YYYY-MM-DD`);
+        if ("relayed" in entry && entry.relayed !== true)
+          errors.push(`${answerWhere}.relayed must be true when present`);
       });
     closed(where, finding, finding.status !== "open");
   });

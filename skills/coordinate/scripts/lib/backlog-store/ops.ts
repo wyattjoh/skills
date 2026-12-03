@@ -332,7 +332,14 @@ const recordDecisionInstead = (id: string): string =>
 
 export const answerFinding = (
   backlog: Backlog,
-  input: { id: string; askId: string; answer: string; expectedAsk?: string; now: string },
+  input: {
+    id: string;
+    askId: string;
+    answer: string;
+    expectedAsk?: string;
+    now: string;
+    relayed?: boolean;
+  },
 ): OpResult<Finding> => {
   const finding = backlog.findings.find((entry) => entry.id === input.id);
   if (!finding) return { ok: false, reason: `no finding ${input.id} in ${backlog.domain}` };
@@ -357,7 +364,14 @@ export const answerFinding = (
     asks: asks.filter((entry) => entry.id !== ask.id),
     answered: [
       ...(finding.answered ?? []),
-      { ...ask, discuss: null, answer, note: null, answeredAt: input.now.slice(0, 10) },
+      {
+        ...ask,
+        discuss: null,
+        answer,
+        note: null,
+        answeredAt: input.now.slice(0, 10),
+        ...(input.relayed ? { relayed: true } : {}),
+      },
     ],
   };
   return {
@@ -478,6 +492,7 @@ export type ItemUpdate = {
   /** Refuse an answer if the current ask differs from the panel's displayed ask snapshot. */
   expectedAsk?: string | undefined;
   answerSource?: "coordinator" | "user";
+  relayed?: boolean;
   note?: string | undefined;
   noteMarkdown?: string | undefined;
   now: string;
@@ -872,6 +887,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
               note: note?.text || null,
               ...(note?.markdown === undefined ? {} : { noteMarkdown: note.markdown }),
               answeredAt: at,
+              ...(input.relayed ? { relayed: true } : {}),
             },
           ]
         : found.answered,
@@ -886,7 +902,10 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
                   : discussionDecision(questionOf(activeAsk), discussionNote),
               at,
               ...(discussionNote === undefined
-                ? { source: input.answerSource ?? "coordinator" }
+                ? {
+                    source: input.answerSource ?? "coordinator",
+                    ...(input.relayed ? { relayed: true } : {}),
+                  }
                 : {}),
             },
           ]

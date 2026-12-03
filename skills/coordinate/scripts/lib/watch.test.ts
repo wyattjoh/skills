@@ -1508,6 +1508,33 @@ describe("watch answered events", () => {
     ]);
   });
 
+  it("skips a relayed user answer and stops retries of the older panel answer", async () => {
+    const { config, arm, documentFile, stateFile } = await dueDomain();
+    const now = Date.UTC(2026, 10, 10);
+    await runWith(itemUpdate(config, "app", ask("Which login provider?")));
+    await runWith(itemUpdate(config, "app", update("i1", { answer: "B", answerSource: "user" })));
+    expect(await arm("2026-11-10", now)).toEqual([
+      '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Which login provider?": B</answer></event>',
+    ]);
+
+    await runWith(itemUpdate(config, "app", ask("Which login provider?")));
+    await runWith(
+      itemUpdate(config, "app", update("i1", { answer: "B", answerSource: "user", relayed: true })),
+    );
+    const item = JSON.parse(readFileSync(documentFile, "utf8")).items[0];
+    expect([item.status, item.ask, item.answered[1].answer, item.decided.at(-1)]).toEqual([
+      "answered",
+      null,
+      "B",
+      { text: 'Re "Which login provider?": B', at: "2026-11-10", source: "user", relayed: true },
+    ]);
+
+    expect(await arm("2026-11-10", now + 10 * 60_000)).toEqual(alive);
+    expect(JSON.parse(readFileSync(stateFile, "utf8")).answeredPending).toEqual({});
+    writeFileSync(stateFile, JSON.stringify({ delegates: {}, prs: {}, due: [] }));
+    expect(await arm("2026-11-10", now + 20 * 60_000)).toEqual(alive);
+  });
+
   it("does not wake on an answer recorded by the coordinator", async () => {
     const { config, arm, documentFile } = await dueDomain();
     await runWith(itemUpdate(config, "app", ask("Which login provider?")));

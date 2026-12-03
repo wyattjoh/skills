@@ -173,6 +173,17 @@ export const callerRole = Effect.fn("callerRole")(function* (
     : ({ kind: "other", address, terminal } satisfies Caller);
 });
 
+const requireCoordinator = Effect.fn("requireCoordinator")(function* (
+  env: Record<string, string | undefined>,
+) {
+  const caller = yield* callerRole(env);
+  if (caller.kind === "other")
+    return yield* new Refused({
+      message: `only a coordinator changes the backlog, and terminal ${caller.address} is not labelled as one; a delegate records what it notices with coordinate finding add`,
+    });
+  return caller;
+});
+
 /**
  * The domain for a backlog mutation, which only a coordinator may run: `--domain` when given (a
  * coordinator routes an item into another domain's backlog that way), else the caller's own domain.
@@ -185,12 +196,25 @@ export const coordinatorDomain = Effect.fn("coordinatorDomain")(function* (
   flag: string | undefined,
   env: Record<string, string | undefined> = process.env,
 ) {
-  const caller = yield* callerRole(env);
-  if (caller.kind === "other")
-    return yield* new Refused({
-      message: `only a coordinator changes the backlog, and terminal ${caller.address} is not labelled as one; a delegate records what it notices with coordinate finding add`,
-    });
+  const caller = yield* requireCoordinator(env);
   return flag ?? caller.domain;
+});
+
+/** Answer delivery overrides do not change who is allowed to write to the backlog. */
+export const ANSWER_VIAS = ["chat", "panel"] as const;
+
+export const answerRoute = Effect.fn("answerRoute")(function* (
+  flag: string | undefined,
+  via: (typeof ANSWER_VIAS)[number] | undefined,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const caller = env.HC_TERMINAL_ID ? yield* requireCoordinator(env) : undefined;
+  const domain = flag ?? caller?.domain;
+  if (!domain)
+    return yield* new Refused({
+      message: "a backlog change from outside a Herdr terminal names its domain: pass --domain",
+    });
+  return { domain, relayed: via === undefined ? caller?.domain === domain : via === "chat" };
 });
 
 /**
@@ -206,12 +230,7 @@ export const answerDomain = Effect.fn("answerDomain")(function* (
   flag: string | undefined,
   env: Record<string, string | undefined> = process.env,
 ) {
-  if (env.HC_TERMINAL_ID) return yield* coordinatorDomain(flag, env);
-  if (!flag)
-    return yield* new Refused({
-      message: "a backlog change from outside a Herdr terminal names its domain: pass --domain",
-    });
-  return flag;
+  return (yield* answerRoute(flag, undefined, env)).domain;
 });
 
 /**

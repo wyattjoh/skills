@@ -36,13 +36,14 @@ const cliResult = async (
   hcPath: string,
   root: string,
   domain = DOMAIN,
+  terminal = "mcp-spike-coordinator",
 ) => {
   const child = Bun.spawn([process.execPath, CLI_PATH, ...args, "--domain", domain], {
     cwd: process.cwd(),
     env: childEnvironment({
       COORDINATE_CONFIG: configPath,
       COORDINATE_HC: hcPath,
-      HC_TERMINAL_ID: "mcp-spike-coordinator",
+      HC_TERMINAL_ID: terminal,
       HOME: join(root, "home"),
       XDG_STATE_HOME: join(root, "xdg-state"),
     }),
@@ -129,7 +130,8 @@ describe("coordinate MCP stdio server", () => {
         "#!/usr/bin/env bun",
         "const args = process.argv.slice(2);",
         'if (args[0] === "get") {',
-        '  console.log(JSON.stringify({ address: args[1], labels: { "fleet.role": "coordinator", "fleet.domain": "mcp-spike" } }));',
+        '  const domain = args[1] === "other-coordinator" ? "other" : "mcp-spike";',
+        '  console.log(JSON.stringify({ address: args[1], labels: { "fleet.role": "coordinator", "fleet.domain": domain } }));',
         "} else {",
         "  console.log(JSON.stringify({ terminals: [] }));",
         "}",
@@ -489,7 +491,11 @@ describe("coordinate MCP stdio server", () => {
     const answered = structured(
       await call("item_answer", { id: "i3", answer: "stdio", noteMarkdown: "Keep it **simple**" }),
     );
-    expect(answered.status).toBe("answered");
+    expect([answered.status, answered.ask]).toEqual(["answered", null]);
+    expect((answered.decided as JsonObject[]).at(-1)).toMatchObject({
+      source: "user",
+      relayed: true,
+    });
     expect(
       (answered.answered as Array<{ answer: string; noteMarkdown: string }>).map((entry) => [
         entry.answer,
@@ -498,10 +504,28 @@ describe("coordinate MCP stdio server", () => {
     ).toEqual([["stdio", "Keep it **simple**"]]);
 
     structured(await call("item_ask", { id: "i3", questionMarkdown: "Free text?" }));
-    const free = structured(await call("item_answer", { id: "i3", answerMarkdown: "Use `http`" }));
-    expect((free.answered as Array<{ answerMarkdown: string }>).at(-1)?.answerMarkdown).toBe(
-      "Use `http`",
+    const free = structured(
+      await call("item_answer", { id: "i3", answerMarkdown: "Use `http`", via: "panel" }),
     );
+    const history = free.answered as JsonObject[];
+    expect([history.at(-1)?.answerMarkdown, history.at(-1)?.relayed]).toEqual([
+      "Use `http`",
+      undefined,
+    ]);
+
+    const detached = await connect({ HC_TERMINAL_ID: "" });
+    try {
+      structured(await call("item_ask", { id: "i3", questionMarkdown: "Ready?" }));
+      const chat = structured(
+        await detached.callTool({
+          name: "item_answer",
+          arguments: { domain: DOMAIN, id: "i3", answer: "Yes", via: "chat" },
+        }),
+      );
+      expect((chat.decided as JsonObject[]).at(-1)?.relayed).toBe(true);
+    } finally {
+      await detached.close();
+    }
   });
 
   it("updates touches, blockers and untouches through item_update", async () => {
@@ -658,8 +682,69 @@ describe("coordinate MCP stdio server", () => {
       "answer must be one line",
     );
     const answered = structured(await call("item_answer", { id, answer: "Drop", askId: ask.id }));
-    expect((answered.answered as Array<{ answer: string }>).map(({ answer }) => answer)).toEqual([
-      "Drop",
+    expect(
+      (answered.answered as JsonObject[]).map(({ answer, relayed }) => [answer, relayed]),
+    ).toEqual([["Drop", true]]);
+
+    const second = structured(await call("item_ask", { id, questionMarkdown: "When?" }));
+    const secondAsk = second.ask as { id: string };
+    const panel = JSON.parse(
+      await cliRun(
+        [
+          "finding",
+          "answer",
+          id,
+          "--ask-id",
+          secondAsk.id,
+          "--answer",
+          "Now",
+          "--via",
+          "panel",
+          "--json",
+        ],
+        configPath,
+        hcPath,
+        root,
+      ),
+    ) as JsonObject;
+    expect(
+      (panel.answered as JsonObject[]).map(({ answer, relayed }) => [answer, relayed]),
+    ).toEqual([
+      ["Drop", true],
+      ["Now", undefined],
     ]);
+  });
+
+  it("classifies CLI item answers by the target domain and honors both via overrides", async () => {
+    const item = await cliAdd("Relay test", configPath, hcPath, root);
+    const id = item.id as string;
+    const scenarios = [
+      { terminal: undefined, flags: [], relayed: true },
+      { terminal: "", flags: [], relayed: undefined },
+      { terminal: "other-coordinator", flags: [], relayed: undefined },
+      { terminal: undefined, flags: ["--via", "panel"], relayed: undefined },
+      { terminal: "", flags: ["--via", "chat"], relayed: true },
+    ];
+    for (const { terminal, flags, relayed } of scenarios) {
+      const asked = structured(await call("item_ask", { id, questionMarkdown: "Ready?" }));
+      const ask = asked.ask as { id: string };
+      const answered = JSON.parse(
+        await cliRun(
+          ["item", "answer", id, "Yes", "--ask-id", ask.id, "--json", ...flags],
+          configPath,
+          hcPath,
+          root,
+          DOMAIN,
+          terminal,
+        ),
+      ) as JsonObject;
+      const decision = (answered.decided as JsonObject[]).at(-1);
+      expect([answered.status, answered.ask, decision?.source, decision?.relayed]).toEqual([
+        "answered",
+        null,
+        "user",
+        relayed,
+      ]);
+    }
   });
 });

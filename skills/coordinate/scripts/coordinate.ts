@@ -55,7 +55,9 @@ import {
 } from "./lib/harness-policy.ts";
 import { readHarnessModelCatalog, renderHarnessModelCatalog } from "./lib/harness-models.ts";
 import {
+  ANSWER_VIAS,
   answerDomain,
+  answerRoute,
   callerRole,
   coordinatorDomain,
   statusDomain,
@@ -1988,6 +1990,7 @@ const itemAnswerCommand = Command.make(
       "md",
       "the user's free-text answer as one line of inline Markdown, instead of <answer>",
     ),
+    via: optionalChoiceFlag("via", ANSWER_VIAS, "chat skips the watcher echo; panel keeps it"),
     expectedAsk: optionalStringFlag(
       "expected-ask",
       "JSON snapshot of the full ask displayed when the answer was composed; refuses if it has changed",
@@ -2010,9 +2013,9 @@ const itemAnswerCommand = Command.make(
         Effect.flatMap(
           Effect.andThen(
             checkRecordKind(options.id, "item", "answer"),
-            answerDomain(Option.getOrUndefined(options.domain)),
+            answerRoute(Option.getOrUndefined(options.domain), Option.getOrUndefined(options.via)),
           ),
-          (domain) =>
+          ({ domain, relayed }) =>
             Effect.tap(
               itemUpdate(config, domain, {
                 id: options.id,
@@ -2032,6 +2035,7 @@ const itemAnswerCommand = Command.make(
                 answerMarkdown: Option.getOrUndefined(options.md),
                 expectedAsk: Option.getOrUndefined(options.expectedAsk),
                 answerSource: "user",
+                relayed,
                 note: Option.getOrUndefined(options.note),
                 noteMarkdown: Option.getOrUndefined(options.noteMd),
                 json: options.json,
@@ -2404,6 +2408,7 @@ const findingAnswerCommand = Command.make(
       "JSON snapshot of the full ask displayed when the answer was composed; refuses if it has changed",
     ),
     answer: stringFlag("answer", "the one-line answer"),
+    via: optionalChoiceFlag("via", ANSWER_VIAS, "chat skips the watcher echo; panel keeps it"),
     domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
     json: booleanFlag("json", "print the updated finding as JSON"),
   },
@@ -2412,14 +2417,15 @@ const findingAnswerCommand = Command.make(
       Effect.flatMap(
         Effect.andThen(
           checkRecordKind(options.id, "finding", "answer"),
-          answerDomain(Option.getOrUndefined(options.domain)),
+          answerRoute(Option.getOrUndefined(options.domain), Option.getOrUndefined(options.via)),
         ),
-        (domain) =>
+        ({ domain, relayed }) =>
           findingAnswer(config, domain, {
             id: options.id,
             askId: options.askId,
             expectedAsk: Option.getOrUndefined(options.expectedAsk),
             answer: options.answer,
+            relayed,
             now: new Date().toISOString(),
             json: options.json,
           }),

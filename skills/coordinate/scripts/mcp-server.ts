@@ -24,7 +24,9 @@ import { loadConfig, type Config } from "./lib/config.ts";
 import { ITEM_STATUSES } from "./lib/backlog-store/schema.ts";
 import {
   coordinatorDomain,
+  ANSWER_VIAS,
   answerDomain,
+  answerRoute,
   statusDomain,
   domainOfCaller,
   resolveDomain,
@@ -153,6 +155,7 @@ const itemAskInput = z.object({
 const itemAnswerInput = z.object({
   domain: domainInput,
   id: idInput("record"),
+  via: z.enum(ANSWER_VIAS).optional().describe("Chat skips the watcher echo; panel keeps it."),
   answer: z
     .string()
     .optional()
@@ -463,7 +466,7 @@ const createCoordinateMcpServer = (): McpServer => {
       inputSchema: itemAnswerInput,
       annotations: write,
     },
-    async ({ domain, id, answer, answerMarkdown, noteMarkdown, askId, expectedAsk }) => {
+    async ({ domain, id, answer, answerMarkdown, noteMarkdown, askId, expectedAsk, via }) => {
       if (isFinding(id)) {
         if (answer === undefined || answerMarkdown !== undefined || noteMarkdown !== undefined)
           throw new Refused({
@@ -473,12 +476,13 @@ const createCoordinateMcpServer = (): McpServer => {
         if (askId === undefined) throw new Refused({ message: "a finding answer needs askId" });
         return jsonResult(
           await runJsonLines((config) =>
-            Effect.flatMap(answerDomain(domain), (checkedDomain) =>
+            Effect.flatMap(answerRoute(domain, via), ({ domain: checkedDomain, relayed }) =>
               findingAnswer(config, checkedDomain, {
                 id,
                 askId,
                 expectedAsk,
                 answer,
+                relayed,
                 now: now(),
                 json: true,
               }),
@@ -490,7 +494,7 @@ const createCoordinateMcpServer = (): McpServer => {
         throw new Refused({ message: "pass exactly one of answer or answerMarkdown" });
       return jsonResult(
         await runJsonLines((config) =>
-          Effect.flatMap(answerDomain(domain), (checkedDomain) =>
+          Effect.flatMap(answerRoute(domain, via), ({ domain: checkedDomain, relayed }) =>
             Effect.tap(
               itemUpdate(config, checkedDomain, {
                 id,
@@ -510,6 +514,7 @@ const createCoordinateMcpServer = (): McpServer => {
                 answerMarkdown,
                 expectedAsk,
                 answerSource: "user",
+                relayed,
                 noteMarkdown,
                 now: now(),
                 json: true,
