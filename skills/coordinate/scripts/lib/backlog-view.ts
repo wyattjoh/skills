@@ -92,6 +92,11 @@ const findingView = (finding: Finding, full: boolean) => ({
   ...(full ? { detail: proseSource(finding.detail, finding.detailMarkdown) } : {}),
 });
 
+/** Find one item or finding by id in the loaded document. */
+export const findBacklogRecord = (backlog: Backlog, id: string): Item | Finding | undefined =>
+  backlog.items.find((item) => item.id === id) ??
+  backlog.findings.find((finding) => finding.id === id);
+
 /**
  * A backlog shaped for an agent to read: the focus as Markdown, open items and findings (closed
  * ones with `done`), and every open ask, instead of the raw document. With `id` it returns that
@@ -107,24 +112,15 @@ export const shapeBacklog = (
   const focus = proseSource(backlog.focus, backlog.focusMarkdown) || null;
   const policies = options.policies ? { policies: backlog.policies.map(policyView) } : {};
   if (options.id !== undefined) {
-    const item = backlog.items.find(({ id }) => id === options.id);
-    if (item !== undefined)
+    const record = findBacklogRecord(backlog, options.id);
+    if (record !== undefined)
       return {
         domain: backlog.domain,
         focus,
-        kind: "item",
-        item: itemView(item, true),
-        asks: opensOf(item).map((ask) => askView(item.id, ask)),
-        ...policies,
-      };
-    const finding = backlog.findings.find(({ id }) => id === options.id);
-    if (finding !== undefined)
-      return {
-        domain: backlog.domain,
-        focus,
-        kind: "finding",
-        finding: findingView(finding, true),
-        asks: opensOf(finding).map((ask) => askView(finding.id, ask)),
+        ...("kind" in record
+          ? { kind: "finding", finding: findingView(record, true) }
+          : { kind: "item", item: itemView(record, true) }),
+        asks: opensOf(record).map((ask) => askView(record.id, ask)),
         ...policies,
       };
     return `no item or finding ${options.id} in ${backlog.domain}${options.done ? "" : "; pass done to include closed ones"}`;

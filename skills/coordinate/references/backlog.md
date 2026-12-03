@@ -1,6 +1,6 @@
 # Backlog
 
-One JSON document per domain, written only by the `coordinate` CLI through `backlog`, `item` and `finding` commands. `coordinate backlog show` renders it as Markdown (closed items hidden unless `--done`, which also lists archived ones) and `--json` prints the document. It is working memory, not docs: plans, specs and reports live where the user keeps docs. When `start` finds an old `<domain>-backlog.md`, it records the path as `legacy` and never parses it.
+One JSON document per domain, written only by the `coordinate` CLI through `backlog`, `item` and `finding` commands. `coordinate backlog show` renders it as Markdown (closed items hidden unless `--done`, which also lists archived ones) and `--json` prints the document. Pass an id as `coordinate backlog show <id>` to read just one item or finding, including closed and archived items. `coordinate item show <id>` and `coordinate finding show <id>` are aliases; with an id, `--json` prints the same single-record view as MCP `backlog_show`. It is working memory, not docs: plans, specs and reports live where the user keeps docs. When `start` finds an old `<domain>-backlog.md`, it records the path as `legacy` and never parses it.
 
 ## Document
 

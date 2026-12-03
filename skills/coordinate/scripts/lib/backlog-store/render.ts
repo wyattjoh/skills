@@ -173,6 +173,22 @@ const closedLines = (item: Item, verbose: boolean): string[] => [
 
 const closed = (item: Item): boolean => item.status === "done" || item.status === "dismissed";
 
+/** Render one record without the surrounding backlog sections. */
+export const renderBacklogRecord = (record: Item | Finding, backlog: Backlog): string => {
+  const outcome = prose(record.outcome, record.outcomeMarkdown);
+  const lines =
+    "kind" in record
+      ? [
+          ...findingLines(record, true),
+          `  - status: ${record.status}`,
+          ...bullet("  - detail:", prose(record.detail, record.detailMarkdown), 4),
+        ]
+      : itemLines(record, new Set(), true, backlog, {});
+  if (outcome !== null) lines.push(...bullet("  - outcome:", outcome, 4));
+  if (record.closedAt !== null) lines.push(`  - closed: ${record.closedAt}`);
+  return lines.join("\n");
+};
+
 /**
  * A policy's wiki citation as printed after its text, or nothing when it cites no page.
  * @param policy The policy.

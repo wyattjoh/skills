@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import {
   BacklogError,
+  backlogView,
   findingAdd,
   findingClose,
   findingPromote,
@@ -857,10 +858,7 @@ describe("item update", () => {
     backlog.items[0].ask.discuss = { note: 12, at: "tomorrow" };
     expect(validateBacklog(backlog)).toEqual({
       ok: false,
-      errors: [
-        "items[0].ask.discuss.note must be a string",
-        "items[0].ask.discuss.at must be YYYY-MM-DD",
-      ],
+      errors: ["i1.ask.discuss.note must be a string", "i1.ask.discuss.at must be YYYY-MM-DD"],
     });
   });
 
@@ -1021,7 +1019,11 @@ describe("item update", () => {
   it.each([
     ["an unknown id", update({ id: "i7", status: "parked" }), "no item i7 in app"],
     ["no changes", update({}), "nothing to update on i1"],
-    ["a note without an answer", update({ note: "extra context" }), "--note needs --answer"],
+    [
+      "a note without an answer",
+      update({ note: "extra context" }),
+      '--note needs --answer; record it as a decision: coordinate item update i1 --decided-md "<decision>"',
+    ],
     ["done without an outcome", update({ status: "done" }), "i1 needs --outcome to become done"],
     [
       "dismissed with a blank outcome",
@@ -1067,7 +1069,16 @@ describe("item update", () => {
       "--context, --option, --rec and --why need --ask",
     ],
     ["a blank question", update({ ask: " " }), "ask is empty"],
-    ["an answer with no ask", update({ answer: "yes" }), "i1 has no ask to answer"],
+    [
+      "an answer with no ask",
+      update({ answer: "yes" }),
+      'i1 has no ask to answer; record it as a decision: coordinate item update i1 --decided-md "<decision>"',
+    ],
+    [
+      "a Markdown note with no answer",
+      update({ noteMarkdown: "**Shipped**" }),
+      '--note-md needs --answer; record it as a decision: coordinate item update i1 --decided-md "<decision>"',
+    ],
     [
       "an answer beside a new ask",
       update({ ask: "q", answer: "yes" }),
@@ -1076,7 +1087,7 @@ describe("item update", () => {
     [
       "delegated without a delegate",
       update({ status: "delegated" }),
-      "i1 cannot be delegated without a delegate; coordinate delegate --item i1 records one",
+      "i1 cannot be delegated without a delegate; use --status building for work done in this session",
     ],
     [
       "waiting-user without an ask or decision",
@@ -1498,26 +1509,26 @@ describe("invalid documents", () => {
   it.each([
     ["a non-object", [], "the document must be a JSON object"],
     ["a missing list", doc({ items: undefined }), "items must be a list"],
-    ["a duplicate id", doc({ items: [item({}), item({})] }), "items[1].id i1 is not unique"],
+    ["a duplicate id", doc({ items: [item({}), item({})] }), "i1.id i1 is not unique"],
     [
       "an id not below nextId",
       doc({ items: [item({ id: "i3" })] }),
-      "items[0].id i3 is not below nextId 3",
+      "i3.id i3 is not below nextId 3",
     ],
     [
       "done without an outcome",
       doc({ items: [item({ status: "done", closedAt: NOW })] }),
-      "items[0].outcome must be a non-empty string",
+      "i1.outcome must be a non-empty string",
     ],
     [
       "delegated without a delegate",
       doc({ items: [item({ status: "delegated" })] }),
-      "items[0] is delegated but has no delegate",
+      "i1 is delegated but has no delegate",
     ],
     [
       "waiting-user with no ask or decision",
       doc({ items: [item({ status: "waiting-user" })] }),
-      "items[0] is waiting-user but has no ask and no decision",
+      "i1 is waiting-user but has no ask and no decision",
     ],
     [
       "option details with the wrong length",
@@ -1536,7 +1547,7 @@ describe("invalid documents", () => {
           }),
         ],
       }),
-      "items[0].ask.optionDetails must have the same length as options",
+      "i1.ask.optionDetails must have the same length as options",
     ],
     [
       "a rec outside its options",
@@ -1548,12 +1559,12 @@ describe("invalid documents", () => {
           }),
         ],
       }),
-      "items[0].ask.rec must be one of its options",
+      "i1.ask.rec must be one of its options",
     ],
     [
       "an unknown decision source",
       doc({ items: [item({ decided: [{ text: 'Re \\"q\\": a', at: NOW, source: "panel" }] })] }),
-      "items[0].decided[0].source must be coordinator or user",
+      "i1.decided[0].source must be coordinator or user",
     ],
   ])("reports %s as could-not-check", async (_name, value, reason) => {
     const { cfg, path } = await started();
@@ -1956,8 +1967,73 @@ const prepared = async () => {
   const { state, cfg } = await started((made) => cliState(made));
   await runWith(itemAdd(cfg, "app", { title: "fix login", json: false, now: NOW }));
   await runWith(findingAdd(cfg, "app", finding({ from: "i1" })));
-  return { state };
+  return { state, cfg };
 };
+
+eachBackend("single-record CLI reads and refusals", () => {
+  it("renders items and findings and shares the single-record JSON view with MCP", async () => {
+    const { state, cfg } = await prepared();
+    const env = cliEnv(state, COORDINATOR);
+    expect(spawn(env, ["item", "close", "i1", "--outcome-md", "**Shipped**"])[0]).toBe(0);
+    const itemMarkdown = spawn(env, ["backlog", "show", "i1"]);
+    expect(itemMarkdown).toEqual([0, expect.stringContaining("  - outcome: **Shipped**")]);
+    const findingMarkdown = spawn(env, ["backlog", "show", "f2"]);
+    expect(findingMarkdown).toEqual([0, expect.stringContaining("  - detail:")]);
+    for (const [id, kind] of [
+      ["i1", "item"],
+      ["f2", "finding"],
+    ] as const) {
+      const [mcp] = await runWith(
+        backlogView(cfg, "app", { id, done: false, policies: false, verbose: false }),
+      );
+      expect(JSON.parse(mcp ?? "{}")).toMatchObject({ kind, [kind]: { id } });
+      expect(spawn(env, ["backlog", "show", id, "--json"])).toEqual([0, `${mcp}\n`]);
+      expect(spawn(env, [kind, "show", id, "--json"])).toEqual([0, `${mcp}\n`]);
+    }
+    expect(spawn(env, ["backlog", "show", "i99", "--json"])).toEqual([
+      1,
+      "refused: no item or finding i99 in app\n",
+    ]);
+  }, 30_000);
+
+  it("lists open ask ids when the supplied one does not match", async () => {
+    const { state } = await prepared();
+    const env = cliEnv(state, COORDINATOR);
+    for (const id of ["i1", "i1", "f2", "f2"]) {
+      expect(spawn(env, ["ask", id, "--question", "Which?"])[0]).toBe(0);
+    }
+    expect(spawn(env, ["item", "answer", "i1", "--ask-id", "a99", "yes"])).toEqual([
+      1,
+      "refused: i1 has no open ask a99; open ask ids: a1, a2\n",
+    ]);
+    expect(spawn(env, ["finding", "answer", "f2", "--ask-id", "a99", "--answer", "yes"])).toEqual([
+      1,
+      "refused: f2 has no open ask a99; open ask ids: a3, a4\n",
+    ]);
+  }, 30_000);
+
+  it("names the matching command when the record id has the other kind", async () => {
+    const { state } = await prepared();
+    const env = cliEnv(state, COORDINATOR);
+    expect([
+      spawn(env, ["item", "close", "f2", "--outcome-md", "fixed"]),
+      spawn(env, ["item", "update", "f2", "--status", "building"]),
+      spawn(env, ["item", "answer", "f2", "yes"]),
+      spawn(env, ["finding", "close", "i1", "--outcome-md", "fixed"]),
+      spawn(env, ["finding", "answer", "i1", "--ask-id", "a1", "--answer", "yes"]),
+    ]).toEqual([
+      [1, 'refused: f2 is a finding; use coordinate finding close f2 --outcome-md "<outcome>"\n'],
+      [1, 'refused: f2 is a finding; use coordinate finding edit f2 --title "<title>"\n'],
+      [
+        1,
+        'refused: f2 is a finding; use coordinate finding answer f2 --ask-id <ask-id> --answer "<answer>"\n',
+      ],
+      [1, 'refused: i1 is an item; use coordinate item close i1 --outcome-md "<outcome>"\n'],
+      [1, 'refused: i1 is an item; use coordinate item answer i1 --ask-id <ask-id> "<answer>"\n'],
+    ]);
+  }, 30_000);
+});
+
 const mutations = (): string[][] => [
   ["backlog", "policy", "add", "ship it"],
   ["backlog", "focus", "login v2"],
@@ -2147,7 +2223,7 @@ eachBackend("coordinator-only mutations", () => {
     ]).toEqual([
       [1, "refused: f2 is already acted\n"],
       [1, "refused: no finding f9 in app\n"],
-      [1, "refused: no finding i1 in app\n"],
+      [1, "refused: i1 is an item; use coordinate item show i1\n"],
     ]);
     expect(stateSnapshot(state, APP)).toBe(before);
   }, 30_000);

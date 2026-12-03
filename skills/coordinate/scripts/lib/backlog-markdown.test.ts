@@ -373,18 +373,26 @@ describe("validateBacklog with Markdown siblings", () => {
       errors: [
         "the document cannot have both focus and focusMarkdown",
         "policies[0] cannot have both text and markdown",
-        "items[0] cannot have both outcome and outcomeMarkdown",
-        "items[1].decided[0] cannot have both text and markdown",
-        "items[1].ask cannot have both question and questionMarkdown",
-        "items[1].ask cannot have both context and contextMarkdown",
-        "items[1].ask cannot have both optionDetails and optionDetailsMarkdown",
-        "items[1].ask cannot have both recReason and recReasonMarkdown",
-        "items[1].ask.discuss cannot have both note and noteMarkdown",
-        "items[1].answered[0] cannot have both answer and answerMarkdown",
-        "items[1].answered[0] cannot have both note and noteMarkdown",
+        "i1 cannot have both outcome and outcomeMarkdown",
+        "i2.decided[0] cannot have both text and markdown",
+        "i2.ask cannot have both question and questionMarkdown",
+        "i2.ask cannot have both context and contextMarkdown",
+        "i2.ask cannot have both optionDetails and optionDetailsMarkdown",
+        "i2.ask cannot have both recReason and recReasonMarkdown",
+        "i2.ask.discuss cannot have both note and noteMarkdown",
+        "i2.answered[0] cannot have both answer and answerMarkdown",
+        "i2.answered[0] cannot have both note and noteMarkdown",
         "findings[0] cannot have both detail and detailMarkdown",
         "findings[0] cannot have both outcome and outcomeMarkdown",
       ],
+    });
+  });
+
+  it("names the closed item with invalid metadata by id", () => {
+    const invalid = item({ id: "i42", status: "done", outcomeMarkdown: "Done." });
+    expect(validateBacklog({ ...doc([item(), invalid]), nextId: 43 })).toEqual({
+      ok: false,
+      errors: ["i42.closedAt must be a non-empty string"],
     });
   });
 
@@ -409,7 +417,7 @@ describe("validateBacklog with Markdown siblings", () => {
       ok: false,
       errors: [
         "the document.focusMarkdown must be one line",
-        "items[0].ask.questionMarkdown must be one line",
+        "i1.ask.questionMarkdown must be one line",
       ],
     });
   });
@@ -606,10 +614,13 @@ eachBackend("coordinate CLI Markdown flags", () => {
       0,
       "done i1: - shipped\n",
     ]);
-    expect([read().items[0]?.outcome, read().items[0]?.outcomeMarkdown]).toEqual([
-      null,
-      "- shipped",
+    const closed = read().items[0]!;
+    expect([closed.outcome, closed.outcomeMarkdown]).toEqual([null, "- shipped"]);
+    expect(run("item", "update", "i1", "--touch", "github.com/acme/app")).toEqual([
+      0,
+      "updated i1 [done] pick a store\n",
     ]);
+    expect(read().items[0]).toEqual({ ...closed, touches: ["github.com/acme/app"] });
     expect(run("finding", "add", "slow", "--kind", "issue", "--detail-md", FINDING_DETAIL)).toEqual(
       [0, "added f2: slow\n"],
     );

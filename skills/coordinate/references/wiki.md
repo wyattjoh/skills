@@ -31,7 +31,9 @@ supersedes: []
 
 ## Lint and commit
 
-`coordinate wiki lint` exits 1 naming each problem (`--help` lists the checks). A `covers` entry whose `repo` names no Boundary checkout, such as a shared page covering another domain's repo, is skipped rather than flagged. `coordinate wiki commit -m "<one line>"` commits only once lint is clean: fix the pages or close the stale findings, and commit again. Lint is mechanical; contradictions between pages stay your judgment.
+`coordinate wiki lint` checks the entire wiki and exits 1 naming each problem (`--help` lists the checks). A `covers` entry whose `repo` names no Boundary checkout, such as a shared page covering another domain's repo, is skipped rather than flagged. Lint is mechanical; contradictions between pages stay your judgment.
+
+`coordinate wiki commit -m "<one line>"` stages all changes and refuses on lint problems in the changed files or links left dangling by a removed or renamed page. Fix the listed blocking problems and rerun the commit. Problems elsewhere, including stale findings and `covers` problems in unchanged pages, print as warnings without blocking the commit. With `--json`, `problems` lists blockers and `warnings` lists non-blocking issues.
 
 ## Lint-due
 

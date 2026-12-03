@@ -322,6 +322,14 @@ export const addAskToFinding = (backlog: Backlog, input: ItemUpdate): OpResult<F
   };
 };
 
+const missingAsk = (id: string, askId: string, asks: readonly Ask[]): string => {
+  const open = asks.flatMap((ask) => (ask.id === undefined ? [] : [ask.id]));
+  return `${id} has no open ask ${askId}; open ask ids: ${open.join(", ") || "none"}`;
+};
+
+const recordDecisionInstead = (id: string): string =>
+  `record it as a decision: coordinate item update ${id} --decided-md "<decision>"`;
+
 export const answerFinding = (
   backlog: Backlog,
   input: { id: string; askId: string; answer: string; expectedAsk?: string; now: string },
@@ -330,7 +338,7 @@ export const answerFinding = (
   if (!finding) return { ok: false, reason: `no finding ${input.id} in ${backlog.domain}` };
   const asks = finding.asks ?? [];
   const ask = asks.find((entry) => entry.id === input.askId);
-  if (!ask) return { ok: false, reason: `${input.id} has no open ask ${input.askId}` };
+  if (!ask) return { ok: false, reason: missingAsk(input.id, input.askId, asks) };
   if (input.expectedAsk !== undefined) {
     let expectedAsk: unknown;
     try {
@@ -745,12 +753,13 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
   const outcome = proseInput("outcome", input.outcome, input.outcomeMarkdown, false);
   if (typeof outcome === "string") return refuse(outcome);
   const answerText = answer === undefined ? undefined : (answer.text ?? answer.markdown);
+  const openAsks = found.asks ?? (found.ask === null ? [] : [found.ask]);
   const activeAsk =
     input.askId === undefined
-      ? (found.ask ?? found.asks?.at(-1) ?? null)
-      : ((found.asks ?? []).find((entry) => entry.id === input.askId) ?? null);
+      ? (found.ask ?? openAsks.at(-1) ?? null)
+      : (openAsks.find((entry) => entry.id === input.askId) ?? null);
   if (input.askId !== undefined && activeAsk === null)
-    return refuse(`${input.id} has no open ask ${input.askId}`);
+    return refuse(missingAsk(input.id, input.askId, openAsks));
   if (
     input.expectedAsk !== undefined &&
     (activeAsk === null || canonicalJson(activeAsk) !== canonicalJson(expectedAsk))
@@ -771,10 +780,13 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
           .filter(Boolean)
           .join(note?.markdown === undefined ? "; " : "\n\n");
   if (note !== undefined && answer === undefined)
-    return refuse(note.text === null ? "--note-md needs --answer" : "--note needs --answer");
+    return refuse(
+      `${note.text === null ? "--note-md" : "--note"} needs --answer; ${recordDecisionInstead(input.id)}`,
+    );
   if (answerText !== undefined) {
     if (asked) return refuse("--answer and --ask cannot be combined");
-    if (!activeAsk) return refuse(`${input.id} has no ask to answer`);
+    if (!activeAsk)
+      return refuse(`${input.id} has no ask to answer; ${recordDecisionInstead(input.id)}`);
     const unanswerable = oneLine("answer", answerText);
     if (unanswerable) return refuse(unanswerable);
     if (
@@ -907,7 +919,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
         outcome: outcome.text.trim(),
       };
     }
-  } else if (isClosed(found.status))
+  } else if (isClosed(found.status) && !isClosed(item.status))
     item = { ...without(item, "outcomeMarkdown"), closedAt: null, outcome: null };
   // Setting a status (even the one it has, as a coordinator already building it does), a status
   // change from a Discuss answer, or an ask answers a pending start request.
@@ -918,7 +930,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
     item = without(item, "startRequested");
   if (item.status === "delegated" && item.delegates.length === 0)
     return refuse(
-      `${input.id} cannot be delegated without a delegate; coordinate delegate --item ${input.id} records one`,
+      `${input.id} cannot be delegated without a delegate; use --status building for work done in this session`,
     );
   if (item.status === "waiting-user" && item.ask === null && item.decided.length === 0)
     return refuse(
@@ -1497,15 +1509,20 @@ export const replaceBoundary = (
 };
 
 /**
- * Why an item cannot take a delegate, or undefined when it can: it must exist and be open.
+ * Why an item cannot take a delegate, or undefined when it can. Only a retro launch can use a closed item.
  * @param backlog Current document.
  * @param id Item id.
+ * @param allowClosed Whether this is a retro launch.
  * @returns The refusal, or undefined.
  */
-export const unfileable = (backlog: Backlog, id: string): string | undefined => {
+export const unfileable = (
+  backlog: Backlog,
+  id: string,
+  allowClosed = false,
+): string | undefined => {
   const found = backlog.items.find((item) => item.id === id);
   if (!found) return `no item ${id} in ${backlog.domain}`;
-  if (isClosed(found.status))
+  if (isClosed(found.status) && !allowClosed)
     return `${id} is already ${found.status}; a delegate needs an open item`;
   return undefined;
 };
@@ -1532,17 +1549,17 @@ export const idleDelegated = (backlog: Backlog, live: ReadonlySet<string>): Item
   );
 
 /**
- * File a delegate under an item: append its ref and set the item to delegated. A session any
- * item already names is refused, so one session is filed under one item.
+ * File a delegate under an item: append its ref and set an open item to delegated. A retro
+ * launch can file under a closed item without reopening it. A session can only belong to one item.
  * @param backlog Current document.
- * @param input Item id and the delegate ref.
+ * @param input Item id, the delegate ref, and whether this is a retro launch.
  * @returns The next document and the updated item.
  */
 export const fileDelegate = (
   backlog: Backlog,
-  input: { id: string; ref: DelegateRef },
+  input: { id: string; ref: DelegateRef; allowClosed?: boolean },
 ): OpResult<Item> => {
-  const problem = unfileable(backlog, input.id);
+  const problem = unfileable(backlog, input.id, input.allowClosed);
   if (problem) return refuse(problem);
   const item = backlog.items.find((entry) => entry.id === input.id);
   if (!item) return refuse(`no item ${input.id} in ${backlog.domain}`);
@@ -1557,7 +1574,7 @@ export const fileDelegate = (
   }
   const filed: Item = {
     ...without(item, "startRequested"),
-    status: "delegated",
+    status: isClosed(item.status) ? item.status : "delegated",
     delegates: [...item.delegates, input.ref],
   };
   return {

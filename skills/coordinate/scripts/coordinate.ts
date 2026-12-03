@@ -26,6 +26,7 @@ import {
   policyReplace,
   policyRm,
   readDocument,
+  backlogView,
   showBacklog,
 } from "./lib/backlog-doc.ts";
 import {
@@ -1106,11 +1107,20 @@ const statusCommand = Command.make(
   ),
 );
 
+const showRecord = (config: Config, domain: string, id: string, json: boolean) =>
+  backlogView(
+    config,
+    domain,
+    { id, done: true, policies: false, verbose: true },
+    json ? "json" : "markdown",
+  );
+
 const backlogShowCommand = Command.make(
   "show",
   {
+    id: optionalArgument("id", "one item or finding id, including closed records"),
     domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
-    json: booleanFlag("json", "print the document instead of Markdown"),
+    json: booleanFlag("json", "print JSON instead of Markdown"),
     done: booleanFlag("done", "include closed items in the Done section"),
     verbose: booleanFlag(
       "verbose",
@@ -1120,12 +1130,16 @@ const backlogShowCommand = Command.make(
   (options) =>
     execute((config) =>
       Effect.flatMap(resolveDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        showBacklog(config, domain, options.json, undefined, options.done, options.verbose),
+        Option.match(options.id, {
+          onNone: () =>
+            showBacklog(config, domain, options.json, undefined, options.done, options.verbose),
+          onSome: (id) => showRecord(config, domain, id, options.json),
+        }),
       ),
     ),
 ).pipe(
   Command.withDescription(
-    "render the backlog as Markdown, hiding closed items unless --done is set; --verbose restores full answered-ask details",
+    "render one item or finding by id, or the backlog as Markdown, hiding closed items from the list unless --done is set; --verbose restores full answered-ask details in the list",
   ),
 );
 
@@ -1624,6 +1638,63 @@ const harnessPolicyCommand = Command.make("harness-policy").pipe(
   ]),
 );
 
+const checkRecordKind = (
+  id: string,
+  expected: "item" | "finding",
+  action:
+    | "show"
+    | "close"
+    | "edit"
+    | "update"
+    | "answer"
+    | "start"
+    | "attach"
+    | "detach"
+    | "promote",
+) => {
+  const actual = recordKindFromId(id);
+  if (!/^[if][0-9]+$/.test(id) || actual === undefined || actual === expected) return Effect.void;
+  const verb =
+    action === "update"
+      ? "edit"
+      : action === "start" || action === "attach" || action === "detach" || action === "promote"
+        ? "show"
+        : action;
+  const args =
+    verb === "close"
+      ? ' --outcome-md "<outcome>"'
+      : verb === "edit"
+        ? ' --title "<title>"'
+        : verb === "answer"
+          ? actual === "finding"
+            ? ' --ask-id <ask-id> --answer "<answer>"'
+            : ' --ask-id <ask-id> "<answer>"'
+          : "";
+  return Effect.fail(
+    new Refused({
+      message: `${id} is ${actual === "item" ? "an item" : "a finding"}; use coordinate ${actual} ${verb} ${id}${args}`,
+    }),
+  );
+};
+
+const recordShowCommand = (kind: "item" | "finding") =>
+  Command.make(
+    "show",
+    {
+      id: argument("id", `${kind} id`),
+      domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
+      json: booleanFlag("json", "print JSON instead of Markdown"),
+    },
+    (options) =>
+      execute((config) =>
+        Effect.gen(function* () {
+          yield* checkRecordKind(options.id, kind, "show");
+          const domain = yield* resolveDomain(Option.getOrUndefined(options.domain));
+          return yield* showRecord(config, domain, options.id, options.json);
+        }),
+      ),
+  ).pipe(Command.withDescription(`render one ${kind} by id, including closed records`));
+
 const itemAddCommand = Command.make(
   "add",
   {
@@ -1753,7 +1824,10 @@ const itemUpdateCommand = Command.make(
     const domainFlag = Option.getOrUndefined(options.domain);
     return execute((config) =>
       Effect.flatMap(
-        statusOnly ? statusDomain(domainFlag, status) : coordinatorDomain(domainFlag),
+        Effect.andThen(
+          checkRecordKind(options.id, "item", "update"),
+          statusOnly ? statusDomain(domainFlag, status) : coordinatorDomain(domainFlag),
+        ),
         (domain) =>
           Effect.tap(
             itemUpdate(config, domain, {
@@ -1933,33 +2007,38 @@ const itemAnswerCommand = Command.make(
     }
     return execute(
       (config) =>
-        Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-          Effect.tap(
-            itemUpdate(config, domain, {
-              id: options.id,
-              askId: Option.getOrUndefined(options.askId),
-              status: undefined,
-              outcome: undefined,
-              decided: [],
-              touch: [],
-              untouch: [],
-              due: undefined,
-              ask: undefined,
-              context: undefined,
-              options: [],
-              rec: undefined,
-              why: undefined,
-              answer: Option.getOrUndefined(options.answer),
-              answerMarkdown: Option.getOrUndefined(options.md),
-              expectedAsk: Option.getOrUndefined(options.expectedAsk),
-              answerSource: "user",
-              note: Option.getOrUndefined(options.note),
-              noteMarkdown: Option.getOrUndefined(options.noteMd),
-              json: options.json,
-              now: new Date().toISOString(),
-            }),
-            () => updateWaitingIndicatorBestEffort(config, domain),
+        Effect.flatMap(
+          Effect.andThen(
+            checkRecordKind(options.id, "item", "answer"),
+            answerDomain(Option.getOrUndefined(options.domain)),
           ),
+          (domain) =>
+            Effect.tap(
+              itemUpdate(config, domain, {
+                id: options.id,
+                askId: Option.getOrUndefined(options.askId),
+                status: undefined,
+                outcome: undefined,
+                decided: [],
+                touch: [],
+                untouch: [],
+                due: undefined,
+                ask: undefined,
+                context: undefined,
+                options: [],
+                rec: undefined,
+                why: undefined,
+                answer: Option.getOrUndefined(options.answer),
+                answerMarkdown: Option.getOrUndefined(options.md),
+                expectedAsk: Option.getOrUndefined(options.expectedAsk),
+                answerSource: "user",
+                note: Option.getOrUndefined(options.note),
+                noteMarkdown: Option.getOrUndefined(options.noteMd),
+                json: options.json,
+                now: new Date().toISOString(),
+              }),
+              () => updateWaitingIndicatorBestEffort(config, domain),
+            ),
         ),
       false,
     );
@@ -1988,18 +2067,23 @@ const itemCloseCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        Effect.tap(
-          itemClose(config, domain, {
-            id: options.id,
-            outcome: options.outcome,
-            outcomeMarkdown: Option.getOrUndefined(options.outcomeMd),
-            dismissed: options.dismissed,
-            json: options.json,
-            now: new Date().toISOString(),
-          }),
-          () => updateWaitingIndicatorBestEffort(config, domain),
+      Effect.flatMap(
+        Effect.andThen(
+          checkRecordKind(options.id, "item", "close"),
+          answerDomain(Option.getOrUndefined(options.domain)),
         ),
+        (domain) =>
+          Effect.tap(
+            itemClose(config, domain, {
+              id: options.id,
+              outcome: options.outcome,
+              outcomeMarkdown: Option.getOrUndefined(options.outcomeMd),
+              dismissed: options.dismissed,
+              json: options.json,
+              now: new Date().toISOString(),
+            }),
+            () => updateWaitingIndicatorBestEffort(config, domain),
+          ),
       ),
     ),
 ).pipe(
@@ -2024,13 +2108,18 @@ const itemStartCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        itemStart(config, domain, {
-          id: options.id,
-          noteMarkdown: Option.getOrUndefined(options.noteMd),
-          json: options.json,
-          now: new Date().toISOString(),
-        }),
+      Effect.flatMap(
+        Effect.andThen(
+          checkRecordKind(options.id, "item", "start"),
+          answerDomain(Option.getOrUndefined(options.domain)),
+        ),
+        (domain) =>
+          itemStart(config, domain, {
+            id: options.id,
+            noteMarkdown: Option.getOrUndefined(options.noteMd),
+            json: options.json,
+            now: new Date().toISOString(),
+          }),
       ),
     ),
 ).pipe(
@@ -2060,6 +2149,7 @@ const itemEditCommand = Command.make(
   (options) =>
     execute((config) =>
       Effect.gen(function* () {
+        yield* checkRecordKind(options.id, "item", "edit");
         const title = Option.getOrUndefined(options.title);
         const outcome = Option.getOrUndefined(options.outcomeMd);
         const key = Option.getOrUndefined(options.decision);
@@ -2113,13 +2203,16 @@ const itemAttachCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      attachDelegate(config, {
-        id: options.id,
-        target: options.target,
-        domain: Option.getOrUndefined(options.domain),
-        json: options.json,
-        session: Option.getOrUndefined(options.session),
-      }),
+      Effect.andThen(
+        checkRecordKind(options.id, "item", "attach"),
+        attachDelegate(config, {
+          id: options.id,
+          target: options.target,
+          domain: Option.getOrUndefined(options.domain),
+          json: options.json,
+          session: Option.getOrUndefined(options.session),
+        }),
+      ),
     ),
 ).pipe(
   Command.withDescription(
@@ -2137,13 +2230,16 @@ const itemDetachCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      detachDelegate(config, {
-        id: options.id,
-        target: options.target,
-        domain: Option.getOrUndefined(options.domain),
-        json: options.json,
-        session: undefined,
-      }),
+      Effect.andThen(
+        checkRecordKind(options.id, "item", "detach"),
+        detachDelegate(config, {
+          id: options.id,
+          target: options.target,
+          domain: Option.getOrUndefined(options.domain),
+          json: options.json,
+          session: undefined,
+        }),
+      ),
     ),
 ).pipe(
   Command.withDescription(
@@ -2155,6 +2251,7 @@ const itemCommand = Command.make("item").pipe(
   Command.withDescription("add, update and close backlog items"),
   Command.withSubcommands([
     itemAddCommand,
+    recordShowCommand("item"),
     itemUpdateCommand,
     itemAnswerCommand,
     itemCloseCommand,
@@ -2242,15 +2339,20 @@ const findingCloseCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        findingClose(config, domain, {
-          id: options.id,
-          outcome: options.outcome,
-          outcomeMarkdown: Option.getOrUndefined(options.outcomeMd),
-          dismissed: options.dismissed,
-          json: options.json,
-          now: new Date().toISOString(),
-        }),
+      Effect.flatMap(
+        Effect.andThen(
+          checkRecordKind(options.id, "finding", "close"),
+          answerDomain(Option.getOrUndefined(options.domain)),
+        ),
+        (domain) =>
+          findingClose(config, domain, {
+            id: options.id,
+            outcome: options.outcome,
+            outcomeMarkdown: Option.getOrUndefined(options.outcomeMd),
+            dismissed: options.dismissed,
+            json: options.json,
+            now: new Date().toISOString(),
+          }),
       ),
     ),
 ).pipe(
@@ -2272,13 +2374,18 @@ const findingPromoteCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        findingPromote(config, domain, {
-          id: options.id,
-          title: Option.getOrUndefined(options.title),
-          json: options.json,
-          now: new Date().toISOString(),
-        }),
+      Effect.flatMap(
+        Effect.andThen(
+          checkRecordKind(options.id, "finding", "promote"),
+          answerDomain(Option.getOrUndefined(options.domain)),
+        ),
+        (domain) =>
+          findingPromote(config, domain, {
+            id: options.id,
+            title: Option.getOrUndefined(options.title),
+            json: options.json,
+            now: new Date().toISOString(),
+          }),
       ),
     ),
 ).pipe(
@@ -2302,15 +2409,20 @@ const findingAnswerCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        findingAnswer(config, domain, {
-          id: options.id,
-          askId: options.askId,
-          expectedAsk: Option.getOrUndefined(options.expectedAsk),
-          answer: options.answer,
-          now: new Date().toISOString(),
-          json: options.json,
-        }),
+      Effect.flatMap(
+        Effect.andThen(
+          checkRecordKind(options.id, "finding", "answer"),
+          answerDomain(Option.getOrUndefined(options.domain)),
+        ),
+        (domain) =>
+          findingAnswer(config, domain, {
+            id: options.id,
+            askId: options.askId,
+            expectedAsk: Option.getOrUndefined(options.expectedAsk),
+            answer: options.answer,
+            now: new Date().toISOString(),
+            json: options.json,
+          }),
       ),
     ),
 ).pipe(Command.withDescription("answer one open finding ask by its ask id"));
@@ -2331,6 +2443,7 @@ const findingEditCommand = Command.make(
   (options) =>
     execute((config) =>
       Effect.gen(function* () {
+        yield* checkRecordKind(options.id, "finding", "edit");
         const fields = [
           ["title", Option.getOrUndefined(options.title)],
           ["detail", Option.getOrUndefined(options.detailMd)],
@@ -2364,6 +2477,7 @@ const findingCommand = Command.make("finding").pipe(
   ),
   Command.withSubcommands([
     findingAddCommand,
+    recordShowCommand("finding"),
     findingCloseCommand,
     findingAnswerCommand,
     findingPromoteCommand,
@@ -2446,7 +2560,10 @@ const wikiCommitCommand = Command.make(
     message: stringFlag("message", "one-line commit message (required)").pipe(Flag.withAlias("m")),
     shared: sharedFlag,
     domain: wikiDomainFlag,
-    json: booleanFlag("json", "print path, committed hash and lint problems as JSON"),
+    json: booleanFlag(
+      "json",
+      "print path, committed hash, blocking lint problems and warnings as JSON",
+    ),
   },
   (options) =>
     execute((config) =>
@@ -2461,6 +2578,10 @@ const wikiCommitCommand = Command.make(
               if (result.problems.length > 0) process.exitCode = 1;
               return [JSON.stringify(result, null, 2)];
             }
+            for (const { kind, message } of result.warnings)
+              console.error(`warning: ${kind}: ${message}`);
+            if (result.warnings.length > 0)
+              console.error(`wiki lint: ${result.warnings.length} warnings in ${result.path}`);
             if (result.problems.length > 0) {
               // Lint refuses the commit: exit 1 with the problems, as `wiki lint` prints them.
               process.exitCode = 1;
@@ -2480,7 +2601,7 @@ const wikiCommitCommand = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "lint the wiki, then commit all its changes locally; exit 1 without committing when lint finds problems",
+    "commit wiki changes locally; lint problems in changed files and links to removed pages block the commit; other lint problems are warnings",
   ),
 );
 

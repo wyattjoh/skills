@@ -830,14 +830,26 @@ describe("delegate", () => {
     );
   });
 
-  it("starts a retro delegate in the wiki folder with the retro skill and the session arguments", async () => {
+  it("files a retro delegate under a closed item without reopening it", async () => {
     const wiki = dir();
     const state = dir();
+    const cfg = await config(state);
+    const now = new Date(START_NOW).toISOString();
+    await runWith(createDocument(cfg, "app"));
+    await runWith(itemAdd(cfg, "app", { title: "fix-a", json: false, now }));
+    await runWith(
+      itemClose(cfg, "app", { id: "i1", outcome: "shipped", dismissed: false, json: false, now }),
+    );
     const fake = fakeProc((argv) => {
       if (argv[1] === "ls") return ok('{"terminals":[]}');
       if (argv[1] === "run") return ok('{"address":"t2"}');
       if (argv[1] === "get" && argv[2] === "t1")
-        return ok(terminal({ address: "t1", labels: { "fleet.domain": "app" } }));
+        return ok(
+          terminal({
+            address: "t1",
+            labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
+          }),
+        );
       if (argv[1] === "get" && argv[2] === "t2")
         return ok(terminal({ status: { state: "working" } }));
       return ok("{}");
@@ -846,7 +858,7 @@ describe("delegate", () => {
     process.env.HC_TERMINAL_ID = "t1";
     try {
       await runWith(
-        delegate(await config(state), {
+        delegate(cfg, {
           name: "retro-fix-a",
           task: "retro fix-a",
           repo: undefined,
@@ -856,9 +868,10 @@ describe("delegate", () => {
           model: undefined,
           effort: undefined,
           message: { kind: "skill", skill: "retro", args: "session s-1 cwd /w/fix-a" },
+          role: "retro",
           space: false,
           domain: "app",
-          item: undefined,
+          item: "i1",
           overBudget: false,
           queueIfFull: false,
           retryQueued: false,
@@ -878,6 +891,14 @@ describe("delegate", () => {
     expect(
       JSON.parse(readFileSync(join(state, "sessions", sessionFiles[0] ?? "missing"), "utf8")),
     ).toMatchObject({ isRetro: true });
+    const { backlog } = await runWith(readDocument(cfg, "app"));
+    expect(backlog.items[0]).toMatchObject({
+      id: "i1",
+      status: "done",
+      outcome: "shipped",
+      closedAt: now,
+      delegates: [expect.objectContaining({ name: "retro-fix-a", session: expect.any(String) })],
+    });
   });
 
   it("refuses an unknown effort for the harness", async () => {

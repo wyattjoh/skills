@@ -906,11 +906,12 @@ export const validateBacklog = (value: unknown): Validated => {
 
   const seenAskIds = new Set<string>();
   list("items", candidate.items).forEach((item: unknown, index) => {
-    const where = `items[${index}]`;
     if (!isRecord(item)) {
-      errors.push(`${where} must be an object`);
+      errors.push(`items[${index}] must be an object`);
       return;
     }
+    const where =
+      typeof item.id === "string" && /^i[1-9]\d*$/.test(item.id) ? item.id : `items[${index}]`;
     checkId(where, item.id, "i");
     nonEmpty(`${where}.title`, item.title);
     const status = item.status;

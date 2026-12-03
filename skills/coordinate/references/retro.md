@@ -8,7 +8,7 @@ A `settled` event with `retro="due"` names the `session` and says why in `reason
 
 ## Launch
 
-After you verify the delegate, launch the retro as a read-only delegate filed under the item. Delegate names allow 32 characters of lowercase letters, digits, `-` and `_`, so shorten `retro-<name>` to fit.
+After you verify the delegate, launch the retro as a read-only delegate filed under the item. `--role retro` can file under a closed item without reopening it. If the item is archived, or a closed item needs a capacity queue entry, create an open holder with `coordinate item add "Retro for <id>"` and pass its id to `--item`. Delegate names allow 32 characters of lowercase letters, digits, `-` and `_`, so shorten `retro-<name>` to fit.
 
 ```sh
 coordinate delegate retro-<name> --task "retro <name>" --no-space --cwd "$(coordinate wiki path)" --skill retro --role retro --args "harness <pi|claude> session <session> cwd <its cwd> transcript <absolute path when known>[ since-turn <n>]" --brief <brief> --item <id>

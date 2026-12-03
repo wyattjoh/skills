@@ -181,7 +181,7 @@ describe("a pending start request", () => {
     const bad = { ...started(), items: [{ ...item(started()), startRequested: { at: "" } }] };
     expect(validateBacklog(bad)).toEqual({
       ok: false,
-      errors: ["items[0].startRequested.at must be a non-empty string"],
+      errors: ["i1.startRequested.at must be a non-empty string"],
     });
     const emptyNote = {
       ...started(),
@@ -189,12 +189,12 @@ describe("a pending start request", () => {
     };
     expect(validateBacklog(emptyNote)).toEqual({
       ok: false,
-      errors: ["items[0].startRequested.noteMarkdown must be a non-empty string"],
+      errors: ["i1.startRequested.noteMarkdown must be a non-empty string"],
     });
     const notObject = { ...started(), items: [{ ...item(started()), startRequested: "soon" }] };
     expect(validateBacklog(notObject)).toEqual({
       ok: false,
-      errors: ["items[0].startRequested must be an object"],
+      errors: ["i1.startRequested must be an object"],
     });
   });
 });

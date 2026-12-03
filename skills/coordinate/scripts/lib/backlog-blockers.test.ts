@@ -126,10 +126,10 @@ describe("item update --blocked-by and --unblock", () => {
         return checked.ok ? [] : checked.errors;
       }),
     ).toEqual([
-      ["items[0].blockedBy[0] must look like i1 or <domain>:i1"],
-      ["items[0].blockedBy must be a non-empty array"],
-      ["items[0].blockedBy has a repeated ref"],
-      ["items[0].blockedBy[0] names the item itself"],
+      ["i1.blockedBy[0] must look like i1 or <domain>:i1"],
+      ["i1.blockedBy must be a non-empty array"],
+      ["i1.blockedBy has a repeated ref"],
+      ["i1.blockedBy[0] names the item itself"],
     ]);
   });
 });

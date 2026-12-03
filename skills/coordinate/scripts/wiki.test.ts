@@ -264,7 +264,7 @@ eachBackend("coordinate wiki lint --mark", () => {
 });
 
 eachBackend("coordinate wiki commit", () => {
-  it("refuses a commit while lint fails and commits once it passes", () => {
+  it("refuses lint problems in staged pages and commits once those problems are fixed", () => {
     const { run, wiki, env } = linted();
     writeFileSync(join(wiki, "alpha.md"), page(fields("alpha"), "First notes.\n"));
     const refused = run(["wiki", "commit", "-m", "add alpha"]);
@@ -303,8 +303,85 @@ eachBackend("coordinate wiki commit", () => {
     const json = run(["wiki", "commit", "-m", "revise alpha", "--json"]);
     expect([json.exit, JSON.parse(json.stdout)]).toEqual([
       0,
-      { path: wiki, committed: g(wiki, "rev-parse", "--short", "HEAD"), problems: [] },
+      {
+        path: wiki,
+        committed: g(wiki, "rev-parse", "--short", "HEAD"),
+        problems: [],
+        warnings: [],
+      },
     ]);
+  }, 30_000);
+
+  it("commits a clean changed page and warns about stale findings and covers on unchanged pages", () => {
+    const { state, repo, run, wiki } = linted();
+    writeFileSync(join(wiki, "index.md"), "# app wiki\n\n- [[alpha]]\n- [[beta]]\n");
+    writeFileSync(join(wiki, "alpha.md"), page(fields("alpha"), "First notes.\n"));
+    writeFileSync(
+      join(wiki, "beta.md"),
+      page(
+        fields("beta", { covers: [{ repo: "github.com/acme/widgets", globs: ["src/*.ts"] }] }),
+        "Covered notes.\n",
+      ),
+    );
+    expect(run(["wiki", "commit", "-m", "add both pages"]).exit).toBe(0);
+    rmSync(join(repo, "src", "a.ts"));
+    expect(
+      run(["finding", "add", "old thing", "--kind", "issue", "--detail-md", FINDING_DETAIL]).exit,
+    ).toBe(0);
+    const old = "2000-01-01T00:00:00.000Z";
+    const document = readState(state, keys.backlog("app"));
+    document.findings[0].createdAt = old;
+    writeState(state, keys.backlog("app"), document);
+    writeFileSync(join(wiki, "alpha.md"), page(fields("alpha"), "Second notes.\n"));
+
+    const warnings = [
+      { kind: "covers", message: "beta.md: github.com/acme/widgets src/*.ts matches no files" },
+      {
+        kind: "stale finding",
+        message: "f1 has been open since 2000-01-01, over 14 days: close or promote it",
+      },
+    ];
+    const committed = run(["wiki", "commit", "-m", "revise alpha"]);
+    const sha = g(wiki, "rev-parse", "--short", "HEAD");
+    expect([committed.exit, committed.stdout]).toEqual([
+      0,
+      `committed ${sha} in ${wiki}: revise alpha\n`,
+    ]);
+    expect(log(wiki)).toEqual(["revise alpha", "add both pages", "start the app wiki"]);
+    expect(g(wiki, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD")).toBe("alpha.md");
+    const json = run(["wiki", "commit", "-m", "again", "--json"]);
+    expect([json.exit, JSON.parse(json.stdout), json.stderr]).toEqual([
+      0,
+      { path: wiki, committed: null, problems: [], warnings },
+      "",
+    ]);
+    const lint = run(["wiki", "lint", "--json"]);
+    expect([lint.exit, JSON.parse(lint.stdout)]).toEqual([
+      1,
+      { path: wiki, pages: 2, problems: warnings },
+    ]);
+    expect(committed.stderr).toBe(
+      `${[
+        ...warnings.map(({ kind, message }) => `warning: ${kind}: ${message}`),
+        `wiki lint: 2 warnings in ${wiki}`,
+      ].join("\n")}\n`,
+    );
+  }, 30_000);
+
+  it("refuses to delete a page that unchanged pages still link to", () => {
+    const { run, wiki } = linted();
+    writeFileSync(join(wiki, "index.md"), "# app wiki\n\n- [[alpha]]\n- [[beta]]\n");
+    writeFileSync(join(wiki, "alpha.md"), page(fields("alpha"), "See [[beta]].\n"));
+    writeFileSync(join(wiki, "beta.md"), page(fields("beta"), "Second page.\n"));
+    expect(run(["wiki", "commit", "-m", "add both pages"]).exit).toBe(0);
+    rmSync(join(wiki, "beta.md"));
+    expect(run(["wiki", "commit", "-m", "remove beta"])).toEqual({
+      exit: 1,
+      stdout:
+        "broken link: alpha.md: [[beta]] names no page\nbroken link: index.md: [[beta]] names no page\n",
+      stderr: `refused: wiki lint found 2 problems in ${wiki}, nothing committed\n`,
+    });
+    expect(log(wiki)).toEqual(["add both pages", "start the app wiki"]);
   }, 30_000);
 
   it("prints the problems as JSON when lint refuses the commit", () => {
@@ -317,6 +394,7 @@ eachBackend("coordinate wiki commit", () => {
         path: wiki,
         committed: null,
         problems: [{ kind: "broken link", message: "index.md: [[ghost]] names no page" }],
+        warnings: [],
       },
     ]);
   }, 30_000);

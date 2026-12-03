@@ -9,7 +9,7 @@ import type { Backlog } from "./backlog-store/schema.ts";
 import { expandHome, type Config } from "./config.ts";
 import { Refused } from "./fleet.ts";
 import { parseRemote } from "./forge.ts";
-import { changedFiles, git, gitOk, gitTry, inside, real, remoteUrl } from "./git.ts";
+import { changedFiles, gitOk, gitTry, inside, real, remoteUrl } from "./git.ts";
 
 /**
  * The only domain whose coordinator writes the shared wiki.
@@ -185,6 +185,8 @@ export type Problem = {
     | "stale finding";
   message: string;
 };
+
+type LocatedProblem = Problem & { file: string | undefined; link: string | undefined };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -652,14 +654,14 @@ const coverBoundaries = Effect.fn("coverBoundaries")(function* (
 /**
  * Lint one wiki mechanically: invalid frontmatter, orphan pages, pages missing from index.md,
  * broken `[[links]]`, undated present-tense claims about code, covers globs matching no files
- * (a `repo` cover naming no Boundary checkout is skipped), and, for a domain wiki, findings open longer than 14 days. Contradictions stay a coordinator
- * judgment.
+ * (a `repo` cover naming no Boundary checkout is skipped), and findings open longer than 14
+ * days in a domain wiki. Contradictions stay a coordinator judgment.
  * @param config Config.
  * @param domain The caller's domain.
  * @param input `--shared`, and the time.
- * @returns The wiki's path, its page count and every problem, in report order.
+ * @returns The wiki's path, page count and problems with their source file and link target.
  */
-export const lintWiki = Effect.fn("lintWiki")(function* (
+const collectWikiLint = Effect.fn("collectWikiLint")(function* (
   config: Config,
   domain: string,
   input: { shared: boolean; now: Date },
@@ -675,33 +677,45 @@ export const lintWiki = Effect.fn("lintWiki")(function* (
   const indexLines = prose(index.split("\n").map((text, at) => ({ line: at + 1, text })));
   const indexLinks = new Set(linksIn(indexLines));
   const outbound = new Map(pages.map((page) => [page.name, linksIn(prose(page.body))]));
-  const problems: Problem[] = [];
-  const add = (kind: Problem["kind"], message: string) => problems.push({ kind, message });
+  const problems: LocatedProblem[] = [];
+  const add = (
+    kind: Problem["kind"],
+    message: string,
+    file: string | undefined,
+    link: string | undefined = undefined,
+  ) => problems.push({ kind, message, file, link });
 
   for (const page of pages)
-    for (const error of page.errors) add("invalid frontmatter", `${page.file}: ${error}`);
+    for (const error of page.errors)
+      add("invalid frontmatter", `${page.file}: ${error}`, page.file);
   const unindexed = pages.filter((page) => !indexLinks.has(page.name));
   const linkedFromPages = (name: string) =>
     pages.some((page) => page.name !== name && (outbound.get(page.name) ?? []).includes(name));
   for (const page of unindexed)
     if (!linkedFromPages(page.name))
-      add("orphan", `${page.file}: no page and no index.md entry links to [[${page.name}]]`);
+      add(
+        "orphan",
+        `${page.file}: no page and no index.md entry links to [[${page.name}]]`,
+        page.file,
+      );
   for (const page of unindexed)
     if (linkedFromPages(page.name))
-      add("not in index", `${page.file}: index.md does not link to [[${page.name}]]`);
+      add("not in index", `${page.file}: index.md does not link to [[${page.name}]]`, page.file);
   const sources = [
     ...pages.map((page) => ({ file: page.file, links: outbound.get(page.name) ?? [] })),
     { file: "index.md", links: [...indexLinks] },
   ].toSorted((a, b) => a.file.localeCompare(b.file));
   for (const source of sources)
     for (const link of source.links)
-      if (!names.has(link)) add("broken link", `${source.file}: [[${link}]] names no page`);
+      if (!names.has(link))
+        add("broken link", `${source.file}: [[${link}]] names no page`, source.file, link);
   for (const page of pages)
     for (const entry of prose(page.body))
       if (undatedClaim(entry.text))
         add(
           "undated claim",
           `${page.file}:${entry.line}: date it or cite a commit: ${entry.text.trim()}`,
+          page.file,
         );
   const checkouts = yield* boundaryCheckouts(yield* coverBoundaries(config, target, backlog));
   for (const page of pages)
@@ -712,7 +726,7 @@ export const lintWiki = Effect.fn("lintWiki")(function* (
       if (folder === undefined) continue;
       for (const glob of cover.globs)
         if (!(yield* Effect.promise(() => globMatches(folder, glob))))
-          add("covers", `${page.file}: ${label} ${glob} matches no files`);
+          add("covers", `${page.file}: ${label} ${glob} matches no files`, page.file);
     }
   if (!target.shared) {
     const cutoff = input.now.getTime() - STALE_FINDING_DAYS * 86_400_000;
@@ -725,9 +739,26 @@ export const lintWiki = Effect.fn("lintWiki")(function* (
         add(
           "stale finding",
           `${finding.id} has been open since ${finding.createdAt.slice(0, 10)}, over ${STALE_FINDING_DAYS} days: close or promote it`,
+          undefined,
         );
   }
   return { path: target.path, pages: pages.length, problems };
+});
+
+/**
+ * `coordinate wiki lint`: report every wiki problem, including stale findings.
+ * @param config Config.
+ * @param domain The caller's domain.
+ * @param input `--shared`, and the time.
+ * @returns The wiki's path, page count and problems in report order.
+ */
+export const lintWiki = Effect.fn("lintWiki")(function* (
+  config: Config,
+  domain: string,
+  input: { shared: boolean; now: Date },
+) {
+  const { path, pages, problems } = yield* collectWikiLint(config, domain, input);
+  return { path, pages, problems: problems.map(({ kind, message }) => ({ kind, message })) };
 });
 
 /**
@@ -781,19 +812,24 @@ export const lintLines = (result: { path: string; pages: number; problems: Probl
 
 /**
  * What `wiki commit` returns: the wiki's path, the new commit's short hash (null when nothing
- * changed or lint refused), and the lint problems.
+ * changed or lint refused), blocking lint problems and non-blocking warnings.
  */
-type WikiCommit = { path: string; committed: string | null; problems: Problem[] };
+type WikiCommit = {
+  path: string;
+  committed: string | null;
+  problems: Problem[];
+  warnings: Problem[];
+};
 
 /**
- * `coordinate wiki commit`: lint the wiki, then commit every change in it. Lint problems refuse
- * the commit and are returned, so each commit leaves the wiki lint-clean. Only the manager
- * coordinator commits the shared wiki. Nothing is pushed: the wiki has no remote.
+ * `coordinate wiki commit`: stage every change, then refuse only for lint problems in those
+ * files or broken links into removed pages. Only the manager coordinator commits the shared
+ * wiki. Nothing is pushed: the wiki has no remote.
  * @param config Config.
  * @param domain The caller's domain.
  * @param input `--shared`, the commit message, and the time.
  * @returns The wiki's path, the new commit's short hash (null when nothing changed or lint
- * refused), and the lint problems.
+ * refused), blocking lint problems and warnings.
  */
 export const commitWiki = Effect.fn("commitWiki")(function* (
   config: Config,
@@ -805,27 +841,36 @@ export const commitWiki = Effect.fn("commitWiki")(function* (
     return yield* new Refused({
       message: `only the manager coordinator writes the shared wiki; request the change as an item in the manager domain: coordinate item add "<change> (from ${domain})" --domain ${MANAGER_DOMAIN}`,
     });
-  const message = input.message.trim();
-  if (message === "" || /[\r\n]/.test(message))
+  const commitMessage = input.message.trim();
+  if (commitMessage === "" || /[\r\n]/.test(commitMessage))
     return yield* new Refused({ message: "-m needs a one-line commit message" });
   if (!isGitWiki(target.path))
     return yield* new Refused({
       message: `there is no wiki at ${target.path}; run coordinate wiki path${input.shared ? " --shared" : ""}`,
     });
-  const result = (committed: string | null, problems: Problem[]): WikiCommit => ({
-    path: target.path,
-    committed,
-    problems,
-  });
-  const lint = yield* lintWiki(config, domain, { shared: input.shared, now: input.now });
-  if (lint.problems.length > 0) return result(null, lint.problems);
   yield* gitOk(target.path, ["add", "-A"]);
-  const staged = yield* git(target.path, ["diff", "--cached", "--quiet"]);
-  if (staged.exitCode === 0) return result(null, []);
+  // Disable rename detection so both the removed and added paths are available for lint.
+  const diff = yield* gitOk(target.path, [
+    "diff",
+    "--cached",
+    "--name-status",
+    "--no-renames",
+    "-z",
+  ]);
+  const staged = new Set(diff.split("\0").filter((_, index) => index % 2 === 1));
+  const lint = yield* collectWikiLint(config, domain, input);
+  const result: WikiCommit = { path: target.path, committed: null, problems: [], warnings: [] };
+  for (const { kind, message, file, link } of lint.problems) {
+    const blocks =
+      (file !== undefined && staged.has(file)) ||
+      (link !== undefined && link !== "index" && !link.includes("/") && staged.has(`${link}.md`));
+    (blocks ? result.problems : result.warnings).push({ kind, message });
+  }
+  if (result.problems.length > 0 || staged.size === 0) return result;
   const commitArgs = yield* commitConfig(target.path);
-  yield* gitOk(target.path, [...commitArgs, "commit", "-q", "-m", message]);
-  const committed = yield* gitOk(target.path, ["rev-parse", "--short", "HEAD"]);
-  return result(committed, []);
+  yield* gitOk(target.path, [...commitArgs, "commit", "-q", "-m", commitMessage]);
+  result.committed = yield* gitOk(target.path, ["rev-parse", "--short", "HEAD"]);
+  return result;
 });
 
 /**

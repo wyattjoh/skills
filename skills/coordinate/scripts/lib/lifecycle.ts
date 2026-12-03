@@ -839,7 +839,8 @@ export const delegate = Effect.fn("delegate")(function* (
     coordinator?.domain ??
     (yield* new Refused({ message: "no coordinator label on this terminal; pass --domain" }));
   yield* checkDomainName(domain);
-  if (options.item !== undefined) yield* checkFileable(config, domain, options.item);
+  const allowClosed = options.role === "retro";
+  if (options.item !== undefined) yield* checkFileable(config, domain, options.item, allowClosed);
   if (options.retryQueued && coordinator === undefined)
     return yield* new Refused({ message: "--retry-queued is for the coordinator" });
   if (options.queueIfFull && coordinator === undefined)
@@ -1064,7 +1065,10 @@ export const delegate = Effect.fn("delegate")(function* (
           const item = backlog.items.find((candidate) => candidate.id === options.item);
           if (item && !capacityItemEligible(item.status))
             return yield* new Refused({
-              message: `item ${item.id} is ${item.status}; resolve or resume it before queueing a delegate`,
+              message:
+                allowClosed && (item.status === "done" || item.status === "dismissed")
+                  ? `closed item ${item.id} cannot hold a capacity queue entry; create a holder with coordinate item add "Retro for ${item.id}", then retry with --item <holder-id>`
+                  : `item ${item.id} is ${item.status}; resolve or resume it before queueing a delegate`,
             });
         }
         const entry =
@@ -1314,6 +1318,7 @@ export const delegate = Effect.fn("delegate")(function* (
         ? undefined
         : yield* recordDelegate(config, domain, {
             id: options.item,
+            allowClosed,
             ref: {
               name: options.name,
               session,

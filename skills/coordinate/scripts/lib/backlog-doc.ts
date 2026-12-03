@@ -38,8 +38,8 @@ import {
   updateItem,
 } from "./backlog-store/ops.ts";
 import { archivePath } from "./backlog-store/paths.ts";
-import { policyCitation, renderBacklog } from "./backlog-store/render.ts";
-import { type BacklogViewOptions, shapeBacklog } from "./backlog-view.ts";
+import { policyCitation, renderBacklog, renderBacklogRecord } from "./backlog-store/render.ts";
+import { type BacklogViewOptions, findBacklogRecord, shapeBacklog } from "./backlog-view.ts";
 import {
   type Ask,
   type Backlog,
@@ -413,20 +413,30 @@ export const showBacklog = Effect.fn("showBacklog")(function* (
 });
 
 /**
- * `backlog_show` for the MCP server: the domain's backlog shaped for an agent (see
- * {@link shapeBacklog}), as one line of JSON. Closed items come from the archive when `done` is set.
+ * Read the backlog for MCP or a single record for the CLI. Closed items come from the archive
+ * when `done` is set.
  * @param config Config.
  * @param domain Domain.
  * @param options What to include.
- * @returns One line of JSON; refused when `id` names no record.
+ * @param format Markdown for one record, otherwise the JSON agent view.
+ * @returns The rendered view; refused when `id` names no record.
  */
 export const backlogView = Effect.fn("backlogView")(function* (
   config: Config,
   domain: string,
   options: BacklogViewOptions,
+  format: "json" | "markdown" = "json",
 ) {
   const { backlog } = yield* readDocument(config, domain);
-  const source = options.done ? yield* withArchivedItems(config, backlog) : backlog;
+  const source =
+    options.done &&
+    (options.id === undefined || findBacklogRecord(backlog, options.id) === undefined)
+      ? yield* withArchivedItems(config, backlog)
+      : backlog;
+  if (format === "markdown" && options.id !== undefined) {
+    const record = findBacklogRecord(source, options.id);
+    if (record !== undefined) return [renderBacklogRecord(record, source)];
+  }
   const shaped = shapeBacklog(source, options);
   if (typeof shaped === "string") return yield* new Refused({ message: shaped });
   return [JSON.stringify(shaped)];
@@ -1195,28 +1205,38 @@ export const focusSet = Effect.fn("focusSet")(function* (
  * @param config Config.
  * @param domain Domain.
  * @param id Item id.
+ * @param allowClosed Whether this is a retro launch.
  */
 export const checkFileable = Effect.fn("checkFileable")(function* (
   config: Config,
   domain: string,
   id: string,
+  allowClosed = false,
 ) {
   const { backlog } = yield* readDocument(config, domain);
-  const problem = unfileable(backlog, id);
-  if (problem) return yield* new Refused({ message: problem });
+  const problem = unfileable(backlog, id, allowClosed);
+  if (problem === undefined) return;
+  if (allowClosed) {
+    const full = yield* withArchivedItems(config, backlog);
+    if (full.items.some((item) => item.id === id))
+      return yield* new Refused({
+        message: `${id} is archived; create a holder with coordinate item add "Retro for ${id}", then retry with --item <holder-id>`,
+      });
+  }
+  return yield* new Refused({ message: problem });
 });
 
 /**
- * Record a delegate ref on an item and set the item to delegated.
+ * Record a delegate ref on an item, leaving it closed if this is a retro launch on a closed item.
  * @param config Config.
  * @param domain Domain.
- * @param input Item id and the delegate ref.
+ * @param input Item id, the delegate ref, and whether this is a retro launch.
  * @returns The updated item.
  */
 export const recordDelegate = Effect.fn("recordDelegate")(function* (
   config: Config,
   domain: string,
-  input: { id: string; ref: DelegateRef },
+  input: { id: string; ref: DelegateRef; allowClosed?: boolean },
 ) {
   return yield* change(config, domain, (backlog) => fileDelegate(backlog, input));
 });
