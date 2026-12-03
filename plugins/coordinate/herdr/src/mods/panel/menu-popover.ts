@@ -1,5 +1,5 @@
 // A dropdown menu as a controlled Popover, shared by the panel's and the policy dialog's menus.
-import { Popover } from "gpui-base";
+import { Popover, v_flex } from "gpui-base";
 import type { Anchor, Context, Element } from "gpui-kit";
 
 export type MenuPopoverOptions = {
@@ -17,7 +17,10 @@ export type MenuPopoverOptions = {
   trigger: Element;
   /** Builds the menu, only while it is open. */
   menu: () => Element;
-  /** The menu's height cap; past it the menu scrolls inside the Popover, never the page under it. */
+  /**
+   * Caps the whole menu with a scrollbar (Change status). A menu of rows that should scroll
+   * under the wheel puts them in `menuScrollList` instead.
+   */
   maxHeight?: number;
 };
 
@@ -45,3 +48,15 @@ export const menuPopover = ({
     .when(open, (el) =>
       el.content(maxHeight === undefined ? menu() : menu().max_h(maxHeight).overflow_y_scrollbar()),
     );
+
+/**
+ * A menu's rows in their own scrolling list, capped at `maxHeight`. The wheel scrolls this list
+ * only: a native scroll container inside the Popover, as the model picker's list always was. A cap
+ * on the Popover's content itself did not take wheel input.
+ * @param id The list's element id; scrolling needs one.
+ * @param maxHeight The list's height cap.
+ * @param rows The menu rows.
+ * @returns The scrolling list.
+ */
+export const menuScrollList = (id: string, maxHeight: number, rows: Element[]): Element =>
+  v_flex().id(id).max_h(maxHeight).overflow_y_scroll().children(rows);

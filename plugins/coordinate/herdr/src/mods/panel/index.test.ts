@@ -5702,6 +5702,7 @@ test("the sidebar has navigation for each policy page, and the scope dropdown li
     "harness-policy-scope-menu",
     "harness-policy-scope-trigger",
     "harness-policy-scope-options",
+    "harness-policy-scope-list",
     "harness-policy-scope-global",
     "harness-policy-scope-global-icon",
     "harness-policy-scope-check-global",
@@ -5979,16 +5980,11 @@ test("the scope menu is the Popover's content and scrolls inside it, with no bac
     popover.children.map((child) => (typeof child === "string" ? child : child.elementId)),
   ).toEqual(["harness-policy-scope-trigger", "harness-policy-scope-options"]);
   const options = get(popover, "harness-policy-scope-options");
-  expect(options.styles).toMatchObject({
-    role: "menu",
-    accessibility_label: "Scope",
-    max_h: 240,
-    overflow_y_scrollbar: true,
-  });
-  expect([options.styles.absolute, options.styles.overflow_y_scroll]).toEqual([
-    undefined,
-    undefined,
-  ]);
+  expect(options.styles).toMatchObject({ role: "menu", accessibility_label: "Scope" });
+  expect(options.styles.absolute).toBe(undefined);
+  // The rows scroll in their own native list under the wheel, as the model picker's do.
+  const list = get(options, "harness-policy-scope-list");
+  expect(list.styles).toMatchObject({ max_h: 240, overflow_y_scroll: true });
   expect(ids(root, "harness-policy-scope-backdrop")).toEqual([]);
 });
 

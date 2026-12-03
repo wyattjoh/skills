@@ -11,7 +11,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { HERDR_ICONS, MENU, TEXT, menuInput, menuPanel, menuRow } from "@wyattjoh/herdr-ui";
 import type { Theme } from "@wyattjoh/herdr-ui";
 import { GLOBE_ICON, HARNESS_DIALOG } from "./look.ts";
-import { menuPopover } from "./menu-popover.ts";
+import { menuPopover, menuScrollList } from "./menu-popover.ts";
 import { harnessPolicyNotices, machineChoices, modelChoices } from "./model.ts";
 import type {
   DelegateHarness,
@@ -467,15 +467,11 @@ const roleModelPicker = (
       ),
     )
     .child(
-      v_flex()
-        .id(`${id}-list`)
-        .max_h(SETTINGS.menuMaxHeight)
-        .overflow_y_scroll()
-        .children([
-          ...(showDefault ? [option(`${id}-default`, "Harness default", undefined)] : []),
-          ...matches.map((value) => option(`${id}-${value}`, value, value)),
-          ...status,
-        ]),
+      menuScrollList(`${id}-list`, SETTINGS.menuMaxHeight, [
+        ...(showDefault ? [option(`${id}-default`, "Harness default", undefined)] : []),
+        ...matches.map((value) => option(`${id}-${value}`, value, value)),
+        ...status,
+      ]),
     )
     .when(options?.allowCustom === true && model.customModelInput !== undefined, (el) =>
       el
@@ -700,45 +696,49 @@ const scopeMenu = (t: Theme, model: HarnessPolicyEditorModel): Element =>
     .id("harness-policy-scope-options")
     .role("menu")
     .accessibility_label("Scope")
-    .children(
-      [undefined, ...model.domains].map((name, index) =>
-        menuRow(t, {
-          id:
-            name === undefined
-              ? "harness-policy-scope-global"
-              : `harness-policy-scope-domain-${name}`,
-          label: name ?? "Global",
-          ...(name === undefined
-            ? {
-                leading: svg(GLOBE_ICON)
-                  .id("harness-policy-scope-global-icon")
+    .child(
+      menuScrollList(
+        "harness-policy-scope-list",
+        SETTINGS.menuMaxHeight,
+        [undefined, ...model.domains].map((name, index) =>
+          menuRow(t, {
+            id:
+              name === undefined
+                ? "harness-policy-scope-global"
+                : `harness-policy-scope-domain-${name}`,
+            label: name ?? "Global",
+            ...(name === undefined
+              ? {
+                  leading: svg(GLOBE_ICON)
+                    .id("harness-policy-scope-global-icon")
+                    .size(MENU.icon)
+                    .flex_none()
+                    .text_color(t.muted),
+                }
+              : {}),
+            selected: false,
+            onClick: (cx) =>
+              name === undefined ? model.selectGlobal(cx) : model.selectDomain(name, cx),
+          })
+            .when(name !== undefined && model.overrides.includes(name), (el) =>
+              el.child(overrideBadge(t, `harness-policy-scope-override-${name}`)),
+            )
+            .when(model.domain === name, (el) =>
+              el.child(
+                svg(HERDR_ICONS.check)
+                  .id(
+                    name === undefined
+                      ? "harness-policy-scope-check-global"
+                      : `harness-policy-scope-check-${name}`,
+                  )
                   .size(MENU.icon)
                   .flex_none()
-                  .text_color(t.muted),
-              }
-            : {}),
-          selected: false,
-          onClick: (cx) =>
-            name === undefined ? model.selectGlobal(cx) : model.selectDomain(name, cx),
-        })
-          .when(name !== undefined && model.overrides.includes(name), (el) =>
-            el.child(overrideBadge(t, `harness-policy-scope-override-${name}`)),
-          )
-          .when(model.domain === name, (el) =>
-            el.child(
-              svg(HERDR_ICONS.check)
-                .id(
-                  name === undefined
-                    ? "harness-policy-scope-check-global"
-                    : `harness-policy-scope-check-${name}`,
-                )
-                .size(MENU.icon)
-                .flex_none()
-                .text_color(t.foreground),
-            ),
-          )
-          .role("menu_item")
-          .set_position(index + 1, model.domains.length + 1),
+                  .text_color(t.foreground),
+              ),
+            )
+            .role("menu_item")
+            .set_position(index + 1, model.domains.length + 1),
+        ),
       ),
     );
 
@@ -751,7 +751,6 @@ const scopeDropdown = (t: Theme, model: HarnessPolicyEditorModel): Element =>
     onOpenChange: (open, cx) => model.setDomainMenuOpen(open, cx),
     trigger: scopeTrigger(t, model),
     menu: () => scopeMenu(t, model),
-    maxHeight: SETTINGS.menuMaxHeight,
   });
 
 const PAGE_LABELS: Record<HarnessPolicyPage, string> = {
