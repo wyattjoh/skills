@@ -165,8 +165,8 @@ const ARRIVED = {
 
 const DEPARTED = {
   terminal:
-    "hc get says why; an arrival with the same domain and tab is a harness handoff, otherwise report it and ask whether to spawn it again",
-  lease: "its lease lapsed; report it and ask whether to spawn it again",
+    "hc get says why; an arrival with the same domain and tab is a harness handoff, otherwise report it",
+  lease: "its lease lapsed; report it",
   machine: "a machine is no longer listed; rediscover the fleet",
 };
 
@@ -241,7 +241,7 @@ export const unattendedAnswerEvents = (
         kind: "fleet-unattended",
         attrs: { source: "domain", domain, items: ids.join(",") },
         fields: {},
-        text: "answered items have no live coordinator; report them and ask whether to start the domain",
+        text: "answered items have no live coordinator; report them",
       },
     ];
   });

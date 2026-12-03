@@ -3207,7 +3207,7 @@ describe("watch --role manager", () => {
     const fake = fleetHc([[]], 3);
     expect(await runWith(watch(config, options(emitted)), fake.layer)).toEqual([]);
     expect(emitted.map(eventText)).toEqual([
-      '<event kind="fleet-unattended" source="domain" domain="app" items="i1">answered items have no live coordinator; report them and ask whether to start the domain</event>',
+      '<event kind="fleet-unattended" source="domain" domain="app" items="i1">answered items have no live coordinator; report them</event>',
       "owner gone: t9 no longer runs; nothing will read these events",
     ]);
     emitted.length = 0;
@@ -3243,7 +3243,7 @@ describe("watch --role manager", () => {
       `<event kind="fleet-settled" source="terminal" address="t3" domain="app" machine="${FAKE_CORE}" from="working">read its last message and delta; relay a new ask or result, or report stranded work</event>`,
       `<event kind="fleet-arrived" source="terminal" address="t5" domain="ops" machine="${FAKE_CORE}" state="blocked">verify it with hc get (domain, tab, harness) before trusting it</event>`,
       `<event kind="fleet-state" source="terminal" address="t3" domain="app" machine="${FAKE_CORE}" from="settled" to="blocked">relay its question, options and recommendation, and leave the answer to the user</event>`,
-      `<event kind="fleet-departed" source="terminal" address="t5" domain="ops" machine="${FAKE_CORE}">hc get says why; an arrival with the same domain and tab is a harness handoff, otherwise report it and ask whether to spawn it again</event>`,
+      `<event kind="fleet-departed" source="terminal" address="t5" domain="ops" machine="${FAKE_CORE}">hc get says why; an arrival with the same domain and tab is a harness handoff, otherwise report it</event>`,
       "owner gone: t9 no longer runs; nothing will read these events",
     ]);
   });
@@ -3396,7 +3396,7 @@ describe("watch --role manager", () => {
       '<event kind="fleet-arrived" source="lease" domain="ops" address="nigelsheldon/t4" machine="nigelsheldon">a coordinator this machine does not list; verify it and read it through the home</event>',
       '<event kind="fleet-blind" home="homebase" reads="3"><error>homebase is unreachable</error>lease entries are from the last good read; treat every lease-only coordinator as stale</event>',
       '<event kind="fleet-blind-cleared" home="homebase">lease entries are current again; rediscover the fleet</event>',
-      `<event kind="fleet-departed" source="lease" domain="app" address="t1" machine="${FAKE_CORE}">its lease lapsed; report it and ask whether to spawn it again</event>`,
+      `<event kind="fleet-departed" source="lease" domain="app" address="t1" machine="${FAKE_CORE}">its lease lapsed; report it</event>`,
       "owner gone: t9 no longer runs; nothing will read these events",
     ]);
   });

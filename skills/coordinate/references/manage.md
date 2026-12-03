@@ -36,9 +36,9 @@ Rediscover the whole fleet (`hc ls --json --label fleet.role=coordinator`, plus 
 
 - **`fleet-settled`**: work from `<last-message>` and `<delta>`, and read further (`hc read`, `backlog show --domain <domain> --json`) only when they leave the question open. Waiting on a recorded ask or with live delegates is fine: relay a new ask or result in a few lines. Neither means stranded work: say so.
 - **`fleet-state` to `blocked`**: a question or permission dialog. Relay the question, its options and the recommendation, name the tab, and leave the answer to the user. Call out any warning the dialog shows, such as a flagged shell argument.
-- **`fleet-departed`**: `hc get <address>` says why. A killed coordinator followed by a `fleet-arrived` with the same `fleet.domain` and `herdr.tab` is a harness handoff, not a crash. Report a departure with nothing arriving and the risk it leaves unwatched, then ask whether to spawn it again.
+- **`fleet-departed`**: `hc get <address>` says why. A killed coordinator followed by a `fleet-arrived` with the same `fleet.domain` and `herdr.tab` is a harness handoff, not a crash. Report a departure with nothing arriving and the risk it leaves unwatched.
 - **`fleet-arrived`**: verify it with `hc get` (domain, tab, harness) before trusting it.
-- **`fleet-unattended`**: report the named items' titles and answers from that domain's backlog, and ask whether to start the domain.
+- **`fleet-unattended`**: report the named items' titles and answers from that domain's backlog.
 - **`fleet-relay`**: relay each `<ask>` once, and the question a blocked coordinator shows; the user saw the rest in its tab.
 
 Report each wake in two to four lines: what changed and what waits on the user. Leave out what is unchanged.

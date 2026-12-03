@@ -112,7 +112,7 @@ describe("fleetEvents", () => {
         kind: "fleet-departed",
         attrs: { source: "terminal", address: "gone", domain: "web", machine: "mac" },
         fields: {},
-        text: "hc get says why; an arrival with the same domain and tab is a harness handoff, otherwise report it and ask whether to spawn it again",
+        text: "hc get says why; an arrival with the same domain and tab is a harness handoff, otherwise report it",
       },
     ]);
   });
@@ -171,7 +171,7 @@ describe("unattendedAnswerEvents", () => {
         kind: "fleet-unattended",
         attrs: { source: "domain", domain: "app", items: "i1,i2" },
         fields: {},
-        text: "answered items have no live coordinator; report them and ask whether to start the domain",
+        text: "answered items have no live coordinator; report them",
       },
     ]);
   });
