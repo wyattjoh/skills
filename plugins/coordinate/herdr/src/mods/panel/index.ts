@@ -1654,6 +1654,13 @@ export default class Panel extends View {
     if (selected === undefined) return;
     const selectedFlowId = flowAskId(selected);
     const ids = waiting.map(flowAskId);
+    // The flow is a step from the screen left, as its record's detail: Back leaves the flow, and
+    // Forward returns to that detail rather than the flow. Moving between cards records nothing.
+    this.history = visitScreen(this.history, this.shownScreen(), {
+      kind: selected.recordKind,
+      domain,
+      id: record.id,
+    });
     this.invalidateAnswerFlowMotion();
     this.answerFlowCardSizes.clear();
     this.answerFlowViewport = undefined;

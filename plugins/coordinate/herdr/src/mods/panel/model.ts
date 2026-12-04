@@ -386,7 +386,8 @@ export const visitScreen = (history: ScreenHistory, from: Screen, to: Screen): S
 
 /**
  * One step back or forward: the screen to show and the history after, with the screen shown
- * moved to the other side.
+ * moved to the other side. Entries naming the screen shown are skipped, since a screen reached
+ * without a recorded step (focus moving, the answer flow closing) can already be the one shown.
  * @param history The history before.
  * @param current The screen shown.
  * @param direction Which way to step.
@@ -397,10 +398,13 @@ export const stepScreen = (
   current: Screen,
   direction: "back" | "forward",
 ): { screen: Screen; history: ScreenHistory } | undefined => {
-  const from = direction === "back" ? history.back : history.forward;
-  const screen = from.at(-1);
+  const shown = screenKey(current);
+  const side = direction === "back" ? history.back : history.forward;
+  let end = side.length;
+  while (end > 0 && screenKey(side[end - 1]!) === shown) end -= 1;
+  const screen = side[end - 1];
   if (screen === undefined) return undefined;
-  const rest = from.slice(0, -1);
+  const rest = side.slice(0, end - 1);
   const to = [...(direction === "back" ? history.forward : history.back), current].slice(
     -SCREEN_HISTORY_LIMIT,
   );

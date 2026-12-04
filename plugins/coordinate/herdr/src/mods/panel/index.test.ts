@@ -2575,6 +2575,91 @@ test("opening the screen already shown records no step", async () => {
   expect(view.history).toEqual({ back: [{ kind: "domain", domain: "alpha" }], forward: [] });
 });
 
+test("a press of another mouse button leaves the screen and history as they were", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  const { ctx, view, render } = await mount();
+  openDetail(view, "i1", ctx.cx);
+  const [, handler] = get(render(), "coordinate-panel").styles.on_mouse_down as [
+    string,
+    (event: unknown, cx: unknown) => void,
+  ];
+  handler({ button: "left", click_count: 1, position: { x: 0, y: 0 }, modifiers: {} }, ctx.cx);
+  await settle();
+  expect([trail(render()), view.history]).toEqual([
+    "⌂ › alpha › i1",
+    { back: [{ kind: "domain", domain: "alpha" }], forward: [] },
+  ]);
+});
+
+test("back leaves the answer flow for the screen it opened from", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  const { ctx, view, render } = await mount();
+  openPage(render(), "findings", ctx.cx);
+  press(render(), "crumb-domain-alpha", ctx.cx);
+  get(render(), "item-i1").click!({}, ctx.cx);
+  expect(view.answerFlow?.domain).toBe("alpha");
+  await sideButton(render, "back", ctx.cx);
+  expect([trail(render()), view.answerFlow]).toEqual(["⌂ › alpha", undefined]);
+  await sideButton(render, "forward", ctx.cx);
+  expect([trail(render()), view.answerFlow]).toEqual(["⌂ › alpha › i1", undefined]);
+});
+
+test("back returns past a screen focus moved away from without a step", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  host.files.set(`${STATE}/backlogs/beta.json`, JSON.stringify(betaBacklog()));
+  const { ctx, view, render } = await mount();
+  openDetail(view, "i1", ctx.cx);
+  press(render(), "crumb-domain-alpha", ctx.cx);
+  view.openDomain("beta", ctx.cx as never);
+  await settle();
+  expect(trail(render())).toBe("⌂ › beta");
+  focusDomain("beta");
+  ctx.tick(1_000);
+  await settle();
+  expect(trail(render())).toBe("⌂ › beta");
+  focusDomain("alpha");
+  ctx.tick(1_000);
+  await settle();
+  expect(trail(render())).toBe("⌂ › alpha");
+  expect(view.history.back.at(-1)).toEqual({ kind: "domain", domain: "alpha" });
+  await sideButton(render, "back", ctx.cx);
+  expect(trail(render())).toBe("⌂ › alpha › i1");
+});
+
+test("back returns to another domain's finding, page and wiki page, and from a link", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  host.files.set(`${STATE}/backlogs/beta.json`, JSON.stringify(betaBacklog()));
+  const { ctx, view, render } = await mount();
+  view.openDomain("beta", ctx.cx as never);
+  await settle();
+  view.go({ kind: "finding", domain: "beta", id: "f2" }, ctx.cx as never);
+  view.go({ kind: "wiki-page", domain: "beta", name: "notes" }, ctx.cx as never);
+  view.go({ kind: "findings", domain: "beta" }, ctx.cx as never);
+  view.openDomain("alpha", ctx.cx as never);
+  await settle();
+  view.openId("alpha", view.doc, "beta:i1", ctx.cx as never);
+  await settle();
+  // The wiki page's crumb needs the wiki list, which this fixture has none of, so each step reads
+  // the screen the panel holds alongside its trail.
+  const seen = [[trail(render()), view.shownScreen()]];
+  for (let step = 0; step < 5; step++) {
+    await sideButton(render, "back", ctx.cx);
+    seen.push([trail(render()), view.shownScreen()]);
+  }
+  expect(seen).toEqual([
+    ["⌂ › beta › i1", { kind: "item", domain: "beta", id: "i1" }],
+    ["⌂ › alpha", { kind: "domain", domain: "alpha" }],
+    ["⌂ › beta › Findings", { kind: "findings", domain: "beta" }],
+    ["⌂ › beta › Wiki", { kind: "wiki-page", domain: "beta", name: "notes" }],
+    ["⌂ › beta › Findings › f2", { kind: "finding", domain: "beta", id: "f2" }],
+    ["⌂ › beta", { kind: "domain", domain: "beta" }],
+  ]);
+});
+
 test("the history keeps the latest 50 screens each way", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(everyStatus()));
