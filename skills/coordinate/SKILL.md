@@ -9,7 +9,7 @@ hooks:
     - matcher: AskUserQuestion
       hooks:
         - type: command
-          command: 'bun "${CLAUDE_SKILL_DIR}/scripts/question-tool-hook.ts"'
+          command: "if command -v coordinate >/dev/null 2>&1; then coordinate hook --type question; fi"
           timeout: 15
 ---
 

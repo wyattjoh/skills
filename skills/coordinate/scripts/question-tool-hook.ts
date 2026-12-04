@@ -21,22 +21,30 @@ export const questionsFromHookInput = (value: unknown): string[] | undefined => 
   return texts.every((question) => question.length > 0) ? texts : undefined;
 };
 
-const run = async (): Promise<void> => {
-  if (process.env.HC_TERMINAL_ID === undefined) return;
+/**
+ * Check an AskUserQuestion PreToolUse payload against the open backlog asks, for
+ * `coordinate hook --type question`. Outside a Herdr terminal it allows the question.
+ * @param raw The hook's stdin.
+ * @param env The environment; HC_TERMINAL_ID marks a Herdr terminal.
+ * @returns The hook's exit code: 0 allows the question, 2 blocks it with the message on stderr.
+ */
+export const runQuestionHook = async (
+  raw: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<number> => {
+  if (env.HC_TERMINAL_ID === undefined) return 0;
 
   let input: unknown;
   try {
-    input = JSON.parse(await Bun.stdin.text()) as unknown;
+    input = JSON.parse(raw) as unknown;
   } catch {
     console.error("could not check AskUserQuestion: invalid hook input");
-    process.exitCode = 2;
-    return;
+    return 2;
   }
   const questions = questionsFromHookInput(input);
   if (questions === undefined) {
     console.error("could not check AskUserQuestion: the hook input has no valid questions");
-    process.exitCode = 2;
-    return;
+    return 2;
   }
 
   const args = [
@@ -46,16 +54,13 @@ const run = async (): Promise<void> => {
     ...questions.flatMap((question) => ["--question", question]),
   ];
   const child = Bun.spawn(args, {
-    env: { ...process.env },
+    env: { ...env },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
   });
   const [exitCode, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
-  if (exitCode !== 0) {
-    console.error(stderr.trim() || "could not check AskUserQuestion against the open backlog asks");
-    process.exitCode = 2;
-  }
+  if (exitCode === 0) return 0;
+  console.error(stderr.trim() || "could not check AskUserQuestion against the open backlog asks");
+  return 2;
 };
-
-if (import.meta.main) await run();

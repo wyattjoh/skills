@@ -116,6 +116,7 @@ import {
 } from "./lib/sweep.ts";
 import { mainCheckout } from "./lib/git.ts";
 import { pathWrapper } from "./lib/path-wrapper.ts";
+import { runQuestionHook } from "./question-tool-hook.ts";
 import { preflightStart } from "./lib/preflight.ts";
 import {
   citedPage,
@@ -1977,6 +1978,20 @@ const askCheckCommand = Command.make(
   ),
 );
 
+// Exit 2 blocks the tool call: Claude Code reads exit 1 from a hook as a non-blocking error.
+const hookCommand = Command.make(
+  "hook",
+  { type: choiceFlag("type", ["question"], "which hook: question checks AskUserQuestion") },
+  () =>
+    Effect.promise(async () => {
+      process.exitCode = await runQuestionHook(await Bun.stdin.text());
+    }),
+).pipe(
+  Command.withDescription(
+    "run a harness hook on its stdin payload; question blocks (exit 2) an AskUserQuestion with no matching open ask",
+  ),
+);
+
 const itemAnswerCommand = Command.make(
   "answer",
   {
@@ -3139,6 +3154,7 @@ const program = Command.make("coordinate")
       harnessPolicyCommand,
       askCommand,
       askCheckCommand,
+      hookCommand,
       itemCommand,
       findingCommand,
       wikiCommand,
