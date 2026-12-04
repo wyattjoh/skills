@@ -23,7 +23,7 @@ export const updateWaitingIndicator = Effect.fn("updateWaitingIndicator")(functi
       (total, finding) => total + (finding.status === "open" ? (finding.asks?.length ?? 0) : 0),
       0,
     );
-  const value = count === 0 ? "" : JSON.stringify({ text: "Waiting", count, color: "purple" });
+  const value = count === 0 ? "" : JSON.stringify({ text: "waiting", count, color: "purple" });
   const terminals = yield* hc.list([`${L.role}=coordinator`, `${L.domain}=${domain}`]);
   for (const listed of terminals) {
     const terminal = yield* hc.get(listed.address);

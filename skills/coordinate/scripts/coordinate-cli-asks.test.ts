@@ -25,7 +25,7 @@ eachBackend("coordinate CLI waiting indicator refresh", () => {
         state: "live",
         labels: {
           ...COORDINATOR,
-          "coordinate.indicator.waiting": '{"text":"Waiting","count":3,"color":"purple"}',
+          "coordinate.indicator.waiting": '{"text":"waiting","count":3,"color":"purple"}',
         },
       },
     };

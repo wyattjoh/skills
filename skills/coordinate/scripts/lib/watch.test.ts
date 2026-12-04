@@ -3232,18 +3232,18 @@ describe("watch waiting indicator", () => {
       );
 
     await tick();
-    expect(writes).toEqual(['{"text":"Waiting","count":4,"color":"purple"}']);
+    expect(writes).toEqual(['{"text":"waiting","count":4,"color":"purple"}']);
     await tick();
-    expect(writes).toEqual(['{"text":"Waiting","count":4,"color":"purple"}']);
+    expect(writes).toEqual(['{"text":"waiting","count":4,"color":"purple"}']);
 
     await runWith(itemUpdate(config, "app", update("i1", { askId: provider!.id, answer: "A" })));
     await tick();
-    expect(writes.at(-1)).toBe('{"text":"Waiting","count":3,"color":"purple"}');
+    expect(writes.at(-1)).toBe('{"text":"waiting","count":3,"color":"purple"}');
 
     await runWith(itemUpdate(config, "app", update("i1", { askId: region!.id, answer: "US" })));
     await runWith(itemUpdate(config, "app", update("i2", { answer: "No" })));
     await tick();
-    expect(writes.at(-1)).toBe('{"text":"Waiting","count":1,"color":"purple"}');
+    expect(writes.at(-1)).toBe('{"text":"waiting","count":1,"color":"purple"}');
 
     await runWith(
       findingAnswer(config, "app", {
