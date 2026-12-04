@@ -39,6 +39,11 @@ describe("multiple open asks", () => {
     expect(second.value.asks?.map(({ id }) => id)).toEqual(["a1", "a2"]);
     expect(hasMatchingOpenAsk(second.backlog, "  Second   question?  ")).toBe(true);
     expect(hasMatchingOpenAsk(second.backlog, "Question not recorded?")).toBe(false);
+    expect(
+      hasMatchingOpenAsk(second.backlog, "Second question? With context the prompt adds."),
+    ).toBe(true);
+    expect(hasMatchingOpenAsk(second.backlog, "Second question?extra")).toBe(false);
+    expect(hasMatchingOpenAsk(second.backlog, "Second")).toBe(false);
   });
 
   it("answers a selected item ask and leaves the other open", () => {

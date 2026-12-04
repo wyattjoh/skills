@@ -32,6 +32,7 @@ import {
 import {
   FINDING_DETAIL_SHAPE,
   hasMatchingOpenAsk,
+  openAskQuestions,
   ITEM_STATUSES,
   type ItemStatus,
 } from "./lib/backlog-store/schema.ts";
@@ -1965,7 +1966,13 @@ const askCheckCommand = Command.make(
               ? Effect.succeed(["all questions match open backlog asks"])
               : Effect.fail(
                   new Refused({
-                    message: `no open ask matches ${missing.map((question) => `“${question}”`).join(", ")} in ${domain}; record it first with coordinate ask <id> --question ...`,
+                    message: `no open ask matches ${missing.map((question) => `“${question}”`).join(", ")} in ${domain}; ask with an open ask's exact question (more text may follow it), or record it first with coordinate ask <id> --question ...${
+                      openAskQuestions(backlog).length === 0
+                        ? "; there are no open asks"
+                        : `; open asks: ${openAskQuestions(backlog)
+                            .map((asked) => `“${asked}”`)
+                            .join(", ")}`
+                    }`,
                   }),
                 );
           });

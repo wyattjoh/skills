@@ -556,14 +556,11 @@ export type Backlog = {
 const normalizedQuestion = (question: string): string => question.replace(/\s+/gu, " ").trim();
 
 /**
- * Whether one question exactly matches an open backlog ask after whitespace normalization.
+ * The question text of every open ask in a backlog, whitespace-normalized.
  * @param backlog A validated document.
- * @param question Tool prompt's question text.
- * @returns True when the question is already recorded and open.
+ * @returns The open asks' questions.
  */
-export const hasMatchingOpenAsk = (backlog: Backlog, question: string): boolean => {
-  const target = normalizedQuestion(question);
-  if (target.length === 0) return false;
+export const openAskQuestions = (backlog: Backlog): string[] => {
   const asks = [
     ...backlog.items.flatMap((item) =>
       item.status === "done" || item.status === "dismissed"
@@ -574,8 +571,21 @@ export const hasMatchingOpenAsk = (backlog: Backlog, question: string): boolean 
       finding.status === "open" ? (finding.asks ?? []) : [],
     ),
   ];
-  return asks.some(
-    (ask) => normalizedQuestion(proseSource(ask.question, ask.questionMarkdown)) === target,
+  return asks.map((ask) => normalizedQuestion(proseSource(ask.question, ask.questionMarkdown)));
+};
+
+/**
+ * Whether one question matches an open backlog ask after whitespace normalization: the same text,
+ * or the ask's text followed by more words (context the prompt adds after the recorded question).
+ * @param backlog A validated document.
+ * @param question Tool prompt's question text.
+ * @returns True when the question is already recorded and open.
+ */
+export const hasMatchingOpenAsk = (backlog: Backlog, question: string): boolean => {
+  const target = normalizedQuestion(question);
+  if (target.length === 0) return false;
+  return openAskQuestions(backlog).some(
+    (asked) => asked.length > 0 && (target === asked || target.startsWith(`${asked} `)),
   );
 };
 
