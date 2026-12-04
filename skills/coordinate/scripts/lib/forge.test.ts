@@ -165,6 +165,66 @@ describe("listPullRequests", () => {
     );
   });
 
+  it("reports a gh timeout as transient, not as a missing or unauthenticated gh", async () => {
+    const slow = Layer.succeed(
+      Proc,
+      Proc.of({
+        run: (argv) =>
+          Effect.fail(
+            new SpawnError({ argv: [...argv], message: "gh timed out after 60s", timedOut: true }),
+          ),
+      }),
+    );
+    const error = await failureOf(
+      listPullRequests({ host: "github.com", slug: "o/r" }, "github"),
+      slow,
+    );
+    expect(error instanceof Error ? error.message : String(error)).toBe(
+      "GitHub PR discovery timed out: gh timed out after 60s. This is usually transient (a slow network or GitHub); the watcher retries on its next forge check.",
+    );
+  });
+
+  it("diagnoses gh's not-logged-in exit as an authentication failure", async () => {
+    const fake = fakeProc(() => ({
+      exitCode: 4,
+      stdout: "",
+      stderr: "To get started with GitHub CLI, please run:  gh auth login\n",
+    }));
+    const error = await failureOf(
+      listPullRequests({ host: "github.com", slug: "o/r" }, "github"),
+      fake.layer,
+    );
+    expect(error instanceof Error ? error.message : String(error)).toBe(
+      "GitHub PR discovery unavailable: To get started with GitHub CLI, please run:  gh auth login. Check 'gh auth status' and authenticate with 'gh auth login', then retry.",
+    );
+  });
+
+  it("diagnoses rejected gh credentials as an authentication failure", async () => {
+    const fake = fakeProc(() => ({ exitCode: 1, stdout: "", stderr: "HTTP 401: Bad credentials" }));
+    const error = await failureOf(
+      listPullRequests({ host: "github.com", slug: "o/r" }, "github"),
+      fake.layer,
+    );
+    expect(error instanceof Error ? error.message : String(error)).toBe(
+      "GitHub PR discovery unavailable: HTTP 401: Bad credentials. Check 'gh auth status' and authenticate with 'gh auth login', then retry.",
+    );
+  });
+
+  it("reports any other gh failure as transient, not as an authentication problem", async () => {
+    const fake = fakeProc(() => ({
+      exitCode: 1,
+      stdout: "",
+      stderr: "HTTP 502: Bad Gateway (https://api.github.com/graphql)",
+    }));
+    const error = await failureOf(
+      listPullRequests({ host: "github.com", slug: "o/r" }, "github"),
+      fake.layer,
+    );
+    expect(error instanceof Error ? error.message : String(error)).toBe(
+      "GitHub PR discovery failed: HTTP 502: Bad Gateway (https://api.github.com/graphql). This is usually transient; the watcher retries on its next forge check.",
+    );
+  });
+
   it("merges paginated all-open PRs with existing all-state PRs and preserves prior fields", async () => {
     const sha = "a".repeat(40);
     const treeSha = "b".repeat(40);

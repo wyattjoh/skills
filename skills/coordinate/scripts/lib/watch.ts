@@ -453,6 +453,28 @@ export const prEvents = (
 };
 
 /**
+ * Alerts for repos whose PR discovery failed. A repo alerts when it goes blind or its reason
+ * changes; the same alert repeating every forge check while the condition persists stays quiet.
+ * @param previous Blind entries (`repo: reason`) from the last forge check.
+ * @param blind Blind entries from this forge check.
+ * @returns Events.
+ */
+export const prUnavailableEvents = (
+  previous: readonly string[],
+  blind: readonly string[],
+): WatchEventData[] =>
+  blind
+    .filter((entry) => !previous.includes(entry))
+    .map((entry) => {
+      const separator = entry.indexOf(": ");
+      return watchEvent(
+        "pr-unavailable",
+        { repo: separator < 0 ? entry : entry.slice(0, separator) },
+        separator < 0 ? "PR discovery unavailable" : entry.slice(separator + 2),
+      );
+    });
+
+/**
  * A one-line count of the fleet, printed beside a settle event.
  * @param delegates Current snapshot.
  * @returns The status beat.
@@ -1468,6 +1490,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       );
     const started = clock();
     let lastForge = Number.NEGATIVE_INFINITY;
+    let lastBlind: readonly string[] = [];
     let lastLease = Number.NEGATIVE_INFINITY;
     let lastTick: number | undefined;
     let viewOwnerState: WatchView["ownerState"] = "live";
@@ -1929,16 +1952,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         lastForge = clock();
         const prs = yield* snapshotPrs(config, repos, snapshot.prs);
         lines.push(...prEvents(snapshot.prs, prs.snapshot));
-        lines.push(
-          ...prs.blind.map((repo) => {
-            const separator = repo.indexOf(": ");
-            return watchEvent(
-              "pr-unavailable",
-              { repo: separator < 0 ? repo : repo.slice(0, separator) },
-              separator < 0 ? "PR discovery unavailable" : repo.slice(separator + 2),
-            );
-          }),
-        );
+        lines.push(...prUnavailableEvents(lastBlind, prs.blind));
+        lastBlind = prs.blind;
         snapshot.prs = prs.snapshot;
       }
       if (options.owner !== undefined)

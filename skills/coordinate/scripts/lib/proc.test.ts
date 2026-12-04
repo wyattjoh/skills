@@ -40,3 +40,20 @@ test("leaves other programs alone when COORDINATE_HC is set", async () => {
   );
   expect(ran.stdout).toBe("ok");
 });
+
+test("marks a program killed at its timeout as timed out", async () => {
+  const error = await Effect.runPromise(
+    Effect.flip(realProc.run(["sleep", "5"], { timeoutMs: 100, env: { PATH: "/usr/bin:/bin" } })),
+  );
+  expect({ message: error.message, timedOut: error.timedOut }).toEqual({
+    message: "sleep timed out after 0.1s",
+    timedOut: true,
+  });
+});
+
+test("leaves a program that cannot start unmarked", async () => {
+  const error = await Effect.runPromise(
+    Effect.flip(realProc.run(["coordinate-no-such-program"], { env: { PATH: dir } })),
+  );
+  expect(error.timedOut).toBe(undefined);
+});

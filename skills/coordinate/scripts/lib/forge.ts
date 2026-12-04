@@ -248,6 +248,11 @@ export const parseForgejoChecks = (text: string): PullRequest["checks"] => {
 const ENV = (): Record<string, string> => ({ ...process.env }) as Record<string, string>;
 
 /**
+ * What `gh` prints when it has no login (exit 4) or its token is rejected.
+ */
+const GH_AUTH_FAILURE = /gh auth login|not logged in|HTTP 401|bad credentials/iu;
+
+/**
  * The user's pull requests in a repository, newest first.
  * @param repo Repository.
  * @param kind Forge kind.
@@ -294,19 +299,24 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
           "--limit",
           "50",
         ];
-  const out = yield* proc
-    .run(argv, { timeoutMs: 60_000, env: ENV() })
-    .pipe(
-      Effect.mapError((error) =>
-        fail(
-          kind === "github"
-            ? `GitHub PR discovery unavailable: ${error.message}. Install gh and authenticate with 'gh auth login', then retry.`
-            : error.message,
-        ),
-      ),
-    );
+  const out = yield* proc.run(argv, { timeoutMs: 60_000, env: ENV() }).pipe(
+    Effect.mapError((error) => {
+      if (kind !== "github") return fail(error.message);
+      if (error.timedOut === true)
+        return fail(
+          `GitHub PR discovery timed out: ${error.message}. This is usually transient (a slow network or GitHub); the watcher retries on its next forge check.`,
+        );
+      return fail(
+        `GitHub PR discovery unavailable: ${error.message}. Install gh and authenticate with 'gh auth login', then retry.`,
+      );
+    }),
+  );
   if (kind === "github" && out.exitCode !== 0) {
     const detail = (out.stderr || out.stdout).trim().slice(0, 300) || `gh exited ${out.exitCode}`;
+    if (out.exitCode !== 4 && !GH_AUTH_FAILURE.test(detail))
+      return yield* fail(
+        `GitHub PR discovery failed: ${detail}. This is usually transient; the watcher retries on its next forge check.`,
+      );
     return yield* fail(
       `GitHub PR discovery unavailable: ${detail}. Check 'gh auth status' and authenticate with 'gh auth login', then retry.`,
     );

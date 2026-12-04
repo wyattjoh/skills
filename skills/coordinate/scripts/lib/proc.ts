@@ -24,11 +24,12 @@ export type RunOptions = {
 export const DEFAULT_TIMEOUT_MS = 60_000;
 
 /**
- * The program could not be started, or ran past its timeout.
+ * The program could not be started, or ran past its timeout (`timedOut` set).
  */
 export class SpawnError extends Schema.TaggedError<SpawnError>()("SpawnError", {
   argv: Schema.Array(Schema.String),
   message: Schema.String,
+  timedOut: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 /**
@@ -72,10 +73,12 @@ export const realProc: Proc["Service"] = {
     Effect.tryPromise({
       try: () => bunRun(argv, options ?? {}),
       catch: (cause) =>
-        new SpawnError({
-          argv: [...argv],
-          message: cause instanceof Error ? cause.message : String(cause),
-        }),
+        cause instanceof SpawnError
+          ? cause
+          : new SpawnError({
+              argv: [...argv],
+              message: cause instanceof Error ? cause.message : String(cause),
+            }),
     }),
 };
 
@@ -119,7 +122,12 @@ const bunRun = async (
       new Response(child.stderr).text(),
       child.exited,
     ]);
-    if (timedOut) throw new Error(`${argv[0]} timed out after ${timeoutMs / 1000}s`);
+    if (timedOut)
+      throw new SpawnError({
+        argv: [...argv],
+        message: `${argv[0]} timed out after ${timeoutMs / 1000}s`,
+        timedOut: true,
+      });
     return { exitCode, stdout, stderr };
   } finally {
     clearTimeout(timer);

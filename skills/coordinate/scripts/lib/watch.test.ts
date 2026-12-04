@@ -45,6 +45,7 @@ import {
   eventSummary,
   idleEvents,
   prEvents,
+  prUnavailableEvents,
   renderEvent,
   statusBeat,
   snapshotPrs,
@@ -427,6 +428,37 @@ describe("snapshotPrs", () => {
     expect(result.snapshot).toEqual(previous);
     expect(result.blind).toEqual([
       "/repo: GitHub PR discovery unavailable: not logged in. Check 'gh auth status' and authenticate with 'gh auth login', then retry.",
+    ]);
+  });
+});
+
+describe("prUnavailableEvents", () => {
+  const timeout = "/repo: GitHub PR discovery timed out: gh timed out after 60s.";
+  const auth = "/repo: GitHub PR discovery unavailable: not logged in.";
+
+  it("alerts once for a new blind repo and stays quiet while the same alert persists", () => {
+    expect(prUnavailableEvents([], [timeout])).toEqual([
+      ev(
+        "pr-unavailable",
+        { repo: "/repo" },
+        "GitHub PR discovery timed out: gh timed out after 60s.",
+      ),
+    ]);
+    expect(prUnavailableEvents([timeout], [timeout])).toEqual([]);
+  });
+
+  it("alerts again when the reason changes or the repo goes blind after recovering", () => {
+    expect(prUnavailableEvents([timeout], [auth])).toEqual([
+      ev("pr-unavailable", { repo: "/repo" }, "GitHub PR discovery unavailable: not logged in."),
+    ]);
+    expect(prUnavailableEvents([], [auth])).toEqual([
+      ev("pr-unavailable", { repo: "/repo" }, "GitHub PR discovery unavailable: not logged in."),
+    ]);
+  });
+
+  it("names the repo alone when the blind entry carries no reason", () => {
+    expect(prUnavailableEvents([], ["/repo"])).toEqual([
+      ev("pr-unavailable", { repo: "/repo" }, "PR discovery unavailable"),
     ]);
   });
 });
