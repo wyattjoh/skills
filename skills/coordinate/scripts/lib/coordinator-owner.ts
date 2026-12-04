@@ -10,6 +10,7 @@ import {
   leaseOf,
   leaseRefusal,
   LEASE_TTL_MS,
+  renewLease,
   verifiedLease,
 } from "./lease.ts";
 import { stateStore } from "./state.ts";
@@ -98,19 +99,44 @@ const checkOtherCoordinators = Effect.fn("checkOtherCoordinators")(function* (
     );
 });
 
-/** Arm or report a watcher only for the calling lease holder. */
+/**
+ * Arm or report a watcher only for the calling lease holder. The recorded holder renews its own
+ * lease when it lapsed, as after its watcher exited stale and stopped renewing it.
+ */
 export const resumeWatcher = (config: Config, domain: string, owner: string, replace = false) =>
   withCoordinatorClaim(
     config,
     domain,
     Effect.gen(function* () {
       const machine = yield* localMachine();
-      const held = yield* verifiedLease(stateStore(config.stateDir), domain);
-      if (held?.machine !== machine || held.address !== owner || !leaseLive(held, Date.now()))
+      const store = stateStore(config.stateDir);
+      const held = yield* verifiedLease(store, domain);
+      const now = Date.now();
+      if (held !== undefined && (held.machine !== machine || held.address !== owner))
         return yield* refused(
-          `cannot resume ${domain} from ${owner}: ${held ? `lease belongs to ${held.machine}/${held.address} until ${held.expiry}` : "no verified lease"}; run coordinate start ${domain} to renew your own lease, or ${takeoverHint(domain)}`,
+          leaseLive(held, now)
+            ? `cannot resume ${domain} from ${owner}: lease belongs to ${held.machine}/${held.address} until ${held.expiry}; run coordinate start ${domain} to renew your own lease, or ${takeoverHint(domain)}`
+            : `cannot resume ${domain} from ${owner}: the lease of ${held.machine}/${held.address} expired at ${held.expiry}; run coordinate start ${domain} to take it`,
+        );
+      if (held === undefined)
+        return yield* refused(
+          `cannot resume ${domain} from ${owner}: no verified lease; run coordinate start ${domain} to take it`,
         );
       yield* checkOtherCoordinators(domain, owner);
+      if (!leaseLive(held, now)) {
+        const caller = yield* hc.get(owner);
+        if (
+          !caller?.live ||
+          caller.labels[L.role] !== "coordinator" ||
+          caller.labels[L.domain] !== domain
+        )
+          return yield* refused(`owner ${owner} is not a live coordinator for ${domain}`);
+        const renewal = yield* renewLease(store, domain, { machine, address: owner }, now);
+        if (!renewal.renewed)
+          return yield* refused(
+            `cannot resume ${domain} from ${owner}: its lease changed while renewing; run coordinate start ${domain}`,
+          );
+      }
       return yield* armWatcher(config, domain, owner, replace);
     }),
   );

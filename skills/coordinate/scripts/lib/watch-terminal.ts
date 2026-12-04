@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { configPath, currentFolder, type Config } from "./config.ts";
 import { checkDomainName, domainNamePart, L, Refused } from "./fleet.ts";
 import * as hc from "./herdr.ts";
-import { verifiedWatcherPid, watcherAlive } from "./watch-lock.ts";
+import { clearStale, stalePid, verifiedWatcherPid, watcherAlive } from "./watch-lock.ts";
 import { questionOf, type Item } from "./backlog-store/schema.ts";
 import {
   eventSummary,
@@ -52,9 +52,12 @@ export type WatchView = {
 /** A watcher-domain label that is deliberately separate from the delegate fleet label. */
 export const WATCHER_DOMAIN_LABEL = "coordinate.watch-domain";
 
-/** What a coordinator can observe about its domain watcher. */
+/**
+ * What a coordinator can observe about its domain watcher. `stale` is a watcher that marked itself
+ * stale when its installed CLI changed: it has exited or is exiting, whatever its pid or terminal.
+ */
 export type WatcherInfo = {
-  state: "running" | "starting" | "missing" | "unavailable";
+  state: "running" | "starting" | "stale" | "missing" | "unavailable";
   terminal: string | undefined;
   pid: number | undefined;
   detail: string | undefined;
@@ -69,6 +72,8 @@ export const watcherInfoLine = (info: WatcherInfo): string => {
   if (info.state === "running")
     return `watcher running (${info.terminal ? `${info.terminal}, ` : ""}pid ${info.pid})`;
   if (info.state === "starting") return `watcher starting (${info.terminal})`;
+  if (info.state === "stale")
+    return `watcher stale (${[info.terminal, info.pid === undefined ? undefined : `pid ${info.pid}`].filter((part) => part !== undefined).join(", ")}): installed coordinate CLI changed; run coordinate watch --arm to restart it`;
   if (info.state === "unavailable")
     return `watcher unavailable: ${info.detail ?? "Herdr could not launch it"}; use the Watch fallback in coordinate/SKILL.md`;
   return "no watcher running";
@@ -229,6 +234,27 @@ export const createWatchViewWriter = (
 };
 
 /**
+ * Whether the domain's watcher marked itself stale: the marker names the lock's live pid, or, with no
+ * live pid, a watcher terminal lingers after its stale exit. A launch clears the marker, so a
+ * terminal still live beside one is the watcher that wrote it.
+ * @param config Coordinate config.
+ * @param domain Domain.
+ * @param pid The live watcher pid, if any.
+ * @param terminal The live watcher terminal, if any.
+ * @returns True when stale.
+ */
+const watcherStale = Effect.fn("watcherStale")(function* (
+  config: Config,
+  domain: string,
+  pid: number | undefined,
+  terminal: string | undefined,
+) {
+  const marked = yield* stalePid(config.stateDir, domain);
+  if (marked === undefined) return false;
+  return pid === undefined ? terminal !== undefined : marked === pid;
+});
+
+/**
  * Find the live watcher terminal and verify its process lock.
  * @param config Coordinate config.
  * @param domain Domain.
@@ -238,6 +264,13 @@ export const watcherInfo = Effect.fn("watcherInfo")(function* (config: Config, d
   const terminals = yield* hc.list([`${WATCHER_DOMAIN_LABEL}=${domain}`]);
   const terminal = terminals.find((candidate) => candidate.live);
   const pid = yield* watcherAlive(config.stateDir, domain);
+  if (yield* watcherStale(config, domain, pid, terminal?.address))
+    return {
+      state: "stale",
+      terminal: terminal?.address,
+      pid,
+      detail: undefined,
+    } satisfies WatcherInfo;
   if (pid !== undefined)
     return {
       state: "running",
@@ -285,8 +318,15 @@ export const ownedWatcherInfo = Effect.fn("ownedWatcherInfo")(function* (
         message: `cannot verify watcher pid ${pid} for ${domain} belongs to ${owner}; inspect the watcher before retrying`,
       });
   }
+  const stale = yield* watcherStale(config, domain, pid, terminal?.address);
   return {
-    state: pid !== undefined ? "running" : terminal !== undefined ? "starting" : "missing",
+    state: stale
+      ? "stale"
+      : pid !== undefined
+        ? "running"
+        : terminal !== undefined
+          ? "starting"
+          : "missing",
     terminal: terminal?.address,
     pid,
     detail: undefined,
@@ -361,9 +401,10 @@ export const armWatcher = Effect.fn("armWatcher")(function* (
     });
 
   const info = yield* ownedWatcherInfo(config, domain, owner);
-  if (!replace && info.state !== "missing") return info;
+  // A stale watcher has exited or is exiting, so it is replaced like --replace would.
+  if (!replace && info.state !== "missing" && info.state !== "stale") return info;
 
-  if (replace && info.terminal !== undefined) {
+  if ((replace || info.state === "stale") && info.terminal !== undefined) {
     yield* hc.end(info.terminal);
     yield* awaitWatcherExit(config, domain, owner);
   }
@@ -392,6 +433,7 @@ export const armWatcher = Effect.fn("armWatcher")(function* (
     "--role",
     watcherRole(domain),
   ];
+  yield* clearStale(config.stateDir, domain);
   const launched = yield* hc
     .run({
       name: watcherName(domain),

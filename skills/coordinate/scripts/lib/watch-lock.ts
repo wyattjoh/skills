@@ -1,5 +1,5 @@
 import { readFileSync, rmSync } from "node:fs";
-import { mkdir, open, readFile, rm } from "node:fs/promises";
+import { mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { Refused } from "./fleet.ts";
@@ -12,6 +12,52 @@ import { Refused } from "./fleet.ts";
  */
 export const lockPath = (stateDir: string, domain: string): string =>
   join(stateDir, "watch", `${domain}.pid`);
+
+/**
+ * The marker a watcher writes, holding its pid, when its installed CLI changed and it exits stale.
+ * @param stateDir State dir.
+ * @param domain Domain.
+ * @returns Path.
+ */
+export const stalePath = (stateDir: string, domain: string): string =>
+  join(stateDir, "watch", `${domain}.stale`);
+
+/**
+ * Record that this watcher is exiting stale, before it reports so, so a watcher that lingers after
+ * its notice is not mistaken for a running one.
+ * @param stateDir State dir.
+ * @param domain Domain.
+ * @param pid This process.
+ */
+export const markStale = Effect.fn("markStale")(function* (
+  stateDir: string,
+  domain: string,
+  pid: number,
+) {
+  yield* Effect.promise(async () => {
+    await mkdir(join(stateDir, "watch"), { recursive: true });
+    await writeFile(stalePath(stateDir, domain), `${pid}\n`);
+  });
+});
+
+/**
+ * Remove the stale marker, when a watcher launches or takes the lock.
+ * @param stateDir State dir.
+ * @param domain Domain.
+ */
+export const clearStale = Effect.fn("clearStale")(function* (stateDir: string, domain: string) {
+  yield* Effect.promise(() => rm(stalePath(stateDir, domain), { force: true }));
+});
+
+/**
+ * The pid a stale marker names, if the domain has one.
+ * @param stateDir State dir.
+ * @param domain Domain.
+ * @returns Pid, or undefined.
+ */
+export const stalePid = Effect.fn("stalePid")(function* (stateDir: string, domain: string) {
+  return yield* Effect.promise(() => readPid(stalePath(stateDir, domain)));
+});
 
 const pidAlive = (pid: number): boolean => {
   try {

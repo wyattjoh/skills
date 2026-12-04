@@ -1,16 +1,18 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import type { Item } from "./backlog-store/schema.ts";
 import { resolveConfig } from "./config.ts";
 import { runWith, tempDir } from "./fixture.ts";
 import { fakeProc, ok } from "./proc.ts";
+import { stalePath } from "./watch-lock.ts";
 import {
   armWatcher,
   createWatchViewWriter,
   renderWatchView,
   stopWatcher,
+  watcherInfoLine,
   watchViewLines,
   WATCHER_DOMAIN_LABEL,
   type WatchView,
@@ -175,6 +177,52 @@ describe("domain watcher terminal", () => {
       detail: undefined,
     });
     expect(fake.calls.filter((call) => call.argv[1] === "run")).toHaveLength(0);
+  });
+
+  it("replaces an exited stale watcher whose terminal lingers instead of reporting it starting", async () => {
+    const cfg = await config();
+    mkdirSync(join(cfg.stateDir, "watch"), { recursive: true });
+    writeFileSync(stalePath(cfg.stateDir, "app"), "999999\n");
+    let live = true;
+    const fake = fakeProc((argv) => {
+      if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
+      if (argv[1] === "ls" && argv.includes(`${WATCHER_DOMAIN_LABEL}=app`))
+        return ok(
+          live
+            ? '{"terminals":[{"address":"t7","state":"live","parent":"t1"}]}'
+            : '{"terminals":[]}',
+        );
+      if (argv[1] === "kill" && argv[2] === "t7") return ok("{}");
+      if (argv[1] === "rm" && argv[2] === "t7") {
+        live = false;
+        return ok("{}");
+      }
+      if (argv[1] === "run") return ok('{"address":"t8"}');
+      throw new Error(`unexpected command: ${argv.join(" ")}`);
+    });
+
+    expect(await runWith(armWatcher(cfg, "app", "t1"), fake.layer)).toEqual({
+      state: "starting",
+      terminal: "t8",
+      pid: undefined,
+      detail: undefined,
+    });
+    expect(
+      fake.calls
+        .filter((call) => call.argv[1] !== "get" && call.argv[1] !== "ls")
+        .map((call) => call.argv.slice(1, 3)),
+    ).toEqual([
+      ["kill", "t7"],
+      ["rm", "t7"],
+      ["run", "--bg"],
+    ]);
+    expect(existsSync(stalePath(cfg.stateDir, "app"))).toBe(false);
+  });
+
+  it("reports a stale watcher as stale, not running", () => {
+    expect(watcherInfoLine({ state: "stale", terminal: "t7", pid: 42, detail: undefined })).toBe(
+      "watcher stale (t7, pid 42): installed coordinate CLI changed; run coordinate watch --arm to restart it",
+    );
   });
 
   it("ends the calling owner's watcher on request", async () => {

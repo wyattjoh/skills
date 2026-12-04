@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Effect } from "effect";
 import { createDocument } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
 import { acknowledgeHandoff, resumeWatcher, takeover } from "./coordinator-owner.ts";
 import { failureOf, runWith, tempDir } from "./fixture.ts";
-import { leaseOf, takeLease } from "./lease.ts";
+import { LEASE_TTL_MS, leaseLive, leaseOf, takeLease } from "./lease.ts";
 import { start } from "./lifecycle.ts";
 import { FAKE_CORE, fakeProc, ok } from "./proc.ts";
 import { stateStore } from "./state.ts";
-import { lockPath } from "./watch-lock.ts";
+import { lockPath, stalePath } from "./watch-lock.ts";
 import { WATCHER_DOMAIN_LABEL } from "./watch-terminal.ts";
 import { watch } from "./watch.ts";
 
@@ -171,6 +171,61 @@ describe("coordinator ownership", () => {
     );
     expect(box.writes()).toEqual([]);
     expect(box.snapshot()).toBe(before);
+  });
+
+  it("renews the holder's own expired lease on resume instead of refusing it", async () => {
+    const box = await sandbox();
+    const holder = { machine: FAKE_CORE, address: incumbent };
+    await Effect.runPromise(
+      takeLease(stateStore(box.config.stateDir), domain, holder, Date.now() - LEASE_TTL_MS - 1_000),
+    );
+    expect(
+      await runWith(resumeWatcher(box.config, domain, incumbent), box.fake.layer),
+    ).toMatchObject({ state: "running", terminal: watcher });
+    const lease = leaseOf(JSON.parse(box.snapshot()));
+    expect(lease?.address).toBe(incumbent);
+    expect(lease === undefined ? false : leaseLive(lease, Date.now())).toBe(true);
+    expect(box.writes()).toEqual([]);
+  });
+
+  it("names another holder's expired lease as expired on resume", async () => {
+    const box = await sandbox();
+    const store = stateStore(box.config.stateDir);
+    const held = leaseOf(JSON.parse(box.snapshot()));
+    const taken = await Effect.runPromise(
+      takeLease(
+        store,
+        domain,
+        { machine: FAKE_CORE, address: successor },
+        Date.now() - LEASE_TTL_MS - 1_000,
+        held,
+      ),
+    );
+    const before = box.snapshot();
+    const error = await failureOf(resumeWatcher(box.config, domain, incumbent), box.fake.layer);
+    expect(message(error)).toBe(
+      `cannot resume ${domain} from ${incumbent}: the lease of ${FAKE_CORE}/${successor} expired at ${taken.expiry}; run coordinate start ${domain} to take it`,
+    );
+    expect(box.snapshot()).toBe(before);
+    expect(box.writes()).toEqual([]);
+  });
+
+  it("restarts a watcher that marked itself stale instead of reporting it running", async () => {
+    const box = await sandbox();
+    const stale = box.child()?.pid;
+    writeFileSync(stalePath(box.config.stateDir, domain), `${stale}\n`);
+    expect(await runWith(resumeWatcher(box.config, domain, incumbent), box.fake.layer)).toEqual({
+      state: "starting",
+      terminal: "t-new-watch",
+      pid: undefined,
+      detail: undefined,
+    });
+    expect(box.writes().map(({ argv }) => argv.slice(1, 3))).toEqual([
+      ["kill", watcher],
+      ["rm", watcher],
+      ["run", "--bg"],
+    ]);
+    expect(existsSync(stalePath(box.config.stateDir, domain))).toBe(false);
   });
 
   it("does not let a raw watch loop replace the incumbent's live watcher", async () => {

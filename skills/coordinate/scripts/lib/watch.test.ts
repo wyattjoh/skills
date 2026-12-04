@@ -54,7 +54,7 @@ import {
   type IdleReminder,
   type WatchEventData,
 } from "./watch.ts";
-import { acquireLock, lockPath, releaseLock } from "./watch-lock.ts";
+import { acquireLock, lockPath, releaseLock, stalePath } from "./watch-lock.ts";
 import { markLint } from "./wiki.ts";
 
 const made: string[] = [];
@@ -2220,6 +2220,77 @@ describe("watch --follow", () => {
       ),
     ).toEqual([]);
     expect(emitted).toEqual(["blind: herdr-core unreadable 3 times: down; re-arm the watcher"]);
+  });
+
+  it("marks itself stale before it reports the installed CLI changed", async () => {
+    const { config } = await dueDomain();
+    const root = tempDir("coordinate-stale-cli-");
+    made.push(root);
+    writeFileSync(join(root, "package.json"), '{"name":"fixture"}\n');
+    mkdirSync(join(root, "scripts"));
+    const cliPath = join(root, "scripts", "coordinate.ts");
+    writeFileSync(cliPath, "export {}\n");
+    const marker = stalePath(config.stateDir, "app");
+    const fake = fakeProc((argv) => (argv[1] === "ls" ? ok('{"terminals":[]}') : ok("")));
+    const emitted: Array<{ line: string; marker: string | undefined }> = [];
+    const returned = await runWith(
+      watch(config, {
+        domain: "app",
+        intervalMs: 5,
+        forgeIntervalMs: 60_000,
+        maxMs: 0,
+        owner: undefined,
+        replace: false,
+        deliver: false,
+        today: () => "2026-11-10",
+        follow: true,
+        cliPath,
+        sleep: () =>
+          Effect.sync(() => {
+            writeFileSync(cliPath, "export const changed = true\n");
+          }),
+        emit: (line) => {
+          emitted.push({
+            line,
+            marker: existsSync(marker) ? readFileSync(marker, "utf8") : undefined,
+          });
+        },
+      }),
+      fake.layer,
+    );
+    expect(returned).toEqual([]);
+    expect(emitted.at(-1)).toEqual({
+      line: "watcher stale: installed coordinate CLI changed; run coordinate watch --arm to restart it",
+      marker: `${process.pid}\n`,
+    });
+    expect(existsSync(lockPath(config.stateDir, "app"))).toBe(false);
+  });
+
+  it("clears a stale marker left by an earlier watcher when it takes the lock", async () => {
+    const { config } = await dueDomain();
+    const marker = stalePath(config.stateDir, "app");
+    mkdirSync(join(config.stateDir, "watch"), { recursive: true });
+    writeFileSync(marker, "999999\n");
+    const fake = fakeProc(() => ({ exitCode: 1, stdout: "", stderr: "down" }));
+    let markerSeen: boolean | undefined;
+    await runWith(
+      watch(config, {
+        domain: "app",
+        intervalMs: 5,
+        forgeIntervalMs: 60_000,
+        maxMs: 0,
+        owner: undefined,
+        replace: false,
+        deliver: false,
+        today: () => "2026-11-10",
+        follow: true,
+        emit: () => {
+          markerSeen = existsSync(marker);
+        },
+      }),
+      fake.layer,
+    );
+    expect(markerSeen).toBe(false);
   });
 });
 

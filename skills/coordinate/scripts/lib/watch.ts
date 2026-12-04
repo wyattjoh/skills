@@ -22,7 +22,7 @@ import { checkDomainName, L, readEnded, Refused, sessionOf } from "./fleet.ts";
 import * as hc from "./herdr.ts";
 import { repoPullRequests } from "./prs.ts";
 import { domainRepos } from "./status.ts";
-import { acquireLock, releaseLock, releaseLockSync } from "./watch-lock.ts";
+import { acquireLock, clearStale, markStale, releaseLock, releaseLockSync } from "./watch-lock.ts";
 import type { WatchLogEntry, WatchView } from "./watch-terminal.ts";
 import {
   capacityItemEligible,
@@ -1366,6 +1366,11 @@ export type WatchOptions = {
    */
   emit: (line: string) => void | Promise<void>;
   /**
+   * The CLI entry whose scripts the stale check hashes (tests inject it); defaults to
+   * `process.argv[1]`.
+   */
+  cliPath?: string;
+  /**
    * Best-effort read-only view, invoked only for delivery watchers.
    * @param view Current watcher snapshot.
    */
@@ -1429,6 +1434,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     return yield* new Refused({
       message: `a watcher for ${options.domain} already runs (pid ${lock.holder ?? "?"}); ${options.replace ? "a watch loop cannot replace an existing watcher; " : ""}only its coordinator may run coordinate watch --arm --replace`,
     });
+  // A marker an earlier watcher left when it went stale no longer describes the lock holder.
+  yield* clearStale(config.stateDir, options.domain);
   const release = releaseLock(config.stateDir, options.domain, pid);
   let unfollow = () => {};
   const onSignal = () => {
@@ -1714,12 +1721,15 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         return { state: "live" as const, terminal: result.success };
       });
 
-    const installedCliHash = cliScriptHash(process.argv[1]);
+    const cliPath = options.cliPath ?? process.argv[1];
+    const installedCliHash = cliScriptHash(cliPath);
     for (;;) {
-      const currentCliHash = cliScriptHash(process.argv[1]);
+      const currentCliHash = cliScriptHash(cliPath);
       if (installedCliHash !== undefined && currentCliHash !== installedCliHash) {
         const notice =
           "watcher stale: installed coordinate CLI changed; run coordinate watch --arm to restart it";
+        // Marked before the notice, so watch --arm never reports a watcher that lingers as running.
+        yield* markStale(config.stateDir, options.domain, pid);
         if (options.follow) {
           yield* Effect.promise(async () => options.emit(notice));
           return [];
