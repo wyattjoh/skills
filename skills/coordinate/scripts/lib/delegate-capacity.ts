@@ -112,6 +112,7 @@ export const liveDelegateCount = Effect.fn("liveDelegateCount")(function* (
  * @param machine Target Herdr machine name.
  * @param core This core's Herdr machine name.
  * @param readRemoteCores Whether to use the default remote core-based budget when no override exists.
+ * @param remoteCores Use the result of an existing probe, including an unknown result.
  * @returns Budget and optional fallback warning.
  */
 export const machineDelegateBudget = Effect.fn("machineDelegateBudget")(function* (
@@ -119,6 +120,7 @@ export const machineDelegateBudget = Effect.fn("machineDelegateBudget")(function
   machine: string,
   core: string,
   readRemoteCores = true,
+  remoteCores?: { online: number | undefined },
 ) {
   const local = machine === core;
   const configured = (name: string): number | undefined =>
@@ -133,7 +135,9 @@ export const machineDelegateBudget = Effect.fn("machineDelegateBudget")(function
   let budget = config.maxFleetDelegates;
   let warning: string | undefined;
   if (readRemoteCores && !local && config.maxFleetDelegatesOverride === undefined) {
-    const cores = yield* hc.coresOn(machine).pipe(Effect.catch(() => Effect.succeed(undefined)));
+    const cores = remoteCores
+      ? remoteCores.online
+      : yield* hc.coresOn(machine).pipe(Effect.catch(() => Effect.succeed(undefined)));
     if (cores === undefined)
       warning = `warning: could not read core count for machine ${machine}; using configured max_fleet_delegates default ${budget}`;
     else budget = Math.max(2, Math.floor(cores / 4));

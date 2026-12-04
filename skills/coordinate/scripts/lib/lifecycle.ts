@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, rename } from "node:fs/promises";
 import { loadavg, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import { Effect, Exit, Option } from "effect";
+import { Console, Effect, Exit, Option } from "effect";
+import { inspectPlacement, placementChoice, placementLines } from "./placement.ts";
 import {
   BacklogError,
   checkFileable,
@@ -283,6 +284,8 @@ export type DelegateOptions = {
    * machine) starts it here.
    */
   machine: string | undefined;
+  autoPlacement?: boolean;
+  requirements?: readonly string[];
 };
 
 /**
@@ -811,6 +814,16 @@ export const delegate = Effect.fn("delegate")(function* (
     return yield* new Refused({
       message: `${options.name} is not a terminal name: 1 to 32 of a-z, 0-9, - and _`,
     });
+  if (options.autoPlacement && options.machine !== undefined)
+    return yield* new Refused({ message: "--machine cannot be combined with --placement auto" });
+  if (options.autoPlacement && options.retryQueued)
+    return yield* new Refused({
+      message: "--retry-queued must use its original machine, not --placement auto",
+    });
+  if (options.autoPlacement && (options.repo === undefined || !options.space))
+    return yield* new Refused({ message: "--placement auto requires --repo and a new space" });
+  if (!options.autoPlacement && options.requirements?.length)
+    return yield* new Refused({ message: "--require needs --placement auto" });
   if (
     [options.repo, options.worktree, options.cwd].filter((value) => value !== undefined).length !==
     1
@@ -862,8 +875,19 @@ export const delegate = Effect.fn("delegate")(function* (
   // space; any other launch can only start on the caller's machine. Either way the machine must be
   // one the domain's policy enables.
   const callerMachine = machineOfAddress(caller.address, core);
+  let requestedMachine = options.machine;
+  if (options.autoPlacement) {
+    const placement = yield* inspectPlacement(config, domain, core, options.requirements ?? []);
+    if (placement.chosen === undefined)
+      return yield* new Refused({
+        message: `no eligible machine for --placement auto\n${placementLines(domain, placement).join("\n")}`,
+      });
+    yield* Console.log(placementChoice(placement));
+    requestedMachine = placement.chosen.machine;
+  }
   const resolved = yield* resolveMachineForLaunch(config, domain, {
-    requested: options.machine === undefined ? undefined : canonicalMachine(options.machine, core),
+    requested:
+      requestedMachine === undefined ? undefined : canonicalMachine(requestedMachine, core),
     caller: callerMachine,
     core,
     defaultApplies:
@@ -873,7 +897,7 @@ export const delegate = Effect.fn("delegate")(function* (
       options.space,
   });
   const remote =
-    resolved !== core && (options.machine !== undefined || resolved !== callerMachine)
+    resolved !== core && (requestedMachine !== undefined || resolved !== callerMachine)
       ? resolved
       : undefined;
   if (remote !== undefined) {

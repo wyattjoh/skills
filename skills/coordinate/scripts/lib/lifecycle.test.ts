@@ -9,7 +9,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { boundaryAdd, createDocument, itemAdd, itemClose, readDocument } from "./backlog-doc.ts";
+import {
+  boundaryAdd,
+  checkoutAdd,
+  createDocument,
+  itemAdd,
+  itemClose,
+  readDocument,
+} from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
 import { Effect } from "effect";
 import { failureOf, g, gitAndFake, initRepo, processMachine, runWith, tempDir } from "./fixture.ts";
@@ -459,6 +466,112 @@ describe("startupScreen", () => {
 });
 
 describe("delegate", () => {
+  it.each(["preflight", "capacity race", "no eligible machine"] as const)(
+    "uses the normal launch checks after placement: %s",
+    async (scenario) => {
+      const repo = initRepo();
+      dirs.push(repo);
+      const cfg = { ...(await config(dir())), maxFleetDelegatesByMachine: { peer: 1 } };
+      const machines = [{ name: "peer", state: "connected" }];
+      let listings = 0;
+      const fake = gitAndFake((argv) => {
+        if (argv[0] === "/bin/sh") return ok("online=8\nload=load averages: 1.00 1.00 1.00\n");
+        if (argv[1] === "machine") return ok(JSON.stringify({ machines }));
+        if (argv[1] === "ls") {
+          listings += 1;
+          const full =
+            scenario === "no eligible machine" || (scenario === "capacity race" && listings > 1);
+          return ok(JSON.stringify({ machines, terminals: full ? [{ address: "peer/t9" }] : [] }));
+        }
+        if (argv[1] === "get")
+          return ok(
+            terminal({
+              address: argv[2],
+              labels: {
+                "fleet.domain": "app",
+                "fleet.role": argv[2] === "t1" ? "coordinator" : "delegate",
+              },
+            }),
+          );
+        if (argv[1] === "exec" && argv[3] === "peer") {
+          if (argv[5] === "4")
+            return ok("os=Linux\nonline=8\nload=load average: 1.00, 1.00, 1.00\n");
+          if (argv[5] === "30")
+            return ok(scenario === "preflight" ? "missing pi\n" : "repo\nshell /bin/sh\n");
+        }
+        throw new Error(`unexpected call: ${argv.join(" ")}`);
+      });
+      await ownedBy(cfg, "app", [repo]);
+      await runWith(itemAdd(cfg, "app", { title: "fix a", json: false, now: "x" }));
+      await runWith(
+        checkoutAdd(cfg, "app", {
+          path: repo,
+          machine: "peer",
+          checkout: "/repo",
+          json: false,
+          outsideTerminal: false,
+        }),
+        fake.layer,
+      );
+      const saved = process.env.HC_TERMINAL_ID;
+      process.env.HC_TERMINAL_ID = "t1";
+      try {
+        const error = await failureOf(
+          delegate(cfg, {
+            name: "fix-a",
+            task: "fix a",
+            repo,
+            cwd: undefined,
+            base: undefined,
+            harness: "pi",
+            model: undefined,
+            role: "implementer",
+            effort: undefined,
+            message: { kind: "skill", skill: "implement", args: "" },
+            space: true,
+            domain: "app",
+            item: "i1",
+            overBudget: scenario === "no eligible machine",
+            queueIfFull: false,
+            retryQueued: false,
+            machine: undefined,
+            autoPlacement: true,
+            requirements: ["os:linux"],
+          }),
+          fake.layer,
+        );
+        const message = messageOf(error);
+        if (scenario === "preflight")
+          expect(message).toBe(
+            "peer lacks pi on its login PATH; setting up peer belongs to peer's own domain, so file it there",
+          );
+        else if (scenario === "capacity race")
+          expect(message).toBe(
+            "machine peer has 1 live delegates (budget 1); refusing fix-a for item i1; pass --over-budget to start anyway",
+          );
+        else {
+          expect(message.split("\n")[0]).toBe("no eligible machine for --placement auto");
+          expect(message.split("\n").at(-2)).toContain("os:linux=yes | no: at delegate budget");
+          expect(message.split("\n").at(-1)).toBe("Chosen: none");
+        }
+        expect(
+          fake.calls.filter((argv) => argv[1] === "exec").map((argv) => argv.slice(2, 6)),
+        ).toEqual(
+          scenario === "no eligible machine"
+            ? [["--on", "peer", "--timeout", "4"]]
+            : [
+                ["--on", "peer", "--timeout", "4"],
+                ["--on", "peer", "--timeout", "30"],
+              ],
+        );
+        expect(fake.calls.filter((argv) => argv[1] === "run")).toEqual([]);
+      } finally {
+        if (saved === undefined) delete process.env.HC_TERMINAL_ID;
+        else process.env.HC_TERMINAL_ID = saved;
+      }
+    },
+  );
+
   it("refuses a bad name before touching anything", async () => {
     const fake = fakeProc(() => ok());
     const error = await failureOf(

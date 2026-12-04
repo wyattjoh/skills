@@ -1,6 +1,14 @@
 # Remote delegates
 
-A delegate started with `--machine <name>`, or placed by the policy's default machine ([harness-policy.md](harness-policy.md#machines)), runs on another Herdr machine (one `hc machine ls` lists). Remote machines may run Linux or macOS, and remote commands run through the user's login shell (`$SHELL -lc`), so `bun` and other tools belong on that shell's login PATH (for zsh, `~/.zprofile`). On macOS, Herdr core lives in the desktop login session: logging out or rebooting ends delegates until the user logs back in, Claude Code sign-in may need the login keychain unlocked, and privacy controls can block checkouts under Documents, Desktop or Downloads (use a location such as `~/Code`, or grant Herdr access).
+A delegate can run on another Herdr machine (one `hc machine ls` lists) through automatic placement, an explicit `--machine <name>`, or the policy's default machine ([harness-policy.md](harness-policy.md#machines)). Remote machines may run Linux or macOS, and remote commands run through the user's login shell (`$SHELL -lc`), so `bun` and other tools belong on that shell's login PATH (for zsh, `~/.zprofile`). On macOS, Herdr core lives in the desktop login session: logging out or rebooting ends delegates until the user logs back in, Claude Code sign-in may need the login keychain unlocked, and privacy controls can block checkouts under Documents, Desktop or Downloads (use a location such as `~/Code`, or grant Herdr access).
+
+## Placement
+
+Run `coordinate placement [--domain <domain>] [--require os:darwin] [--require tool:xcodebuild]` to see enabled machines, connectivity, budget, load, and the choice without launching. The domain defaults to the calling terminal's label. Repeat `--require` for each necessary OS or executable. Tool checks only test presence on PATH, not whether the tool is configured or usable.
+
+When launching a delegate with `--repo` in a new space, pass `--placement auto` and the same requirements. Auto excludes disconnected machines, machines at budget or with unknown delegate counts, and machines with unmet or unknown requirements. It ranks by live delegates divided by budget, then 1-minute load divided by online CPUs (unknown load sorts last at equal occupancy), then machine name. The snapshot does not reserve capacity or check the repo and harness on every candidate. The winner goes through the normal launch checks; a preflight refusal does not try the next machine.
+
+Use `--machine` instead of auto to pin the target. With neither flag, existing policy defaults apply. Auto refuses with the table if nothing is eligible; `--queue-if-full` and `--over-budget` only apply after a choice. Retry a queued launch on its original machine, without auto.
 
 ## Launch
 

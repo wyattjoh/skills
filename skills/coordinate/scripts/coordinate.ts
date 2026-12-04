@@ -60,6 +60,7 @@ import {
   answerDomain,
   answerRoute,
   callerRole,
+  checkDomainName,
   coordinatorDomain,
   statusDomain,
   domainOfCaller,
@@ -89,6 +90,8 @@ import {
   stopCoordinator,
 } from "./lib/lifecycle.ts";
 import { Proc } from "./lib/proc.ts";
+import { localMachine } from "./lib/delegate-capacity.ts";
+import { inspectPlacement, placementLines } from "./lib/placement.ts";
 import { domainRepos, domainStatus, domainStatusJson } from "./lib/status.ts";
 import { fetchRemoteBranch } from "./lib/remote-fetch.ts";
 import { verifyDelegate } from "./lib/sessions.ts";
@@ -694,6 +697,33 @@ const stopCommand = Command.make("stop", {}, () =>
   ),
 );
 
+const placementRequirementsFlag = () =>
+  repeatedStringFlag("require", "require os:darwin, os:linux, or tool:<executable> (repeatable)");
+
+const placementCommand = Command.make(
+  "placement",
+  {
+    domain: optionalStringFlag("domain", "domain (default: this terminal's label)"),
+    require: placementRequirementsFlag(),
+  },
+  (options) =>
+    execute(
+      (config) =>
+        Effect.gen(function* () {
+          const domain = yield* domainOfCaller(Option.getOrUndefined(options.domain));
+          yield* checkDomainName(domain);
+          const core = yield* localMachine();
+          const placement = yield* inspectPlacement(config, domain, core, options.require);
+          return placementLines(domain, placement);
+        }),
+      false,
+    ),
+).pipe(
+  Command.withDescription(
+    "show live scores and eligibility for the domain's enabled machines without launching",
+  ),
+);
+
 const delegateCommand = Command.make(
   "delegate",
   {
@@ -757,6 +787,12 @@ const delegateCommand = Command.make(
       "machine",
       "Herdr machine to start it on: makes the worktree in the repo's recorded checkout there (with --repo)",
     ),
+    placement: optionalChoiceFlag(
+      "placement",
+      ["auto"],
+      "pick an eligible machine by live capacity and load (with --repo)",
+    ),
+    require: placementRequirementsFlag(),
   },
   (options) => {
     const brief = Option.getOrUndefined(options.brief);
@@ -803,6 +839,8 @@ const delegateCommand = Command.make(
         queueIfFull: options.queueIfFull,
         retryQueued: options.retryQueued,
         machine: Option.getOrUndefined(options.machine),
+        autoPlacement: Option.isSome(options.placement),
+        requirements: options.require,
       }),
     );
   },
@@ -3148,6 +3186,7 @@ const program = Command.make("coordinate")
       handoffAckCommand,
       stopCommand,
       delegateCommand,
+      placementCommand,
       spawnCommand,
       sendCommand,
       answerDialogCommand,
