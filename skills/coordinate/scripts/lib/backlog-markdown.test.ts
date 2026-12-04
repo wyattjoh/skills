@@ -162,6 +162,43 @@ describe("Markdown siblings in item update", () => {
     expect([reopened.value.outcome, reopened.value.outcomeMarkdown]).toEqual([null, undefined]);
   });
 
+  it("keeps the closure of an item closed with a Markdown outcome on a non-status update", () => {
+    const closed = closeItem(doc(), {
+      id: "i1",
+      outcome: "",
+      outcomeMarkdown: "Shipped:\n\n- tests green",
+      dismissed: false,
+      now: NOW,
+    });
+    if (!closed.ok) throw new Error(closed.reason);
+    const touched = updateItem(
+      closed.backlog,
+      update({ touch: ["skills/coordinate"], now: "2026-11-24T10:00:00.000Z" }),
+    );
+    if (!touched.ok) throw new Error(touched.reason);
+    const decided = updateItem(
+      touched.backlog,
+      update({ decidedMarkdown: ["Audit: **kept**"], now: "2026-11-24T10:00:00.000Z" }),
+    );
+    if (!decided.ok) throw new Error(decided.reason);
+    expect({
+      status: decided.value.status,
+      closedAt: decided.value.closedAt,
+      outcome: decided.value.outcome,
+      outcomeMarkdown: decided.value.outcomeMarkdown,
+      touches: decided.value.touches,
+      decided: decided.value.decided,
+    }).toEqual({
+      status: "done",
+      closedAt: NOW,
+      outcome: null,
+      outcomeMarkdown: "Shipped:\n\n- tests green",
+      touches: ["skills/coordinate"],
+      decided: [{ markdown: "Audit: **kept**", at: "2026-11-24" }],
+    });
+    expect(validateBacklog(decided.backlog)).toEqual({ ok: true, backlog: decided.backlog });
+  });
+
   it("keeps a Discuss request plain and puts a Markdown note on the discussion", () => {
     const asked = doc([item({ status: "waiting-user", ask })]);
     const discussed = updateItem(
