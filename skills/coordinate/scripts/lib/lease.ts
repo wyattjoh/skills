@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { isRecord, type Lease } from "./backlog-store/schema.ts";
+import { isRecord, LEASE_TTL_MS, type Lease } from "./backlog-store/schema.ts";
 import type { Config } from "./config.ts";
 import { localMachine } from "./delegate-capacity.ts";
 import { Refused } from "./fleet.ts";
@@ -10,7 +10,7 @@ import { keys, runCommand, StoreUnreadable, type StateStore } from "./state-stor
 /**
  * How long a coordinator lease lasts after it was last taken or renewed.
  */
-export const LEASE_TTL_MS = 180_000;
+export { LEASE_TTL_MS };
 
 /**
  * How often a watcher renews its coordinator's lease.

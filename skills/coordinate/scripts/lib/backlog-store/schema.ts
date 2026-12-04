@@ -654,6 +654,8 @@ export const hasMatchingOpenAsk = (backlog: Backlog, question: string): boolean 
  */
 export type Lease = { machine: string; address: string; expiry: string };
 
+export const LEASE_TTL_MS = 180_000;
+
 /**
  * A validation result: the typed document, or every reason it is not one.
  */

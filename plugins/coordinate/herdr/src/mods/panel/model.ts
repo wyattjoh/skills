@@ -6,6 +6,7 @@ import {
   isBlocking,
   emptyBacklog,
   ITEM_STATUSES,
+  LEASE_TTL_MS,
   OUTSIDE_TERMINAL_STATUSES,
   isEditableDecision,
   isRecord,
@@ -680,8 +681,66 @@ export const countDomain = (backlog: Backlog, agents = 0): DomainCounts => {
  * One listing row: a domain's counts, or why its document can't be shown.
  */
 export type DomainSummary =
-  | { domain: string; kind: "loaded"; counts: DomainCounts }
-  | { domain: string; kind: "invalid" | "unreadable"; reason: string };
+  | { domain: string; kind: "loaded"; counts: DomainCounts; lastActive: number | undefined }
+  | { domain: string; kind: "invalid" | "unreadable"; reason: string; lastActive?: undefined };
+
+export type DomainOrder = "alphabetical" | "recent";
+export type DomainPresence = "online" | "offline";
+
+export const groupDomains = (
+  domains: readonly DomainSummary[],
+  order: DomainOrder,
+  isOnline: (domain: string) => boolean,
+): { presence: DomainPresence; rows: DomainSummary[] }[] => {
+  const groups: Record<DomainPresence, DomainSummary[]> = { online: [], offline: [] };
+  for (const row of domains) groups[isOnline(row.domain) ? "online" : "offline"].push(row);
+  const compare = (a: DomainSummary, b: DomainSummary) =>
+    (order === "recent"
+      ? (b.lastActive ?? Number.NEGATIVE_INFINITY) - (a.lastActive ?? Number.NEGATIVE_INFINITY)
+      : 0) || a.domain.localeCompare(b.domain);
+  const sort = (rows: DomainSummary[]) => {
+    for (let index = 1; index < rows.length; index++) {
+      const current = rows[index]!;
+      let position = index;
+      while (position > 0 && compare(rows[position - 1]!, current) > 0) {
+        rows[position] = rows[position - 1]!;
+        position--;
+      }
+      rows[position] = current;
+    }
+    return rows;
+  };
+  return (["online", "offline"] as const)
+    .map((presence) => ({ presence, rows: sort(groups[presence]) }))
+    .filter(({ rows }) => rows.length > 0);
+};
+
+export const domainActivityAge = (lastActive: number | undefined, now: number): string => {
+  if (lastActive === undefined) return "No activity recorded";
+  const minutes = Math.floor((now - lastActive) / 60_000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+};
+
+// The most recent recorded coordinator heartbeat or dated backlog activity.
+const lastDomainActivity = (backlog: Backlog): number | undefined => {
+  let latest =
+    backlog.lease === undefined ? Number.NaN : Date.parse(backlog.lease.expiry) - LEASE_TTL_MS;
+  const consider = (value: string | null | undefined) => {
+    if (value === null || value === undefined) return;
+    const time = Date.parse(value);
+    if (Number.isFinite(time) && (!Number.isFinite(latest) || time > latest)) latest = time;
+  };
+  for (const record of [...backlog.items, ...backlog.findings, ...(backlog.retros ?? [])]) {
+    consider(record.createdAt);
+    consider(record.closedAt);
+  }
+  for (const record of [...backlog.items, ...backlog.findings])
+    for (const answer of record.answered ?? []) consider(answer.answeredAt);
+  return Number.isFinite(latest) ? latest : undefined;
+};
 
 /**
  * Summarize a listed domain from its document's state. A document that vanished after the
@@ -697,7 +756,12 @@ export const summarize = (
   agents = 0,
 ): DomainSummary | undefined => {
   if (doc.kind === "loaded")
-    return { domain, kind: "loaded", counts: countDomain(doc.backlog, agents) };
+    return {
+      domain,
+      kind: "loaded",
+      counts: countDomain(doc.backlog, agents),
+      lastActive: lastDomainActivity(doc.backlog),
+    };
   if (doc.kind === "invalid" || doc.kind === "unreadable")
     return { domain, kind: doc.kind, reason: doc.reason };
   return undefined;

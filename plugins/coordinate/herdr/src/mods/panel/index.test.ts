@@ -41,6 +41,12 @@ const checkedRows = (root: Node | string, prefix: string): string[] =>
     const last = get(root, id).children.at(-1);
     return typeof last !== "string" && last?.styles.asset === HERDR_ICONS.check;
   });
+// The activity note is asserted separately from the domain's title and counters.
+const domainDetails = (root: Node, domain: string): string => {
+  const row = get(root, `domain-${domain}`);
+  const activity = text(get(row, `activity-${domain}`));
+  return text(row).slice(0, -(activity.length + 1));
+};
 // A press on a policy switch: herdr-ui's switchControl hands its next value to on_change.
 const flip = (node: Node, cx: unknown): void =>
   (node.styles.on_change as (checked: boolean, cx: unknown) => void)(
@@ -2292,8 +2298,8 @@ test("lists every domain with only its nonzero waiting, delegated and open count
     { command: "sh", args: ["-c", LIST_SCRIPT, "coordinate-panel", `${STATE}/backlogs`] },
   ]);
   expect(ids(root, "domain-")).toEqual(["domain-alpha", "domain-beta"]);
-  expect(text(get(root, "domain-alpha"))).toBe("alpha 1 waiting 1 delegated 2 open");
-  expect(text(get(root, "domain-beta"))).toBe("beta 1 open");
+  expect(domainDetails(root, "alpha")).toBe("alpha 1 waiting 1 delegated 2 open");
+  expect(domainDetails(root, "beta")).toBe("beta 1 open");
 });
 
 test("refreshes the changed domain summary while the listing is shown", async () => {
@@ -2302,11 +2308,11 @@ test("refreshes the changed domain summary while the listing is shown", async ()
   host.files.set(DOC, JSON.stringify(everyStatus()));
   host.files.set(betaPath, JSON.stringify(betaBacklog()));
   const { render } = await mount();
-  expect(text(get(render(), "domain-beta"))).toBe("beta 1 open");
+  expect(domainDetails(render(), "beta")).toBe("beta 1 open");
   host.files.set(betaPath, JSON.stringify(add(betaBacklog(), "Another beta item")));
   backlogWatch()!.fire([betaPath]);
   await settle();
-  expect(text(get(render(), "domain-beta"))).toBe("beta 2 open");
+  expect(domainDetails(render(), "beta")).toBe("beta 2 open");
   expect(host.reads.filter((path) => path === DOC)).toHaveLength(1);
   expect(host.reads.filter((path) => path === betaPath)).toHaveLength(2);
 });
@@ -2324,8 +2330,8 @@ test("refreshes every listed summary when the watcher reports the folder root", 
   );
   backlogWatch()!.fire([`${STATE}/backlogs`]);
   await settle();
-  expect(text(get(render(), "domain-alpha"))).toBe("alpha 1 open");
-  expect(text(get(render(), "domain-beta"))).toBe("beta 2 open");
+  expect(domainDetails(render(), "alpha")).toBe("alpha 1 open");
+  expect(domainDetails(render(), "beta")).toBe("beta 2 open");
   expect(host.reads.filter((path) => path === DOC)).toHaveLength(2);
   expect(host.reads.filter((path) => path === betaPath)).toHaveLength(2);
 });
@@ -2336,8 +2342,8 @@ test("hides count notes when a domain has no counts", async () => {
   host.files.set(`${STATE}/backlogs/beta.json`, JSON.stringify(emptyBacklog("beta", null)));
   const { render } = await mount();
   const root = render();
-  expect(text(get(root, "domain-alpha"))).toBe("alpha");
-  expect(text(get(root, "domain-beta"))).toBe("beta");
+  expect(domainDetails(root, "alpha")).toBe("alpha");
+  expect(domainDetails(root, "beta")).toBe("beta");
 });
 
 test("counts each referenced live delegate once and ignores unmatched terminals", async () => {
@@ -2382,8 +2388,8 @@ test("counts each referenced live delegate once and ignores unmatched terminals"
   );
   const { render } = await mount();
   const root = render();
-  expect(text(get(root, "domain-alpha"))).toBe("alpha 1 agents 1 waiting 2 delegated 2 open");
-  expect(text(get(root, "domain-beta"))).toBe("beta 1 delegated");
+  expect(domainDetails(root, "alpha")).toBe("alpha 1 agents 1 waiting 2 delegated 2 open");
+  expect(domainDetails(root, "beta")).toBe("beta 1 delegated");
 });
 
 test("lists only names the CLI could have written, sorted, whatever order the folder gives", async () => {
@@ -2691,9 +2697,9 @@ test("names an invalid or unreadable domain in the listing instead of failing it
   host.unreadable.add(`${STATE}/backlogs/gamma.json`);
   const { ctx, render } = await mount();
   const root = render();
-  expect(text(get(root, "domain-alpha"))).toBe("alpha Invalid");
-  expect(text(get(root, "domain-beta"))).toBe("beta 1 open");
-  expect(text(get(root, "domain-gamma"))).toBe("gamma Unreadable");
+  expect(domainDetails(root, "alpha")).toBe("alpha Invalid");
+  expect(domainDetails(root, "beta")).toBe("beta 1 open");
+  expect(domainDetails(root, "gamma")).toBe("gamma Unreadable");
   focusPanel();
   get(root, "domain-alpha").click!({}, ctx.cx);
   await settle();
@@ -3726,7 +3732,7 @@ test("counts nested and unfiled live delegate rows on the Domains listing", asyn
     agent("t4", "s-unfiled", "working"),
   );
   const { render } = await mount();
-  expect(text(get(render(), "domain-alpha"))).toBe("alpha 3 agents 1 delegated");
+  expect(domainDetails(render(), "alpha")).toBe("alpha 3 agents 1 delegated");
 });
 
 const ENDED = `${STATE}/ended`;
@@ -7944,6 +7950,65 @@ describe("on the herdr-doc backend", () => {
       [...cliPrefix.slice(1), "panel", "snapshot", "--json"],
     ]);
     expect([host.reads, host.watches, host.execs]).toEqual([[CONFIG], [], []]);
+  });
+
+  test("groups domains by presence, folds either group, and sorts within them", async () => {
+    useHerdrDoc();
+    const now = Date.now() - 10_000;
+    const date = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+    const backlog = (domain: string, minutes: number) =>
+      add(emptyBacklog(domain, null), "Open work", { createdAt: date(minutes) });
+    watchData.set(
+      "list:*",
+      listing([
+        { domain: "alpha", document: backlog("alpha", 30) },
+        { domain: "beta", document: backlog("beta", 4) },
+        { domain: "gamma", document: emptyBacklog("gamma", null) },
+        { domain: "zeta", document: backlog("zeta", 2), lease: strixLease },
+      ]),
+    );
+    const { ctx, render } = await mount();
+    const root = render();
+    expect(text(get(root, "group-domain-online-toggle"))).toBe("Online 1");
+    expect(text(get(root, "group-domain-offline-toggle"))).toBe("Offline 3");
+    expect(ids(root, "domain-")).toEqual([
+      "domain-zeta",
+      "domain-alpha",
+      "domain-beta",
+      "domain-gamma",
+    ]);
+    expect(text(get(root, "activity-beta"))).toBe("4m ago");
+    expect(text(get(root, "activity-gamma"))).toBe("No activity recorded");
+    expect(ids(get(root, "domains-header"), "domains-")).toEqual([
+      "domains-header",
+      "domains-order",
+    ]);
+    expect(text(get(root, "domains-order"))).toBe("A-Z");
+
+    get(root, "group-domain-offline-toggle").click!({}, ctx.cx);
+    expect(get(render(), "domains-group-domain-offline-body").styles.h).toBe(0);
+    get(render(), "domains-order").click!({}, ctx.cx);
+    expect(text(get(render(), "domains-order"))).toBe("Recent");
+    expect(get(render(), "domains-group-domain-offline-body").styles.h).toBe(0);
+    get(render(), "group-domain-offline-toggle").click!({}, ctx.cx);
+    get(render(), "group-domain-online-toggle").click!({}, ctx.cx);
+    expect(get(render(), "domains-group-domain-offline-body").styles.h).toBe(
+      3 * get(render(), "domain-alpha").styles.h,
+    );
+    expect(get(render(), "domains-group-domain-online-body").styles.h).toBe(0);
+    expect(ids(render(), "domain-")).toEqual([
+      "domain-zeta",
+      "domain-beta",
+      "domain-alpha",
+      "domain-gamma",
+    ]);
+    get(render(), "domains-order").click!({}, ctx.cx);
+    expect(ids(render(), "domain-")).toEqual([
+      "domain-zeta",
+      "domain-alpha",
+      "domain-beta",
+      "domain-gamma",
+    ]);
   });
 
   test("does not label a remotely leased answered item offline", async () => {

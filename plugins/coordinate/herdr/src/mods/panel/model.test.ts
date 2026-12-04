@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { addItem, emptyBacklog } from "../../lib/store.ts";
+import { addItem, emptyBacklog, LEASE_TTL_MS } from "../../lib/store.ts";
 import type { Backlog } from "../../lib/store.ts";
 import type { Finding } from "../../lib/store.ts";
 import {
+  domainActivityAge,
+  summarize,
   answerCommand,
   attentionCommand,
   backlogListCommand,
@@ -81,6 +83,28 @@ import type {
   HarnessPolicyView,
   HarnessSelection,
 } from "./model.ts";
+
+test("uses the lease heartbeat rather than the expiry for domain activity", () => {
+  const now = Date.parse("2026-11-24T12:00:00.000Z");
+  const heartbeat = now - 7 * 60_000;
+  const backlog = emptyBacklog("alpha", null);
+  const row = summarize("alpha", {
+    kind: "loaded",
+    backlog: {
+      ...backlog,
+      lease: {
+        machine: "local",
+        address: "t1",
+        expiry: new Date(heartbeat + LEASE_TTL_MS).toISOString(),
+      },
+    },
+  });
+  expect(row?.lastActive).toBe(heartbeat);
+  expect(domainActivityAge(row?.lastActive, now)).toBe("7m ago");
+  expect(domainActivityAge(now, now)).toBe("Just now");
+  expect(domainActivityAge(now - 3_600_000, now)).toBe("1h ago");
+  expect(domainActivityAge(now - 86_400_000, now)).toBe("1d ago");
+});
 
 const loaded: DocumentState = { kind: "loaded", backlog: emptyBacklog("alpha", null) };
 const invalid: DocumentState = { kind: "invalid", reason: "items must be a list" };

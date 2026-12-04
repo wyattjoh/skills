@@ -108,7 +108,9 @@ import {
   delegateLabel,
   delegateLine,
   findingStatusLabel,
+  domainActivityAge,
   formatFindingCounts,
+  groupDomains,
   groupFindings,
   idLinkTarget,
   isWebUrl,
@@ -124,6 +126,8 @@ import type {
   DelegateRow,
   DelegateState,
   DocumentState,
+  DomainOrder,
+  DomainPresence,
   DomainSummary,
   AttentionCounts,
   DomainAttention,
@@ -171,6 +175,11 @@ export type PanelModel = {
   links: IdLinks;
   doc: DocumentState;
   listing: ListingState;
+  domainOrder: DomainOrder;
+  toggleDomainOrder: (cx: Context) => void;
+  isDomainGroupOpen: (presence: DomainPresence) => boolean;
+  toggleDomainGroup: (presence: DomainPresence, cx: Context) => void;
+  isDomainOnline: (domain: string) => boolean;
   // The breadcrumb trail to the screen shown, and what opens a crumb's screen.
   trail: Crumb[];
   go: (screen: Screen, cx: Context) => void;
@@ -3236,18 +3245,17 @@ const domainRow = (
   t: Theme,
   row: DomainSummary,
   open: (cx: Context) => void,
-  first: boolean,
-  active: boolean,
+  online: boolean,
+  now: number,
 ): Element =>
   listRow(t, {
     id: `domain-${row.domain}`,
     title: row.domain,
-    mark: active ? activeDot(t) : undefined,
+    mark: online ? activeDot(t) : undefined,
     height: ROW.list,
-    first,
     onClick: (cx) => open(cx),
-    trailing:
-      row.kind === "loaded"
+    trailing: [
+      ...(row.kind === "loaded"
         ? COUNT_LABELS.filter(([key]) => row.counts[key] > 0).map(([key, label]) =>
             rowNote(t, `${row.counts[key]} ${label}`).text_color(role(t, COUNT_TONES[key])),
           )
@@ -3255,7 +3263,9 @@ const domainRow = (
             rowNote(t, row.kind === "invalid" ? "Invalid" : "Unreadable").text_color(
               role(t, "ansi1"),
             ),
-          ],
+          ]),
+      rowNote(t, domainActivityAge(row.lastActive, now)).id(`activity-${row.domain}`),
+    ],
   });
 
 const listingBody = (t: Theme, listing: ListingState, model: PanelModel): Element => {
@@ -3270,17 +3280,37 @@ const listingBody = (t: Theme, listing: ListingState, model: PanelModel): Elemen
       "No backlogs yet",
       "Run coordinate start <domain> to create one.",
     );
+  const groups = groupDomains(listing.domains, model.domainOrder, model.isDomainOnline);
+  const alphabetical = model.domainOrder === "alphabetical";
+  const orderLabel = alphabetical ? "Alphabetical" : "Most recently active first";
+  const now = Date.now();
   return cardSection(
-    cardHeader(t, "domains-header", "Domains"),
+    cardHeader(t, "domains-header", "Domains")
+      .child(div().flex_1())
+      .child(
+        button(t, {
+          id: "domains-order",
+          label: alphabetical ? "A-Z" : "Recent",
+          tooltip: orderLabel,
+          onClick: model.toggleDomainOrder,
+        }).accessibility_label(orderLabel),
+      ),
     card(t, "domains").children(
-      listing.domains.map((row, index) =>
-        domainRow(
-          t,
-          row,
-          (cx) => model.openDomain(row.domain, cx),
-          index === 0,
-          model.isActive(row.domain),
-        ),
+      groups.map(({ presence, rows }, index) =>
+        groupBlock(t, "domains", {
+          id: `group-domain-${presence}`,
+          label: presence === "online" ? "Online" : "Offline",
+          tone: presence === "online" ? "done" : "dim",
+          count: rows.length,
+          rows: rows.map((row) =>
+            domainRow(t, row, (cx) => model.openDomain(row.domain, cx), presence === "online", now),
+          ),
+          rowHeight: ROW.list,
+          open: model.isDomainGroupOpen(presence),
+          first: index === 0,
+          last: index === groups.length - 1,
+          toggle: (cx) => model.toggleDomainGroup(presence, cx),
+        }),
       ),
     ),
   );

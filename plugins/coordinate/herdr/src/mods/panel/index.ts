@@ -121,6 +121,8 @@ import type {
   ItemGroup,
   ListedBacklog,
   StateBackend,
+  DomainOrder,
+  DomainPresence,
   ItemOrder,
   ListingState,
   OutboxEvent,
@@ -300,6 +302,8 @@ export default class Panel extends View {
   listed = false;
   // The all-domains listing, kept across opening a domain so Back shows it at once.
   listing: ListingState = { kind: "loading" };
+  domainOrder: DomainOrder = "alphabetical";
+  foldedDomains = new Set<DomainPresence>();
   cliFailure: string | undefined;
   // Bumped by every load, so a slower, older read never overwrites a newer one.
   generation = 0;
@@ -3384,6 +3388,17 @@ export default class Panel extends View {
       links: this.idLinks(domain, doc),
       doc,
       listing: this.listing,
+      domainOrder: this.domainOrder,
+      toggleDomainOrder: (cx) => {
+        this.domainOrder = this.domainOrder === "alphabetical" ? "recent" : "alphabetical";
+        cx.notify();
+      },
+      isDomainGroupOpen: (presence) => !this.foldedDomains.has(presence),
+      toggleDomainGroup: (presence, cx) => {
+        if (!this.foldedDomains.delete(presence)) this.foldedDomains.add(presence);
+        cx.notify();
+      },
+      isDomainOnline: (name) => this.hasLiveCoordinator(name, cachedDocument(this.docs, name)),
       cliFailure: this.cliFailure,
       trail,
       go: (screen, cx) => this.go(screen, cx),
