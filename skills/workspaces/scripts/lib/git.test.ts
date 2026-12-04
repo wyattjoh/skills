@@ -38,6 +38,18 @@ const makeRepo = (): string => {
   return dir;
 };
 
+// A dir Git places in no repository, even when TMPDIR sits inside a checkout: discovery stops at
+// the `.git` file in its parent, which names no repository. GIT_CEILING_DIRECTORIES cannot bound
+// it, since spawnGit strips that variable on purpose.
+const makePlainDir = (): string => {
+  const boundary = mkdtempSync(join(tmpdir(), "workspaces-plain-"));
+  created.push(boundary);
+  writeFileSync(join(boundary, ".git"), `gitdir: ${join(boundary, "no-repository")}\n`);
+  const dir = join(boundary, "plain");
+  mkdirSync(dir);
+  return dir;
+};
+
 afterEach(() => {
   for (const dir of created.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
@@ -56,9 +68,7 @@ describe("repo state helpers", () => {
   });
 
   it("treats a plain directory as not a repo", () => {
-    const dir = mkdtempSync(join(tmpdir(), "workspaces-plain-"));
-    created.push(dir);
-    expect(isGitRepo(dir)).toBe(false);
+    expect(isGitRepo(makePlainDir())).toBe(false);
   });
 });
 
@@ -74,9 +84,7 @@ describe("mainWorktree", () => {
   });
 
   it("returns undefined outside a git repository", () => {
-    const dir = mkdtempSync(join(tmpdir(), "workspaces-plain-"));
-    created.push(dir);
-    expect(mainWorktree(dir)).toBe(undefined);
+    expect(mainWorktree(makePlainDir())).toBe(undefined);
   });
 });
 

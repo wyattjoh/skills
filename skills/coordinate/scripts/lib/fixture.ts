@@ -62,6 +62,23 @@ export const tempDir = (prefix = "coordinate-"): string => {
 };
 
 /**
+ * A fresh directory Git places in no repository, removed as `tempDir`'s are. Discovery stops at
+ * the `.git` file in its parent, which names no repository, so it reads as outside Git even when
+ * TMPDIR sits inside a checkout. GIT_CEILING_DIRECTORIES cannot bound it: every git spawn strips
+ * that variable on purpose. Git commands run in it fail as they do outside any repository, and
+ * `git init` below it still makes a fixture repository.
+ * @param prefix Name prefix of its parent.
+ * @returns Path.
+ */
+export const outsideGitDir = (prefix = "coordinate-"): string => {
+  const boundary = tempDir(prefix);
+  writeFileSync(join(boundary, ".git"), `gitdir: ${join(boundary, "no-repository")}\n`);
+  const dir = join(boundary, "dir");
+  mkdirSync(dir);
+  return dir;
+};
+
+/**
  * A list of paths to remove once the calling test file's tests finish.
  * @returns The list: push each path to remove.
  */

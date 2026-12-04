@@ -7,8 +7,8 @@ import {
   COORDINATOR,
   coordinateCli as cli,
   eachBackend,
+  outsideGitDir,
   removeAfterAll,
-  tempDir,
   type CliResult as Result,
 } from "./lib/fixture.ts";
 
@@ -16,7 +16,8 @@ const made = removeAfterAll();
 
 eachBackend("coordinate CLI parity", () => {
   it("records representative invocations across every command", () => {
-    const state = tempDir("coordinate-cli-parity-");
+    // Outside Git wherever TMPDIR sits: the parity record expects "<state> is not a Git checkout".
+    const state = outsideGitDir("coordinate-cli-parity-");
     made.push(state);
     const other = join(state, "other");
     mkdirSync(other);

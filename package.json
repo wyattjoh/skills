@@ -9,7 +9,7 @@
   ],
   "type": "module",
   "scripts": {
-    "test": "bun test --parallel=8 --timeout=15000",
+    "test": "BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test --parallel=8 --timeout=15000",
     "check": "tsc --noEmit",
     "lint": "oxlint --ignore-pattern '.claude/references/**' --ignore-pattern '.claude/worktrees/**'",
     "format": "oxfmt",

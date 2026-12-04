@@ -14,9 +14,9 @@ import {
   g,
   gitAndFake,
   initRepo,
+  outsideGitDir,
   readState,
   runWith,
-  tempDir,
 } from "./fixture.ts";
 import { HerdrError } from "./herdr.ts";
 import { keys } from "./state-store.ts";
@@ -24,8 +24,9 @@ import { endDelegate, resumeDelegate, start } from "./lifecycle.ts";
 import { FAKE_CORE, fakeProc, ok, type RunOutput } from "./proc.ts";
 
 const dirs: string[] = [];
+// State dirs read as outside Git wherever TMPDIR sits; tests that need a repository make one.
 const dir = () => {
-  const made = tempDir();
+  const made = outsideGitDir();
   dirs.push(made);
   return made;
 };

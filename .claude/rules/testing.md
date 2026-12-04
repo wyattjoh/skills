@@ -51,14 +51,34 @@ stderr assertions hold in both interactive and piped runs. Keep that preload.
 
 # Temp dirs live in the run's private TMPDIR
 
-The same preload points `TMPDIR` at a private `skills-test-*` dir and removes it
-when the run (or, under `--parallel`, each file) ends. Coordinate's `tempDir`
+The same preload points `TMPDIR` at a private `skills-test-<pid>-*` dir and removes it
+when the run (or, under `--parallel`, each file) ends, including on SIGINT, SIGTERM or
+SIGHUP. Each run first removes earlier runs' dirs whose owning pid is gone (or, for a dir
+with no pid in its name, older than a day), never one a live run owns. Coordinate's `tempDir`
 registers its dirs for removal there, and the run fails when any other
 `coordinate-*` dir remains, so a raw `mkdtempSync` fixture must remove its own
 dir in `finally` or `afterAll`. Leaked fixtures once piled up by the tens of
 thousands in the host's TMPDIR and kept fseventsd busy. The `plugins/coordinate/herdr`
 suite has its own preloads and no such guard, so its fixtures must clean up
 themselves.
+
+A test that needs a directory outside Git must not assume TMPDIR is outside a
+checkout: sandboxed runs put it inside the worktree, and Git then discovers the
+enclosing repository. Use a directory below a `.git` file that names no
+repository (coordinate's `outsideGitDir`, workspaces' `makePlainDir`), which
+stops discovery. `GIT_CEILING_DIRECTORIES` cannot do it, because every git spawn
+strips that variable.
+
+# Caches outside the run's TMPDIR
+
+`bun run test` and the preload set `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`, so test
+processes and the CLIs they spawn write no Bun transpiler cache under
+`XDG_CACHE_HOME`; the cache made no measurable difference to suite time. A plain
+`bun test` still caches for its own workers, since they start before the preload.
+Caches that belong to the tools on `PATH` are left alone on purpose: `mise` shims
+update the user's mise cache and state when a test spawns `bun`, and the
+`plugins/coordinate/herdr` checks use Herdr's own data and cache homes. Those are
+the tools' normal state, not fixtures.
 
 # Positive test expectations
 
