@@ -56,7 +56,9 @@ when the run (or, under `--parallel`, each file) ends. Coordinate's `tempDir`
 registers its dirs for removal there, and the run fails when any other
 `coordinate-*` dir remains, so a raw `mkdtempSync` fixture must remove its own
 dir in `finally` or `afterAll`. Leaked fixtures once piled up by the tens of
-thousands in the host's TMPDIR and kept fseventsd busy.
+thousands in the host's TMPDIR and kept fseventsd busy. The `plugins/coordinate/herdr`
+suite has its own preloads and no such guard, so its fixtures must clean up
+themselves.
 
 # Positive test expectations
 
