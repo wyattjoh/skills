@@ -117,15 +117,25 @@ export const preflightRemote = Effect.fn("preflightRemote")(function* (
 
 /**
  * Make a delegate's worktree with git on the machine, inside its checkout, refusing a path or
- * branch that already exists or a base that is not a commit. Adds `.scratch/` to the repo's
- * info/exclude there when git does not already ignore it.
+ * branch that already exists or a base that is not a commit. Given this machine's base commit, it
+ * never starts silently from a different one: when the checkout's base differs, it fetches origin
+ * there (moving no branch or working tree) and starts from the local commit, or refuses with
+ * both commits when the machine still lacks it. Adds `.scratch/` to the repo's info/exclude
+ * there when git does not already ignore it.
  * @param machine Herdr machine name.
- * @param input Checkout, delegate name, branch and optional base.
- * @returns The worktree path, the base name and commit, and whether the exclude was added.
+ * @param input Checkout, delegate name, branch, optional base, and this machine's base commit.
+ * @returns The worktree path, the base name and commit, the checkout's own base commit when the
+ * launch started from the local one instead, and whether the exclude was added.
  */
 export const remoteWorktree = Effect.fn("remoteWorktree")(function* (
   machine: string,
-  input: { checkout: string; name: string; branch: string; base: string | undefined },
+  input: {
+    checkout: string;
+    name: string;
+    branch: string;
+    base: string | undefined;
+    localSha?: string | undefined;
+  },
 ) {
   const cwd = `${input.checkout}/.claude/worktrees/${input.name}`;
   const base =
@@ -180,6 +190,18 @@ export const remoteWorktree = Effect.fn("remoteWorktree")(function* (
       "    ;;",
       "esac",
       'sha=$(git rev-parse --verify --quiet "$base_ref^{commit}") || { echo "no-base $base"; exit 0; }',
+      ...(input.localSha === undefined
+        ? []
+        : [
+            `want=${word(input.localSha)}`,
+            'if [ "$sha" != "$want" ]; then',
+            // A fetch only moves origin's refs; the checkout's branches and files stay as they are.
+            '  git cat-file -e "$want^{commit}" 2>/dev/null || git fetch -q origin >&2 || true',
+            '  git cat-file -e "$want^{commit}" 2>/dev/null || { echo "stale $sha $base_ref"; exit 0; }',
+            '  echo "moved $sha"',
+            '  sha="$want"',
+            "fi",
+          ]),
       `git worktree add -q ${word(cwd)} -b ${word(input.branch)} "$sha" >&2 || exit 4`,
       'echo "made $sha $base_ref"',
       `if ! git -C ${word(cwd)} check-ignore -q .scratch/BRIEF.md; then`,
@@ -208,11 +230,17 @@ export const remoteWorktree = Effect.fn("remoteWorktree")(function* (
     return yield* new Refused({
       message: `${noBase.slice(8)} is not a commit in ${input.checkout} on ${machine}`,
     });
+  const stale = lines.find((line) => line.startsWith("stale "))?.split(" ");
+  if (stale !== undefined)
+    return yield* new Refused({
+      message: `${stale.slice(2).join(" ")} in ${input.checkout} on ${machine} is at ${stale[1]}, but the local base is ${input.localSha}, which ${machine} lacks even after a fetch; update the checkout on ${machine} (push the local base, or fetch it there), or pick another machine with --machine`,
+    });
   const made = lines.find((line) => line.startsWith("made "))?.split(" ") ?? [];
   return {
     cwd,
     baseSha: made[1] ?? "",
     base: made.slice(2).join(" "),
+    remoteSha: lines.find((line) => line.startsWith("moved "))?.slice(6),
     excluded: lines.includes("excluded"),
   };
 });

@@ -817,6 +817,37 @@ const launch = Effect.fn("launch")(function* (spec: {
 });
 
 /**
+ * The base a `--repo` launch starts from in a checkout on this machine: the given base, else the
+ * origin default branch (local branch first), else main or master, falling back to origin's copy
+ * of a named branch missing locally.
+ * @param repo Main checkout.
+ * @param requested The --base value, if any.
+ * @returns The base name (undefined when no default is found) and its commit (undefined when it
+ * is not a commit here).
+ */
+const localBase = Effect.fn("localBase")(function* (repo: string, requested: string | undefined) {
+  let base = requested;
+  if (base === undefined) {
+    const remoteHead = yield* gitTry(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+    const defaultBranch = remoteHead?.startsWith("origin/")
+      ? remoteHead.slice("origin/".length)
+      : undefined;
+    if (defaultBranch && (yield* refExists(repo, `refs/heads/${defaultBranch}`)))
+      base = defaultBranch;
+    else if (remoteHead && (yield* refExists(repo, `refs/remotes/${remoteHead}`)))
+      base = remoteHead;
+    else if (yield* refExists(repo, "refs/heads/main")) base = "main";
+    else if (yield* refExists(repo, "refs/heads/master")) base = "master";
+  }
+  if (base === undefined) return { base: undefined, sha: undefined };
+  const sha = yield* gitTry(repo, ["rev-parse", "--verify", `${base}^{commit}`]);
+  if (sha || base.startsWith("origin/") || base.startsWith("refs/")) return { base, sha };
+  const originBase = `origin/${base}`;
+  const originSha = yield* gitTry(repo, ["rev-parse", "--verify", `${originBase}^{commit}`]);
+  return originSha ? { base: originBase, sha: originSha } : { base, sha: undefined };
+});
+
+/**
  * Create the worktree, copy the brief, and start a delegate.
  * @param config Config.
  * @param options Delegate options.
@@ -1089,7 +1120,7 @@ export const delegate = Effect.fn("delegate")(function* (
     }
 
     // Before the budget gate, so a machine that cannot host the delegate never queues one.
-    let away: { machine: string; checkout: string; shell: string } | undefined;
+    let away: { machine: string; checkout: string; shell: string; repo: string } | undefined;
     if (remote !== undefined) {
       const repo = yield* mainCheckout(absolutePath(options.repo ?? "."));
       if (!repo) return yield* new Refused({ message: `${options.repo} is not a Git checkout` });
@@ -1100,7 +1131,7 @@ export const delegate = Effect.fn("delegate")(function* (
         ) ?? repo;
       const checkoutThere = yield* remoteCheckout(backlog.boundary, key, remote);
       const shell = yield* preflightRemote(remote, harness, checkoutThere);
-      away = { machine: remote, checkout: checkoutThere, shell };
+      away = { machine: remote, checkout: checkoutThere, shell, repo };
     }
 
     const liveDelegates = yield* liveDelegateCount(targetMachine, listing, core).pipe(
@@ -1170,16 +1201,27 @@ export const delegate = Effect.fn("delegate")(function* (
     let checkout: string | undefined;
     if (away !== undefined) {
       branch = `${config.branchPrefix}${options.name}`;
+      // The base this machine would start from, so the machine never starts silently from another.
+      const local = yield* localBase(away.repo, options.base);
       const made = yield* remoteWorktree(away.machine, {
         checkout: away.checkout,
         name: options.name,
         branch,
         base: options.base,
+        localSha: local.sha,
       });
       checkout = away.checkout;
       cwd = made.cwd;
       baseSha = made.baseSha;
       lines.push(`worktree ${cwd} on ${branch} from ${made.base} on ${away.machine}`);
+      if (local.sha === undefined)
+        lines.push(
+          `warning: ${options.base ?? "the default branch"} is not a commit in ${away.repo}, so ${away.machine}'s ${made.base} at ${made.baseSha} could not be compared with a local base`,
+        );
+      if (made.remoteSha !== undefined)
+        lines.push(
+          `${away.machine}'s ${made.base} is at ${made.remoteSha}; started from the local ${local.base} at ${made.baseSha} instead`,
+        );
       if (made.excluded)
         lines.push(`added .scratch/ to the repo's info/exclude on ${away.machine}`);
     } else if (linkedWorktree !== undefined) {
@@ -1196,45 +1238,13 @@ export const delegate = Effect.fn("delegate")(function* (
       if (existsSync(cwd)) return yield* new Refused({ message: `${cwd} already exists` });
       if (yield* refExists(repo, `refs/heads/${branch}`))
         return yield* new Refused({ message: `branch ${branch} already exists in ${repo}` });
-      let base = options.base;
-      let baseRef = base;
-      if (base === undefined) {
-        const remoteHead = yield* gitTry(repo, [
-          "symbolic-ref",
-          "--short",
-          "refs/remotes/origin/HEAD",
-        ]);
-        const defaultBranch = remoteHead?.startsWith("origin/")
-          ? remoteHead.slice("origin/".length)
-          : undefined;
-        if (defaultBranch && (yield* refExists(repo, `refs/heads/${defaultBranch}`))) {
-          base = defaultBranch;
-          baseRef = defaultBranch;
-        } else if (remoteHead && (yield* refExists(repo, `refs/remotes/${remoteHead}`))) {
-          base = remoteHead;
-          baseRef = remoteHead;
-        } else if (yield* refExists(repo, "refs/heads/main")) {
-          base = "main";
-          baseRef = "main";
-        } else if (yield* refExists(repo, "refs/heads/master")) {
-          base = "master";
-          baseRef = "master";
-        }
-      }
-      if (base === undefined || baseRef === undefined)
+      const local = yield* localBase(repo, options.base);
+      if (local.base === undefined)
         return yield* new Refused({
           message: `cannot determine the default branch in ${repo}; pass --base`,
         });
-      baseSha = yield* gitTry(repo, ["rev-parse", "--verify", `${baseRef}^{commit}`]);
-      if (!baseSha && !base.startsWith("origin/") && !base.startsWith("refs/")) {
-        const originBase = `origin/${base}`;
-        const originSha = yield* gitTry(repo, ["rev-parse", "--verify", `${originBase}^{commit}`]);
-        if (originSha) {
-          base = originBase;
-          baseRef = originBase;
-          baseSha = originSha;
-        }
-      }
+      const base = local.base;
+      baseSha = local.sha;
       if (!baseSha) return yield* new Refused({ message: `${base} is not a commit in ${repo}` });
       yield* gitOk(repo, ["worktree", "add", cwd, "-b", branch, baseSha]);
       lines.push(`worktree ${cwd} on ${branch} from ${base}`);

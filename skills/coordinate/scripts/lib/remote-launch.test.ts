@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { cleanGitEnv } from "./git-env.ts";
 import { commitFile, failureOf, g, initRepo, tempDir } from "./fixture.ts";
 import { fakeProc, Proc, type RunOutput, SpawnError } from "./proc.ts";
+import { Refused } from "./fleet.ts";
 import { preflightRemote, remoteBrief, remoteProc, remoteWorktree } from "./remote-launch.ts";
 
 // A local Proc that answers `hc exec --on <m> --json ... -- argv` by running argv here, as hc does
@@ -214,8 +215,9 @@ const linuxRequirement = existsSync("/proc/self")
   ? ""
   : ", and Linux /proc, which the process scan reads";
 
-const makeRemoteWorktree = (checkout: string, base?: string) => {
-  const fake = fakeProc((argv) => {
+// Runs remoteWorktree's script here, as hc exec would on the machine.
+const worktreeProc = () =>
+  fakeProc((argv) => {
     const script = argv.at(-1) ?? "";
     const result = Bun.spawnSync(["/bin/sh", "-c", script], {
       env: cleanGitEnv(process.env),
@@ -228,14 +230,29 @@ const makeRemoteWorktree = (checkout: string, base?: string) => {
       stderr: result.stderr.toString(),
     };
   });
+
+const makeRemoteWorktree = (checkout: string, base?: string, localSha?: string) => {
+  const fake = worktreeProc();
   return Effect.runPromise(
     remoteWorktree("strix", {
       checkout,
       name: "fix-a",
       branch: "wyattjoh/fix-a",
       base,
+      localSha,
     }).pipe(Effect.provide(fake.layer)),
   );
+};
+
+// A checkout cloned from a fresh upstream, then left behind by one upstream commit.
+const behindCheckout = () => {
+  const upstream = initRepo();
+  const oldSha = g(upstream, "rev-parse", "HEAD");
+  const checkout = tempDir("coordinate-remote-checkout-");
+  g(checkout, "clone", "-q", upstream, ".");
+  g(checkout, "config", "core.excludesFile", "/dev/null");
+  commitFile(upstream, "new.txt", "new\n");
+  return { upstream, checkout, oldSha, newSha: g(upstream, "rev-parse", "HEAD") };
 };
 
 describe("remoteWorktree", () => {
@@ -255,6 +272,7 @@ describe("remoteWorktree", () => {
         cwd: join(repo, ".claude", "worktrees", "fix-a"),
         baseSha: defaultSha,
         base: "main",
+        remoteSha: undefined,
         excluded: true,
       });
       expect(g(made.cwd, "rev-parse", "HEAD")).toBe(defaultSha);
@@ -274,6 +292,7 @@ describe("remoteWorktree", () => {
         cwd: join(repo, ".claude", "worktrees", "fix-a"),
         baseSha: expected,
         base: "origin/v3",
+        remoteSha: undefined,
         excluded: true,
       });
       expect(g(made.cwd, "rev-parse", "HEAD")).toBe(expected);
@@ -298,11 +317,85 @@ describe("remoteWorktree", () => {
         cwd: join(repo, ".claude", "worktrees", "fix-a"),
         baseSha: remoteSha,
         base: "origin/stable",
+        remoteSha: undefined,
         excluded: true,
       });
       expect(g(made.cwd, "rev-parse", "HEAD")).toBe(remoteSha);
     } finally {
       rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("starts from its own base when that matches the local base commit", async () => {
+    const repo = initRepo();
+    try {
+      const sha = g(repo, "rev-parse", "HEAD");
+
+      const made = await makeRemoteWorktree(repo, undefined, sha);
+      expect(made).toEqual({
+        cwd: join(repo, ".claude", "worktrees", "fix-a"),
+        baseSha: sha,
+        base: "main",
+        remoteSha: undefined,
+        excluded: true,
+      });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("fetches and starts from the local base commit when the checkout's base is behind", async () => {
+    const { upstream, checkout, oldSha, newSha } = behindCheckout();
+    try {
+      const made = await makeRemoteWorktree(checkout, undefined, newSha);
+      expect(made).toEqual({
+        cwd: join(checkout, ".claude", "worktrees", "fix-a"),
+        baseSha: newSha,
+        base: "main",
+        remoteSha: oldSha,
+        excluded: true,
+      });
+      expect(g(made.cwd, "rev-parse", "HEAD")).toBe(newSha);
+      // The fetch moves only origin's refs: the checkout's branch and working tree stay put.
+      expect(g(checkout, "rev-parse", "main")).toBe(oldSha);
+      expect(g(checkout, "rev-parse", "HEAD")).toBe(oldSha);
+      expect(g(checkout, "status", "--porcelain", "--untracked-files=no")).toBe("");
+      expect(g(checkout, "rev-parse", "origin/main")).toBe(newSha);
+    } finally {
+      rmSync(upstream, { recursive: true, force: true });
+      rmSync(checkout, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses with both commits when the local base is missing there even after a fetch", async () => {
+    const { upstream, checkout, oldSha } = behindCheckout();
+    const local = initRepo();
+    try {
+      commitFile(local, "unpushed.txt", "unpushed\n");
+      const localSha = g(local, "rev-parse", "HEAD");
+
+      const failure = await failureOf(
+        remoteWorktree("strix", {
+          checkout,
+          name: "fix-a",
+          branch: "wyattjoh/fix-a",
+          base: undefined,
+          localSha,
+        }),
+        worktreeProc().layer,
+      );
+      expect(failure).toEqual(
+        new Refused({
+          message: `main in ${checkout} on strix is at ${oldSha}, but the local base is ${localSha}, which strix lacks even after a fetch; update the checkout on strix (push the local base, or fetch it there), or pick another machine with --machine`,
+        }),
+      );
+      expect(existsSync(join(checkout, ".claude", "worktrees", "fix-a"))).toBe(false);
+      expect(g(checkout, "rev-parse", "main")).toBe(oldSha);
+      expect(g(checkout, "branch", "--list", "wyattjoh/fix-a")).toBe("");
+    } finally {
+      rmSync(upstream, { recursive: true, force: true });
+      rmSync(checkout, { recursive: true, force: true });
+      rmSync(local, { recursive: true, force: true });
     }
   });
 });

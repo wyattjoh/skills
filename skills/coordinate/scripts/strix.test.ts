@@ -128,7 +128,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
   beforeAll(() => {
     run = strixRun();
     local = initRepo();
-    remote = run.remoteRepo("app");
+    remote = run.remoteClone(local, "app");
     brief = join(run.stateDir, "brief.md");
     writeFileSync(brief, run.brief);
     run.seed({ owned: [local], adjacent: [] });
@@ -458,7 +458,7 @@ describe.skipIf(!ready)("strix: watching a remote delegate", () => {
   beforeAll(() => {
     run = strixRun();
     local = initRepo();
-    remote = run.remoteRepo("app");
+    remote = run.remoteClone(local, "app");
     brief = join(run.stateDir, "brief.md");
     writeFileSync(brief, run.brief);
     run.seed({ owned: [local], adjacent: [] });
@@ -637,7 +637,7 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
   beforeAll(() => {
     run = strixRun();
     local = initRepo();
-    remote = run.remoteRepo("app");
+    remote = run.remoteClone(local, "app");
     const brief = join(run.stateDir, "brief.md");
     writeFileSync(brief, run.brief);
     run.seed({ owned: [local], adjacent: [], checkouts: { [local]: { [STRIX]: remote } } });
@@ -887,7 +887,7 @@ describe.skipIf(!ready)("strix: draining a remote delegate's outbox", () => {
   beforeAll(() => {
     run = strixRun();
     local = initRepo();
-    remote = run.remoteRepo("app");
+    remote = run.remoteClone(local, "app");
     brief = join(run.stateDir, "brief.md");
     writeFileSync(brief, run.brief);
     run.seed({ owned: [local], adjacent: [] });
@@ -1510,7 +1510,7 @@ describe.skipIf(!coordinatorReadiness.ready)(
       home = coordinatorReadiness.home;
       run = strixRun();
       local = initRepo();
-      remote = run.remoteRepo("app");
+      remote = run.remoteClone(local, "app");
       brief = `${run.remoteRoot}/brief.md`;
       expect(
         onStrix(`printf '%s' ${shellWord(run.brief)} > ${shellWord(brief)}`, 15).exitCode,
