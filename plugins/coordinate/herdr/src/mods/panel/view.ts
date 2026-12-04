@@ -727,7 +727,8 @@ const waitingCard = (t: Theme, model: PanelModel): Element[] => {
   ];
 };
 
-// Herdr ships no sort or arrow icon, so the order button is a text glyph, like Boundary's "+".
+// The order button is a text glyph, like Boundary's "+": herdr-ui's arrow-up-down icon would not
+// show which way the items run.
 const ITEM_ORDER_BUTTONS: Readonly<Record<ItemOrder, { glyph: string; label: string }>> = {
   newest: { glyph: "↓", label: "Newest first" },
   oldest: { glyph: "↑", label: "Oldest first" },
