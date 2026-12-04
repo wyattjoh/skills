@@ -449,8 +449,10 @@ export const cliEnv = (
     `#!/bin/sh\nprintf '%s\\n' "$*" >> '${join(bin, "app-calls.log")}'\ncase "$1 $2" in\n  "do space.new") printf '{"space":"sp9","tab":"tab9","terminal":"t6"}' ;;\n  "ls ") printf '{"spaces":[]}' ;;\n  *) printf '{}' ;;\nesac\n`,
   );
   chmodSync(join(bin, "herdr-app"), 0o755);
-  // The sweep reads every process's folders through lsof; answer with one process outside `state`
-  // so the CLI never depends on the host's lsof or its live process table.
+  // On macOS the sweep reads every process's folders through lsof; answer with one process outside
+  // `state` so the CLI never depends on the host's lsof. On Linux the CLI reads the host's /proc
+  // instead, which a test layer cannot reach; the empty ps table below keeps that scan from owning
+  // or signalling any host process.
   writeFileSync(join(bin, "lsof"), `#!/bin/sh\nprintf 'p1\\ncinit\\nn/\\n'\n`);
   chmodSync(join(bin, "lsof"), 0o755);
   // end and sweep remove read the process table from ps and may signal with kill: answer that read
