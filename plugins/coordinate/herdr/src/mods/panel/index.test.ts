@@ -7287,7 +7287,10 @@ test("opens the Retros page from the Lists card, newest first, with linked subje
 test("shows a live retro delegate on its retro row, never under Unfiled delegates", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withRetros()));
-  host.terminals.push(agent("t2", "s-retro-2", "idle", { name: "retro-other" }));
+  host.terminals.push(
+    agent("t2", "s-retro-2", "idle", { name: "retro-other" }),
+    agent("t3", "s-child", "working", { name: "retro-child", parent: "t2" }),
+  );
   const { ctx, render } = await mount();
   expect(ids(render(), "unfiled")).toEqual([]);
   openPage(render(), "retros", ctx.cx);
@@ -7296,7 +7299,8 @@ test("shows a live retro delegate on its retro row, never under Unfiled delegate
     text(get(root, "retro-delegate-r2")),
     get(root, "retro-delegate-r2").styles.text_color,
     text(get(root, "retro-delegate-r1")),
-  ]).toEqual(["idle", "#737373", "gone"]);
+    text(get(root, "retro-child-t3")),
+  ]).toEqual(["idle", "#737373", "gone", "retro-child working"]);
 });
 
 test("shows None on the Retros page of a backlog from before retros", async () => {

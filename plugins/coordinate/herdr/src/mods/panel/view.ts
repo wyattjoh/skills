@@ -2914,6 +2914,16 @@ const retroRow = (t: Theme, retro: Retro, model: PanelModel, first: boolean): El
             ),
         ),
     )
+    // Terminals the retro delegate started, as an item's Delegates card nests them.
+    .children(
+      (model.delegates.byRetro.get(retro.id) ?? [])
+        .filter((row) => row.source === "terminal")
+        .map((row) =>
+          small(t, delegateTone(t, row.state), `${row.name} ${delegateLabel(row.state)}`).id(
+            `retro-child-${row.key}`,
+          ),
+        ),
+    )
     .child(
       div().child(
         proseChild(
