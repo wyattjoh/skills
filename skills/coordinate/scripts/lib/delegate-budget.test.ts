@@ -251,17 +251,17 @@ describe("fleet delegate budget", () => {
   });
 
   describe("a coordinator on fake-remote", () => {
-    const onStrix = [
+    const onFakeRemote = [
       { address: "t2", domain: "app" },
       { address: "t3", domain: "infra" },
       { address: "finbar/t4", domain: "app" },
       { address: "finbar/t5", domain: "app" },
       { address: "finbar/t6", domain: "infra" },
     ];
-    const strixFleet = () =>
+    const fakeRemoteFleet = () =>
       fleet(
         COORDINATOR,
-        onStrix,
+        onFakeRemote,
         "t1",
         {},
         {
@@ -273,7 +273,7 @@ describe("fleet delegate budget", () => {
     it("launches local delegates on fake-remote by default, under fake-remote's own budget", async () => {
       const state = dir();
       const { cfg } = await withItem(state, 2, 8, { "fake-remote": 3, finbar: 1 });
-      const fake = strixFleet();
+      const fake = fakeRemoteFleet();
       const lines = await runWith(
         delegate(cfg, options({ cwd: state, item: "i1" }), () => 3),
         fake.layer,
@@ -288,7 +288,7 @@ describe("fleet delegate budget", () => {
       const { cfg } = await withItem(state, 2, 8, { "fake-remote": 2, finbar: 9 });
       const error = await failureOf(
         delegate(cfg, options({ cwd: state, item: "i1" }), () => 3),
-        strixFleet().layer,
+        fakeRemoteFleet().layer,
       );
       expect(error instanceof Error ? error.message : String(error)).toBe(
         "machine fake-remote has 2 live delegates (budget 2); refusing new-delegate for item i1; pass --over-budget to start anyway",
