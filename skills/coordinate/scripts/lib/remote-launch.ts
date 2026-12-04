@@ -196,7 +196,9 @@ export const remoteWorktree = Effect.fn("remoteWorktree")(function* (
             `want=${word(input.localSha)}`,
             'if [ "$sha" != "$want" ]; then',
             // A fetch only moves origin's refs; the checkout's branches and files stay as they are.
-            '  git cat-file -e "$want^{commit}" 2>/dev/null || git fetch -q origin >&2 || true',
+            '  if ! git cat-file -e "$want^{commit}" 2>/dev/null; then',
+            "    GIT_TERMINAL_PROMPT=0 git fetch -q origin >&2 || echo fetch-failed",
+            "  fi",
             '  git cat-file -e "$want^{commit}" 2>/dev/null || { echo "stale $sha $base_ref"; exit 0; }',
             '  echo "moved $sha"',
             '  sha="$want"',
@@ -233,7 +235,7 @@ export const remoteWorktree = Effect.fn("remoteWorktree")(function* (
   const stale = lines.find((line) => line.startsWith("stale "))?.split(" ");
   if (stale !== undefined)
     return yield* new Refused({
-      message: `${stale.slice(2).join(" ")} in ${input.checkout} on ${machine} is at ${stale[1]}, but the local base is ${input.localSha}, which ${machine} lacks even after a fetch; update the checkout on ${machine} (push the local base, or fetch it there), or pick another machine with --machine`,
+      message: `${stale.slice(2).join(" ")} in ${input.checkout} on ${machine} is at ${stale[1]}, but the local base is ${input.localSha}, which ${machine} lacks ${lines.includes("fetch-failed") ? "and could not fetch from origin" : "even after a fetch"}; update the checkout on ${machine} (push the local base, or fetch it there), or pick another machine with --machine`,
     });
   const made = lines.find((line) => line.startsWith("made "))?.split(" ") ?? [];
   return {

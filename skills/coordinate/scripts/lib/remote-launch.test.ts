@@ -398,6 +398,39 @@ describe("remoteWorktree", () => {
       rmSync(local, { recursive: true, force: true });
     }
   });
+
+  it("says so when the fetch there fails", async () => {
+    const { upstream, checkout, oldSha } = behindCheckout();
+    const local = initRepo();
+    try {
+      commitFile(local, "unpushed.txt", "unpushed\n");
+      rmSync(upstream, { recursive: true, force: true });
+      const localSha = g(local, "rev-parse", "HEAD");
+
+      const failure = await failureOf(
+        remoteWorktree("strix", {
+          checkout,
+          name: "fix-a",
+          branch: "wyattjoh/fix-a",
+          base: undefined,
+          localSha,
+        }),
+        worktreeProc().layer,
+      );
+      expect(failure).toEqual(
+        new Refused({
+          message: `main in ${checkout} on strix is at ${oldSha}, but the local base is ${localSha}, which strix lacks and could not fetch from origin; update the checkout on strix (push the local base, or fetch it there), or pick another machine with --machine`,
+        }),
+      );
+      expect(existsSync(join(checkout, ".claude", "worktrees", "fix-a"))).toBe(false);
+      expect(g(checkout, "rev-parse", "main")).toBe(oldSha);
+      expect(g(checkout, "branch", "--list", "wyattjoh/fix-a")).toBe("");
+    } finally {
+      rmSync(upstream, { recursive: true, force: true });
+      rmSync(checkout, { recursive: true, force: true });
+      rmSync(local, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("preflightRemote", () => {
