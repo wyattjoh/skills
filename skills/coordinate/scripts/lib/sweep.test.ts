@@ -18,6 +18,7 @@ import {
   FAKE_CORE,
   isCoreNameRead,
   ok,
+  Platform,
   Proc,
   realProc,
   type RunOutput,
@@ -758,7 +759,11 @@ describe("read-only report", () => {
       }),
     );
     const runReport = () =>
-      runWith(report(cfg, [repo], { bases: [], keep: [], sizes: false, nowMs: Date.now() }), layer);
+      runWith(
+        report(cfg, [repo], { bases: [], keep: [], sizes: false, nowMs: Date.now() }),
+        // This fake answers lsof, so the scan reads as on macOS on any host.
+        Layer.merge(layer, Layer.succeed(Platform, "darwin")),
+      );
     const firstRows = await runReport();
     const firstCounts = [cherryCalls, logCalls];
     expect(firstCounts[0]).toBeGreaterThan(0);

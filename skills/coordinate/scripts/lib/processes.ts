@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { shellWord as word } from "./git-env.ts";
 import { inside } from "./git.ts";
 import * as hc from "./herdr.ts";
-import { Proc, type SpawnError } from "./proc.ts";
+import { Platform, Proc, type SpawnError } from "./proc.ts";
 
 const HERDR_CORE = new Set(["hc", "herdr-core"]);
 const HERDR_CORE_ARGS = /(?:^|\/)(?:hc|herdr-core) (?:hold|connect)(?:\s|$)/;
@@ -179,14 +179,13 @@ const readPs = Effect.fn("readPs")(function* () {
 });
 
 /**
- * Every process's folders (lsof) and parent (ps). Fails rather than guessing when either cannot be read.
+ * Every process's folders (`/proc` on Linux, lsof elsewhere, as `Platform` says) and parent (ps).
+ * Fails rather than guessing when either cannot be read.
  * @returns The table.
  */
-export const scanProcesses = Effect.fn("scanProcesses")(function* (
-  platform: NodeJS.Platform = process.platform,
-) {
+export const scanProcesses = Effect.fn("scanProcesses")(function* () {
   const proc = yield* Proc;
-  const linux = platform === "linux";
+  const linux = (yield* Platform) === "linux";
   let held: Held[];
   if (linux) {
     held = yield* readProcCwds();

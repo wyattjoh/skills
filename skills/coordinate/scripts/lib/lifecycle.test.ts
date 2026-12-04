@@ -2098,6 +2098,20 @@ describe("endDelegate", () => {
     ]);
   });
 
+  it("still ends the delegate when the Linux /proc scan fails", async () => {
+    const fake = fakeProc(
+      (argv) =>
+        argv[0] === "sh" ? { exitCode: 1, stdout: "", stderr: "sh: boom" } : endAnswers(argv),
+      { core: FAKE_CORE, platform: "linux" },
+    );
+    const lines = await runWith(endDelegate(await config(dir()), "fix-a", false), fake.layer);
+    expect(lines.slice(1)).toEqual([
+      "worktree, branch and session stay; resume with: coordinate resume fix-a",
+      "stopped no processes: the process scan failed (sh: boom)",
+    ]);
+    expect(fake.calls.filter((call) => call.argv[0] === "lsof")).toEqual([]);
+  });
+
   it("leaves the folder's orphans alone for a delegate coordinate made no worktree for", async () => {
     const attached = Object.fromEntries(
       Object.entries(endLabels).filter(([key]) => key !== "fleet.base"),

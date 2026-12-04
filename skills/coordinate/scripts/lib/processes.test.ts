@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { failureOf, processMachine, runWith, tempDir } from "./fixture.ts";
-import { fakeProc } from "./proc.ts";
+import { FAKE_CORE, fakeProc } from "./proc.ts";
 import {
   ownedBy,
   parsePs,
@@ -63,23 +63,26 @@ describe("parsePs", () => {
 
 describe("scanProcesses", () => {
   it("uses /proc cwd links on Linux without requiring lsof", async () => {
-    const fake = fakeProc((argv) => {
-      if (argv[0] === "sh")
-        return {
-          exitCode: 0,
-          stdout: "/proc/20/cwd -> /tmp/worktree\n/proc/21/cwd -> /tmp/worktree/sub\n",
-          stderr: "",
-        };
-      if (argv[0] === "ps")
-        return {
-          exitCode: 0,
-          stdout:
-            " 20 1 Mon Nov  2 04:50:09 2026 node dev\n 21 20 Mon Nov  2 04:50:10 2026 node child\n",
-          stderr: "",
-        };
-      throw new Error(`unexpected command: ${argv.join(" ")}`);
-    });
-    const table = await runWith(scanProcesses("linux"), fake.layer);
+    const fake = fakeProc(
+      (argv) => {
+        if (argv[0] === "sh")
+          return {
+            exitCode: 0,
+            stdout: "/proc/20/cwd -> /tmp/worktree\n/proc/21/cwd -> /tmp/worktree/sub\n",
+            stderr: "",
+          };
+        if (argv[0] === "ps")
+          return {
+            exitCode: 0,
+            stdout:
+              " 20 1 Mon Nov  2 04:50:09 2026 node dev\n 21 20 Mon Nov  2 04:50:10 2026 node child\n",
+            stderr: "",
+          };
+        throw new Error(`unexpected command: ${argv.join(" ")}`);
+      },
+      { core: FAKE_CORE, platform: "linux" },
+    );
+    const table = await runWith(scanProcesses(), fake.layer);
     expect(table.held.map(({ pid, fd, path }) => [pid, fd, path])).toEqual([
       ["20", "cwd", "/tmp/worktree"],
       ["21", "cwd", "/tmp/worktree/sub"],
@@ -89,27 +92,66 @@ describe("scanProcesses", () => {
 
   it("normalizes deleted cwd links and reports an unreadable restricted /proc scan", async () => {
     const deletedPath = "/tmp/coordinate-deleted-cwd-that-does-not-exist";
-    const readable = fakeProc((argv) =>
-      argv[0] === "sh"
-        ? {
-            exitCode: 0,
-            stdout: `/proc/20/cwd -> ${deletedPath} (deleted)\n`,
-            stderr: "",
-          }
-        : {
-            exitCode: 0,
-            stdout: " 20 1 Mon Nov  2 04:50:09 2026 node dev\n",
-            stderr: "",
-          },
+    const readable = fakeProc(
+      (argv) =>
+        argv[0] === "sh"
+          ? {
+              exitCode: 0,
+              stdout: `/proc/20/cwd -> ${deletedPath} (deleted)\n`,
+              stderr: "",
+            }
+          : {
+              exitCode: 0,
+              stdout: " 20 1 Mon Nov  2 04:50:09 2026 node dev\n",
+              stderr: "",
+            },
+      { core: FAKE_CORE, platform: "linux" },
     );
-    const table = await runWith(scanProcesses("linux"), readable.layer);
+    const table = await runWith(scanProcesses(), readable.layer);
     expect(table.held.map(({ pid, path }) => [pid, path])).toEqual([["20", deletedPath]]);
 
-    const restricted = fakeProc(() => ({ exitCode: 0, stdout: "", stderr: "" }));
-    const error = await failureOf(scanProcesses("linux"), restricted.layer);
+    const restricted = fakeProc(() => ({ exitCode: 0, stdout: "", stderr: "" }), {
+      core: FAKE_CORE,
+      platform: "linux",
+    });
+    const error = await failureOf(scanProcesses(), restricted.layer);
     expect((error as { message: string }).message).toBe(
       "no process cwd links could be read; /proc may be restricted or unavailable",
     );
+  });
+
+  it("reports the shell's error when the Linux /proc scan fails", async () => {
+    const fake = fakeProc(
+      (argv) =>
+        argv[0] === "sh"
+          ? { exitCode: 1, stdout: "", stderr: "sh: /proc: permission denied" }
+          : { exitCode: 0, stdout: " 20 1 Mon Nov  2 04:50:09 2026 node dev\n", stderr: "" },
+      { core: FAKE_CORE, platform: "linux" },
+    );
+    const error = await failureOf(scanProcesses(), fake.layer);
+    expect(error).toMatchObject({
+      command: "/proc cwd scan",
+      kind: "command_failed",
+      message: "sh: /proc: permission denied",
+    });
+    expect(fake.calls.map((call) => call.argv[0])).toEqual(["sh"]);
+  });
+
+  it("runs lsof, never the /proc scan, on macOS", async () => {
+    const fake = fakeProc((argv) =>
+      argv[0] === "lsof"
+        ? { exitCode: 0, stdout: "p20\ncnode\nfcwd\nn/tmp/worktree\n", stderr: "" }
+        : { exitCode: 0, stdout: " 20 1 Mon Nov  2 04:50:09 2026 node dev\n", stderr: "" },
+    );
+    const table = await runWith(scanProcesses(), fake.layer);
+    expect(table.held).toEqual([{ pid: "20", command: "node", fd: "cwd", path: "/tmp/worktree" }]);
+    expect(fake.calls.map((call) => call.argv[0])).toEqual(["lsof", "ps"]);
+  });
+
+  it("reports lsof's error when the macOS scan fails", async () => {
+    const fake = fakeProc(() => ({ exitCode: 2, stdout: "", stderr: "lsof: boom" }));
+    const error = await failureOf(scanProcesses(), fake.layer);
+    expect(error).toMatchObject({ command: "lsof", kind: "command_failed", message: "lsof: boom" });
   });
 
   it("fails rather than return an empty table when ps rows do not parse", async () => {

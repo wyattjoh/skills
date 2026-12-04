@@ -56,6 +56,15 @@ export class Proc extends Context.Service<
 }
 
 /**
+ * The operating system whose process table `scanProcesses` reads: Linux reads `/proc`, every
+ * other platform runs lsof. Defaults to this host's; tests pin it so a fake answers one shape on
+ * any host.
+ */
+export const Platform = Context.Reference<NodeJS.Platform>("coordinate/Platform", {
+  defaultValue: () => process.platform,
+});
+
+/**
  * The real subprocess runner, used by `Proc.layer`.
  */
 export const realProc: Proc["Service"] = {
@@ -145,17 +154,19 @@ export const coreStatus = (name: string): RunOutput => ({
 /**
  * A scripted `Proc` for tests: each call is answered by `answer`, and recorded. The core-name
  * read is answered with `core` (default `FAKE_CORE`) before `answer` sees it; pass
- * `core: undefined` to let `answer` handle it.
+ * `core: undefined` to let `answer` handle it. The layer also pins `Platform` (default
+ * `"darwin"`, so the process scan runs lsof), never the host's.
  * @param answer Maps argv (and cwd) to an output.
- * @param options `core`: this core's Herdr machine name, or undefined to pass the read through.
+ * @param options `core`: this core's Herdr machine name, or undefined to pass the read through;
+ * `platform`: the operating system the process scan reads.
  * @returns The layer and the recorded calls.
  */
 export const fakeProc = (
   answer: (argv: readonly string[], cwd: string | undefined) => RunOutput,
-  options: { core: string | undefined } = { core: FAKE_CORE },
+  options: { core: string | undefined; platform?: NodeJS.Platform } = { core: FAKE_CORE },
 ): { layer: Layer.Layer<Proc>; calls: Array<{ argv: string[]; cwd: string | undefined }> } => {
   const calls: Array<{ argv: string[]; cwd: string | undefined }> = [];
-  const layer = Layer.succeed(
+  const proc = Layer.succeed(
     Proc,
     Proc.of({
       run: (argv, runOptions) =>
@@ -166,6 +177,7 @@ export const fakeProc = (
         }),
     }),
   );
+  const layer = Layer.merge(proc, Layer.succeed(Platform, options.platform ?? "darwin"));
   return { layer, calls };
 };
 

@@ -5,7 +5,7 @@ import { Effect, Layer } from "effect";
 import type { PullRequest } from "./forge.ts";
 import { commitFile, failureOf, g, initRepo, tempDir } from "./fixture.ts";
 import { cleanGitEnv } from "./git-env.ts";
-import { Proc, realProc, ok, type RunOptions, type RunOutput } from "./proc.ts";
+import { Platform, Proc, realProc, ok, type RunOptions, type RunOutput } from "./proc.ts";
 import {
   collectRemoteSweep,
   readRemoteSweep,
@@ -19,6 +19,8 @@ const request = (checkout: string): RemoteSweepRequest => ({
   prs: [],
   creationBases: {},
 });
+// The process-table fakes answer lsof, so the scan reads as on macOS on any host.
+const onDarwin = Layer.succeed(Platform, "darwin");
 const lsof = "p10\ncherdr-core\nfcwd\nn/core\np11\ncssh\nfcwd\nn/core\n";
 const ps =
   "10 1 Mon Jun 22 10:00:00 2026 /bin/herdr-core --hc-launchd\n11 10 Mon Jun 22 10:00:01 2026 ssh machine\n";
@@ -108,7 +110,9 @@ describe("collectRemoteSweep", () => {
         Object.assign(process.env, polluted);
         try {
           return await Effect.runPromise(
-            collectRemoteSweep([first, request(repos[1]!)]).pipe(Effect.provide(layer)),
+            collectRemoteSweep([first, request(repos[1]!)]).pipe(
+              Effect.provide(Layer.merge(layer, onDarwin)),
+            ),
           );
         } finally {
           for (const [key, value] of Object.entries(saved)) {
@@ -166,7 +170,7 @@ describe("collectRemoteSweep", () => {
         }),
       );
       const result = await Effect.runPromise(
-        collectRemoteSweep([request(repo)]).pipe(Effect.provide(layer)),
+        collectRemoteSweep([request(repo)]).pipe(Effect.provide(Layer.merge(layer, onDarwin))),
       );
       expect(result.table).toBeUndefined();
       expect(result.tableError).toBe("cannot read");
@@ -195,7 +199,7 @@ describe("collectRemoteSweep", () => {
       );
       const result = await Effect.runPromise(
         collectRemoteSweep([request(join(folder, "missing")), request(repo)]).pipe(
-          Effect.provide(layer),
+          Effect.provide(Layer.merge(layer, onDarwin)),
         ),
       );
       expect(typeof result.checkouts[0]?.error).toBe("string");

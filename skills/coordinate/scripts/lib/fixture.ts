@@ -16,7 +16,15 @@ import { Effect, Layer } from "effect";
 import { spawnGit } from "./git-env.ts";
 import type { StateBackend } from "./config.ts";
 import { type FakeDocCores, fakeDocCores, fileDocTransport } from "./herdr-docs-fake.ts";
-import { coreStatus, FAKE_CORE, isCoreNameRead, Proc, realProc, type RunOutput } from "./proc.ts";
+import {
+  coreStatus,
+  FAKE_CORE,
+  isCoreNameRead,
+  Platform,
+  Proc,
+  realProc,
+  type RunOutput,
+} from "./proc.ts";
 import { registerStateStore } from "./state.ts";
 import { filesPath } from "./state-files.ts";
 import { documentAddress, herdrStore, PRODUCTION_PREFIX } from "./state-herdr.ts";
@@ -113,7 +121,8 @@ export const failureOf = <A, E>(
   ) as Promise<E | "no failure">;
 
 /**
- * A `Proc` that runs git for real and answers every other program with `answer`.
+ * A `Proc` that runs git for real and answers every other program with `answer`, with
+ * `Platform` pinned to `"darwin"` so the process scan asks `answer` for lsof on any host.
  * @param answer Answers for hc, herdr-app, lsof, gh, forgejo, du. The core-name read
  * (`hc server status`) is answered with `FAKE_CORE` before `answer` sees it.
  * @returns The layer and the non-git calls.
@@ -122,7 +131,7 @@ export const gitAndFake = (
   answer: (argv: readonly string[]) => RunOutput,
 ): { layer: Layer.Layer<Proc>; calls: string[][] } => {
   const calls: string[][] = [];
-  const layer = Layer.succeed(
+  const proc = Layer.succeed(
     Proc,
     Proc.of({
       run: (argv, options) => {
@@ -133,6 +142,7 @@ export const gitAndFake = (
       },
     }),
   );
+  const layer = Layer.merge(proc, Layer.succeed(Platform, "darwin"));
   return { layer, calls };
 };
 
