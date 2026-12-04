@@ -261,15 +261,16 @@ test("trailOf links the home icon and domain, then leaves the current page or re
   ]);
 });
 
+const retroRef = (session: string) => ({
+  name: `retro-${session}`,
+  session,
+  branch: null,
+  worktree: null,
+  brief: "",
+  report: "",
+});
+
 test("retroList lists retros newest first and counts the running ones", () => {
-  const ref = (session: string) => ({
-    name: `retro-${session}`,
-    session,
-    branch: null,
-    worktree: null,
-    brief: "",
-    report: "",
-  });
   const backlog: Backlog = {
     ...emptyBacklog("skills", null),
     minimumReaderVersion: 2,
@@ -279,7 +280,7 @@ test("retroList lists retros newest first and counts the running ones", () => {
         item: "i3",
         reason: "manual",
         status: "done",
-        delegate: ref("a"),
+        delegate: retroRef("a"),
         createdAt: "2026-12-01T00:00:00.000Z",
         closedAt: "2026-12-01T01:00:00.000Z",
         findings: [],
@@ -290,7 +291,7 @@ test("retroList lists retros newest first and counts the running ones", () => {
         session: "s-4",
         reason: "resumes",
         status: "running",
-        delegate: ref("b"),
+        delegate: retroRef("b"),
         createdAt: "2026-12-02T00:00:00.000Z",
         closedAt: null,
         findings: [],

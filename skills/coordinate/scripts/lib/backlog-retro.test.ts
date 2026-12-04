@@ -233,34 +233,34 @@ describe("retro validation", () => {
   });
 });
 
+const closedToo = (): Backlog => {
+  const closed = unwrap(
+    closeRetro(withRetro(), {
+      id: "r1",
+      outcomeMarkdown: "nothing new",
+      dismissed: true,
+      wiki: undefined,
+      now: LATER,
+    }),
+  ).backlog;
+  return unwrap(
+    addRetro(closed, {
+      item: undefined,
+      session: "s-other",
+      reason: "every-5th",
+      ref: ref("retro-other", "s-retro-2"),
+      now: NOW,
+    }),
+  ).backlog;
+};
+
+const section = (text: string): string[] => {
+  const lines = text.split("\n");
+  const start = lines.indexOf("## Retros");
+  return lines.slice(start, lines.indexOf("## Done"));
+};
+
 describe("retro rendering", () => {
-  const closedToo = (): Backlog => {
-    const closed = unwrap(
-      closeRetro(withRetro(), {
-        id: "r1",
-        outcomeMarkdown: "nothing new",
-        dismissed: true,
-        wiki: undefined,
-        now: LATER,
-      }),
-    ).backlog;
-    return unwrap(
-      addRetro(closed, {
-        item: undefined,
-        session: "s-other",
-        reason: "every-5th",
-        ref: ref("retro-other", "s-retro-2"),
-        now: NOW,
-      }),
-    ).backlog;
-  };
-
-  const section = (text: string): string[] => {
-    const lines = text.split("\n");
-    const start = lines.indexOf("## Retros");
-    return lines.slice(start, lines.indexOf("## Done"));
-  };
-
   it("lists running retros, hiding closed ones unless --done", () => {
     const backlog = closedToo();
     expect(section(renderBacklog(backlog))).toEqual([

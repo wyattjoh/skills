@@ -2670,6 +2670,8 @@ export const RETRO_STATUS_LABELS: Readonly<Record<RetroStatus, string>> = {
  * @returns The retros and the running count.
  */
 export const retroList = (backlog: Backlog): { retros: Retro[]; running: number } => {
+  // Copy-then-reverse, not toReversed: the mod's lib lacks ES2023.
+  // oxlint-disable-next-line unicorn/no-array-reverse -- reverses a fresh copy; see above.
   const retros = [...(backlog.retros ?? [])].reverse();
   return { retros, running: retros.filter((retro) => retro.status === "running").length };
 };
