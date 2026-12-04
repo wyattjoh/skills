@@ -87,13 +87,14 @@ edits. `version` is intentionally omitted so installs track the commit SHA. Run
 a passing run is what a commit or brief stop point means by "checks pass". It runs
 `bun install --frozen-lockfile` in the root and `plugins/coordinate/herdr` every time (a no-op
 install is well under a second, and it updates a stale `node_modules` after a dependency
-bump), then runs format:check, lint, knip, check, the test suite, `just check` in `plugins/coordinate/herdr` and
-the to-code Claude mod suite (`claude plugin test .` in `plugins/to-code`), plus two diff
-checks against `origin/main` (else `main`, or `VERIFY_BASE`): no added line contains an em
-dash, and the changed files gain no oxlint warning. It runs every step, prints a pass/fail table
-and writes each step's log to `.scratch/verify/`. CI has no Herdr, so there the Herdr step runs
-only its tests and render-sync, and the mod suite is skipped there (no Claude Code) and wherever
-`claude` is not on PATH.
+bump), then runs format:check, lint, knip, check, the test suite, `just check` in
+`plugins/coordinate/herdr` and the to-code Claude mod suite (`claude plugin test .` in
+`plugins/to-code`), plus two diff checks against `origin/main` (else `main`, or
+`VERIFY_BASE`): no added line contains an em dash, and the changed files gain no oxlint
+warning. It runs every step, prints a pass/fail table and writes each step's log to
+`.scratch/verify/`. CI has no Herdr, so there the Herdr step runs only its tests and
+render-sync, and the mod suite is skipped there (no Claude Code) and wherever `claude` is
+not on PATH.
 
 ## Documentation
 
