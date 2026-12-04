@@ -375,7 +375,7 @@ describe("remoteWorktree", () => {
       const localSha = g(local, "rev-parse", "HEAD");
 
       const failure = await failureOf(
-        remoteWorktree("strix", {
+        remoteWorktree("fake-remote", {
           checkout,
           name: "fix-a",
           branch: "wyattjoh/fix-a",
@@ -386,7 +386,7 @@ describe("remoteWorktree", () => {
       );
       expect(failure).toEqual(
         new Refused({
-          message: `main in ${checkout} on strix is at ${oldSha}, but the local base is ${localSha}, which strix lacks even after a fetch; update the checkout on strix (push the local base, or fetch it there), or pick another machine with --machine`,
+          message: `main in ${checkout} on fake-remote is at ${oldSha}, but the local base is ${localSha}, which fake-remote lacks even after a fetch; update the checkout on fake-remote (push the local base, or fetch it there), or pick another machine with --machine`,
         }),
       );
       expect(existsSync(join(checkout, ".claude", "worktrees", "fix-a"))).toBe(false);
@@ -408,7 +408,7 @@ describe("remoteWorktree", () => {
       const localSha = g(local, "rev-parse", "HEAD");
 
       const failure = await failureOf(
-        remoteWorktree("strix", {
+        remoteWorktree("fake-remote", {
           checkout,
           name: "fix-a",
           branch: "wyattjoh/fix-a",
@@ -419,7 +419,7 @@ describe("remoteWorktree", () => {
       );
       expect(failure).toEqual(
         new Refused({
-          message: `main in ${checkout} on strix is at ${oldSha}, but the local base is ${localSha}, which strix lacks and could not fetch from origin; update the checkout on strix (push the local base, or fetch it there), or pick another machine with --machine`,
+          message: `main in ${checkout} on fake-remote is at ${oldSha}, but the local base is ${localSha}, which fake-remote lacks and could not fetch from origin; update the checkout on fake-remote (push the local base, or fetch it there), or pick another machine with --machine`,
         }),
       );
       expect(existsSync(join(checkout, ".claude", "worktrees", "fix-a"))).toBe(false);
