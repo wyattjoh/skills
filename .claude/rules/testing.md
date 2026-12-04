@@ -49,6 +49,15 @@ workers, and a spawned Bun CLI then wraps `console.error` output in ANSI codes.
 The root `test-setup.ts` preload (wired in `bunfig.toml`) deletes it, so exact
 stderr assertions hold in both interactive and piped runs. Keep that preload.
 
+# Temp dirs live in the run's private TMPDIR
+
+The same preload points `TMPDIR` at a private `skills-test-*` dir and removes it
+when the run (or, under `--parallel`, each file) ends. Coordinate's `tempDir`
+registers its dirs for removal there, and the run fails when any other
+`coordinate-*` dir remains, so a raw `mkdtempSync` fixture must remove its own
+dir in `finally` or `afterAll`. Leaked fixtures once piled up by the tens of
+thousands in the host's TMPDIR and kept fseventsd busy.
+
 # Positive test expectations
 
 Do not use Bun's negation modifier in expectation chains.

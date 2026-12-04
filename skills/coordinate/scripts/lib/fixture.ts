@@ -35,13 +35,31 @@ import type { StateKey } from "./state-store.ts";
  */
 export const FAKE_HOME = "homebase";
 
+// Dirs to remove when this process exits, for runs without the root test preload.
+const exitDirs: string[] = [];
+
+const removeExitDirs = (): void => {
+  for (const dir of exitDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+};
+
 /**
- * A fresh temporary directory (real path).
+ * A fresh temporary directory (real path), removed after the test run even when its test fails:
+ * the root preload (`test-setup.ts`) removes it once the run (or, with --parallel, the file)
+ * ends; without that preload it goes when the process exits.
  * @param prefix Name prefix.
  * @returns Path.
  */
-export const tempDir = (prefix = "coordinate-"): string =>
-  realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+export const tempDir = (prefix = "coordinate-"): string => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const registry = (globalThis as Record<symbol, unknown>)[Symbol.for("skills.test.tempDirs")];
+  if (Array.isArray(registry)) {
+    registry.push(dir);
+    return dir;
+  }
+  if (exitDirs.length === 0) process.once("exit", removeExitDirs);
+  exitDirs.push(dir);
+  return dir;
+};
 
 /**
  * Run git in a fixture through the sanitized spawn; throws on failure.
@@ -372,7 +390,6 @@ const fakeDocServer = (): string => {
     { env: process.env, stdout: "pipe", stderr: "pipe" },
   );
   if (built.exitCode !== 0) throw new Error(`bundling herdr-docs-fake.ts failed: ${built.stderr}`);
-  process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
   bundledFake = outfile;
   return outfile;
 };

@@ -6,25 +6,31 @@ import { coordinateCliPath, finishBuild, hcDefine } from "./build.ts";
 
 test("verification removes its successful stage without touching a sibling stage", async () => {
   const parent = await mkdtemp(join(tmpdir(), "coordinate-build-test-"));
-  const successful = join(parent, "stage-success");
-  const existing = join(parent, "stage-existing");
-  await mkdir(successful);
-  await mkdir(existing);
+  try {
+    const successful = join(parent, "stage-success");
+    const existing = join(parent, "stage-existing");
+    await mkdir(successful);
+    await mkdir(existing);
 
-  expect(await finishBuild(successful, true)).toBe(successful);
-  await expect(stat(successful)).rejects.toThrow();
-  expect((await stat(existing)).isDirectory()).toBe(true);
-  await rm(parent, { recursive: true });
+    expect(await finishBuild(successful, true)).toBe(successful);
+    await expect(stat(successful)).rejects.toThrow();
+    expect((await stat(existing)).isDirectory()).toBe(true);
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
 });
 
 test("standalone build keeps its successful stage", async () => {
   const parent = await mkdtemp(join(tmpdir(), "coordinate-build-test-"));
-  const stage = join(parent, "stage-standalone");
-  await mkdir(stage);
+  try {
+    const stage = join(parent, "stage-standalone");
+    await mkdir(stage);
 
-  expect(await finishBuild(stage, false)).toBe(stage);
-  expect((await stat(stage)).isDirectory()).toBe(true);
-  await rm(parent, { recursive: true });
+    expect(await finishBuild(stage, false)).toBe(stage);
+    expect((await stat(stage)).isDirectory()).toBe(true);
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
 });
 
 test("bakes an executable absolute hc path and rejects missing or unusable hc", async () => {
