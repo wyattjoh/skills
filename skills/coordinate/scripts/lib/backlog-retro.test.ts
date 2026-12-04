@@ -120,6 +120,24 @@ describe("addRetro", () => {
 });
 
 describe("retro findings", () => {
+  it("links to the newest retro under that name when none is running", () => {
+    const ended = unwrap(endRetro(withRetro(), { session: "s-retro", now: LATER })).backlog;
+    const linked = unwrap(
+      addFinding(ended, {
+        kind: "issue",
+        title: "late",
+        detail: "x",
+        path: undefined,
+        from: undefined,
+        source: "retro:retro-fix-a",
+        now: LATER,
+      }),
+    );
+    expect(linked.backlog.retros?.map((retro) => [retro.id, retro.findings])).toEqual([
+      ["r1", ["f2"]],
+    ]);
+  });
+
   it("links a finding whose source names the running retro's delegate", () => {
     const linked = unwrap(
       addFinding(withRetro(), {
@@ -188,6 +206,25 @@ describe("closeRetro and endRetro", () => {
     ).toEqual({ ok: false, reason: "no retro r9 in app" });
   });
 
+  it("still takes the outcome and page of a retro its delegate's end marked done", () => {
+    const ended = unwrap(endRetro(withRetro(), { session: "s-retro", now: NOW })).backlog;
+    const closed = unwrap(
+      closeRetro(ended, {
+        id: "r1",
+        outcomeMarkdown: "late page",
+        dismissed: false,
+        wiki: "retro-fix-a",
+        now: LATER,
+      }),
+    );
+    expect([
+      closed.value.status,
+      closed.value.closedAt,
+      closed.value.wiki,
+      closed.value.outcomeMarkdown,
+    ]).toEqual(["done", NOW, "retro-fix-a", "late page"]);
+  });
+
   it("marks the retro done when its delegate ends, leaving items alone", () => {
     const before = withRetro();
     const ended = unwrap(endRetro(before, { session: "s-retro", now: LATER }));
@@ -197,6 +234,37 @@ describe("closeRetro and endRetro", () => {
     expect(endRetro(ended.backlog, { session: "s-retro", now: LATER })).toEqual({
       ok: false,
       reason: "r1 is already done",
+    });
+  });
+});
+
+describe("retro sessions", () => {
+  it("refuses to file a retro delegate's session under an item", () => {
+    expect(
+      fileDelegate(withRetro(), {
+        id: "i1",
+        ref: ref("retro-fix-a", "s-retro"),
+        allowClosed: true,
+      }),
+    ).toEqual({
+      ok: false,
+      reason: "retro-fix-a is already filed under retro r1",
+    });
+  });
+
+  it("refuses a document that files one session under both a retro and an item", () => {
+    const backlog = withRetro();
+    const [item] = backlog.items;
+    const [retro] = backlog.retros ?? [];
+    expect(
+      validateBacklog({
+        ...backlog,
+        retros: [{ ...retro, delegate: ref("fix-a", "s-impl") }],
+        items: [item],
+      }),
+    ).toEqual({
+      ok: false,
+      errors: ["retros[0].delegate session s-impl is also filed under an item"],
     });
   });
 });

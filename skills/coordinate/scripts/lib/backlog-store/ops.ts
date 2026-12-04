@@ -1606,6 +1606,8 @@ export const fileDelegate = (
   if (problem) return refuse(problem);
   const item = backlog.items.find((entry) => entry.id === input.id);
   if (!item) return refuse(`no item ${input.id} in ${backlog.domain}`);
+  const retro = retroOf(backlog, input.ref.session);
+  if (retro) return refuse(`${input.ref.name} is already filed under retro ${retro.id}`);
   const holder = filedUnder(backlog, input.ref.session);
   if (holder) {
     const held = holder.delegates.find((ref) => ref.session === input.ref.session);
@@ -1752,7 +1754,8 @@ const replaceRetro = (backlog: Backlog, retro: Retro): Backlog => ({
 
 /**
  * Close a running retro as done, or dismissed, with a Markdown outcome and, when written, the
- * wiki page that carries its report.
+ * wiki page that carries its report. A retro its delegate's end already marked done, with no
+ * outcome yet, takes them too and keeps that close time.
  * @param backlog Current document.
  * @param input Retro id, outcome Markdown, whether it was dismissed, the wiki page, and the time.
  * @returns The next document and the closed retro.
@@ -1769,14 +1772,17 @@ export const closeRetro = (
 ): OpResult<Retro> => {
   const found = backlog.retros?.find((retro) => retro.id === input.id);
   if (!found) return noRetro(`no retro ${input.id} in ${backlog.domain}`);
-  if (found.status !== "running") return noRetro(`${input.id} is already ${found.status}`);
+  // A retro its delegate's end marked done (no outcome yet) can still take its outcome and page.
+  const endedOnly = found.status === "done" && found.outcomeMarkdown === undefined;
+  if (found.status !== "running" && !endedOnly)
+    return noRetro(`${input.id} is already ${found.status}`);
   if (input.outcomeMarkdown.trim() === "") return noRetro("--outcome-md is empty");
   const problem = input.wiki === undefined ? undefined : oneLine("--wiki", input.wiki);
   if (problem) return noRetro(problem);
   const retro: Retro = {
     ...found,
     status: input.dismissed ? "dismissed" : "done",
-    closedAt: input.now,
+    closedAt: found.closedAt ?? input.now,
     ...(input.wiki === undefined ? {} : { wiki: input.wiki.trim() }),
     outcomeMarkdown: trimMarkdown(input.outcomeMarkdown),
   };

@@ -1498,6 +1498,22 @@ eachBackend("retros (CLI)", () => {
       `${line} · findings f2`,
       "",
     ]);
+    const wikiRefusal = run([
+      "retro",
+      "close",
+      "r1",
+      "--outcome-md",
+      "x",
+      "--wiki",
+      "no-such-page",
+      "--domain",
+      "app",
+    ]);
+    expect(wikiRefusal).toEqual([
+      1,
+      "",
+      `refused: no page [[no-such-page]] in the app wiki (${join(state, "wiki", "app")}) or the shared wiki (${join(state, "wiki", "_shared")})\n`,
+    ]);
     expect(run(["retro", "close", "r1", "--outcome-md", "one finding", "--domain", "app"])).toEqual(
       [0, "done r1: one finding\n", ""],
     );
@@ -1522,7 +1538,19 @@ eachBackend("retros (CLI)", () => {
       ],
       "",
     ]);
-    expect(run(["retro", "show", "r1", "--domain", "app"])[1]).toStartWith("- r1 [done 20");
+    const closedAt = String(JSON.parse(String(listed[1]))[0].closedAt);
+    expect(run(["retro", "show", "r1", "--domain", "app"])).toEqual([
+      0,
+      [
+        `- r1 [done ${closedAt.slice(0, 10)}] retro-fix-a · reviews i1, session s-impl · reason problem · findings f2`,
+        "  - delegate retro-fix-a session s-retro worktree /wiki",
+        `  - started: ${NOW}`,
+        "  - outcome: one finding",
+        `  - closed: ${closedAt}`,
+        "",
+      ].join("\n"),
+      "",
+    ]);
     expect(run(["retro", "close", "r1", "--outcome-md", "again", "--domain", "app"])).toEqual([
       1,
       "",

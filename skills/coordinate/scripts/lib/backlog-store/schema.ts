@@ -1012,6 +1012,18 @@ export const validateBacklog = (value: unknown): Validated => {
       )
         errors.push(`${where}.findings must be a list of finding ids`);
       if ("outcomeMarkdown" in retro) nonEmpty(`${where}.outcomeMarkdown`, retro.outcomeMarkdown);
+      const session = isRecord(retro.delegate) ? retro.delegate.session : undefined;
+      const items = Array.isArray(candidate.items) ? candidate.items : [];
+      if (
+        typeof session === "string" &&
+        items.some(
+          (item: unknown) =>
+            isRecord(item) &&
+            Array.isArray(item.delegates) &&
+            item.delegates.some((ref: unknown) => isRecord(ref) && ref.session === session),
+        )
+      )
+        errors.push(`${where}.delegate session ${session} is also filed under an item`);
     });
   } else if ("nextRetroId" in candidate) {
     const nextRetroId = candidate.nextRetroId;

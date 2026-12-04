@@ -1291,8 +1291,7 @@ export const refSessions = Effect.fn("refSessions")(function* (config: Config, d
 
 /**
  * A retro launch's subject, checked before anything is created: an item id (closed and archived
- * items included), or a delegate session, with the item that session is filed under when there is
- * one.
+ * items included), or the session of a delegate filed under one, recorded with that item.
  * @param config Config.
  * @param domain Domain.
  * @param subject `--retro`'s value.
@@ -1315,7 +1314,12 @@ export const retroSubject = Effect.fn("retroSubject")(function* (
       return yield* new Refused({ message: `no item ${value} in ${domain}` });
     return { item: value, session: undefined };
   }
-  return { item: filedUnder(backlog, value)?.id, session: value };
+  const filed = filedUnder(yield* withArchivedItems(config, backlog), value);
+  if (filed === undefined)
+    return yield* new Refused({
+      message: `no item in ${domain} files session ${value}; pass the item id the retro reviews instead`,
+    });
+  return { item: filed.id, session: value };
 });
 
 /**

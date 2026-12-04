@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { readDocument, recordDelegate, releaseDelegate } from "./backlog-doc.ts";
-import { filedUnder, unfileable } from "./backlog-store/ops.ts";
+import { filedUnder, retroOf, unfileable } from "./backlog-store/ops.ts";
 import type { DelegateRef } from "./backlog-store/schema.ts";
 import type { Config } from "./config.ts";
 import { coordinatorDomain, findTerminal, L, Refused, sessionOf } from "./fleet.ts";
@@ -114,6 +114,9 @@ export const attachDelegate = Effect.fn("attachDelegate")(function* (
       message: `${options.target} runs ${terminal.app ?? "no known agent"}, not pi or Claude Code`,
     });
   const name = terminal.name ?? terminal.address;
+  const retro = retroOf(backlog, session);
+  if (retro)
+    return yield* new Refused({ message: `${name} is already filed under retro ${retro.id}` });
   const holder = filedUnder(backlog, session);
   if (holder)
     return yield* new Refused({

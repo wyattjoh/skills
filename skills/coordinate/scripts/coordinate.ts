@@ -41,7 +41,7 @@ import {
   RETRO_REASONS,
   type RetroReason,
 } from "./lib/backlog-store/schema.ts";
-import { filedUnder, recordKindFromId } from "./lib/backlog-store/ops.ts";
+import { filedUnder, recordKindFromId, retroOf } from "./lib/backlog-store/ops.ts";
 import { answerDialog, answerDialogHerdr } from "./lib/answer-dialog.ts";
 import { absolutePath, loadConfig, MissingFolder, type Config } from "./lib/config.ts";
 import { useStateBackend } from "./lib/state.ts";
@@ -957,9 +957,13 @@ const answerDialogCommand = Command.make(
           });
         const { backlog } = yield* readDocument(config, domain);
         const item = filedUnder(backlog, foundDelegate.session);
+        const retro = retroOf(backlog, foundDelegate.session);
         if (item === undefined)
           return yield* new Refused({
-            message: `${options.target} is not filed under a backlog item`,
+            message:
+              retro === undefined
+                ? `${options.target} is not filed under a backlog item`
+                : `${options.target} is filed under retro ${retro.id}, not an item, so there is no item to record the answer on; answer its dialog in its tab`,
           });
         return yield* answerDialog({
           target: foundDelegate.address,
@@ -2631,7 +2635,7 @@ const retroCloseCommand = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "close a running retro as done (or dismissed) with an outcome and, with --wiki, its wiki page; ending its delegate marks a still-running retro done without either",
+    "close a running retro as done (or dismissed) with an outcome and, with --wiki, its wiki page; ending its delegate marks a still-running retro done, and this still adds both afterwards",
   ),
 );
 

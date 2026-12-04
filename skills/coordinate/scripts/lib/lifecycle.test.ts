@@ -16,6 +16,7 @@ import {
   itemAdd,
   itemClose,
   readDocument,
+  recordDelegate,
 } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
 import { Effect } from "effect";
@@ -1095,6 +1096,86 @@ describe("delegate", () => {
       },
     ]);
   });
+
+  it.each([
+    ["s-impl", undefined],
+    ["s-nope", "no item in app files session s-nope; pass the item id the retro reviews instead"],
+    ["i9", "no item i9 in app"],
+  ])(
+    "files --retro %s on the item that session is filed under, or refuses it",
+    async (subject, refusal) => {
+      const state = dir();
+      const cfg = await config(state);
+      const now = new Date(START_NOW).toISOString();
+      await runWith(createDocument(cfg, "app"));
+      await runWith(itemAdd(cfg, "app", { title: "fix-a", json: false, now }));
+      await runWith(
+        recordDelegate(cfg, "app", {
+          id: "i1",
+          ref: {
+            name: "fix-a",
+            session: "s-impl",
+            branch: null,
+            worktree: null,
+            brief: "",
+            report: "",
+          },
+        }),
+      );
+      const fake = fakeProc((argv) => {
+        if (argv[1] === "ls") return ok('{"terminals":[]}');
+        if (argv[1] === "run") return ok('{"address":"t2"}');
+        if (argv[1] === "get" && argv[2] === "t1")
+          return ok(
+            terminal({
+              address: "t1",
+              labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
+            }),
+          );
+        if (argv[1] === "get" && argv[2] === "t2")
+          return ok(terminal({ status: { state: "working" } }));
+        return ok("{}");
+      });
+      const saved = process.env.HC_TERMINAL_ID;
+      process.env.HC_TERMINAL_ID = "t1";
+      const launch = delegate(cfg, {
+        name: "retro-fix-a",
+        task: "retro fix-a",
+        repo: undefined,
+        cwd: dir(),
+        base: undefined,
+        harness: "pi",
+        model: undefined,
+        effort: undefined,
+        message: { kind: "skill", skill: "retro", args: "session s-impl" },
+        role: "retro",
+        space: false,
+        domain: "app",
+        item: undefined,
+        retro: subject,
+        overBudget: false,
+        queueIfFull: false,
+        retryQueued: false,
+        machine: undefined,
+      });
+      try {
+        if (refusal === undefined) await runWith(launch, fake.layer);
+        else expect(messageOf(await failureOf(launch, fake.layer))).toBe(refusal);
+      } finally {
+        if (saved === undefined) delete process.env.HC_TERMINAL_ID;
+        else process.env.HC_TERMINAL_ID = saved;
+      }
+      const { backlog } = await runWith(readDocument(cfg, "app"));
+      expect([
+        backlog.items[0]?.status,
+        backlog.retros?.map((retro) => [retro.id, retro.item, retro.session, retro.reason]),
+      ]).toEqual(
+        refusal === undefined
+          ? ["delegated", [["r1", "i1", "s-impl", "manual"]]]
+          : ["delegated", undefined],
+      );
+    },
+  );
 
   it.each([
     [
