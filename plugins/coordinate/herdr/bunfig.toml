@@ -1,3 +1,4 @@
 [test]
 # Every suite uses the shared GPUI and Herdr test renderer.
-preload = ["@wyattjoh/herdr-dev/test/renderer"]
+# The first adds the Switch that herdr-dev's renderer does not mock yet.
+preload = ["./src/test/switch-renderer.ts", "@wyattjoh/herdr-dev/test/renderer"]

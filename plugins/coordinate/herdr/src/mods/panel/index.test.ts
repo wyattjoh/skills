@@ -32,10 +32,21 @@ import {
   ANSWER_FLOW_SPEED_OPTIONS,
   ANSWER_FLOW_OUTLINE,
   EDIT_CHIN_INSET,
-  GHOST_FILL,
   HARNESS_DIALOG,
 } from "./look.ts";
 const { setAnswerTextareaTestApi } = await import("./textarea.ts");
+// The menu rows under a prefix that end in menuRow's built-in check.
+const checkedRows = (root: Node | string, prefix: string): string[] =>
+  ids(root, prefix).filter((id) => {
+    const last = get(root, id).children.at(-1);
+    return typeof last !== "string" && last?.styles.asset === HERDR_ICONS.check;
+  });
+// A press on a policy switch: herdr-ui's switchControl hands its next value to on_change.
+const flip = (node: Node, cx: unknown): void =>
+  (node.styles.on_change as (checked: boolean, cx: unknown) => void)(
+    node.styles.checked !== true,
+    cx,
+  );
 let textareaAutoGrow: { minRows: number; maxRows: number } | undefined;
 setAnswerTextareaTestApi({
   createState: (options) =>
@@ -2387,7 +2398,7 @@ test("opens a domain from the listing and the home crumb returns to it", async (
   });
   expect(home.children[0]).toMatchObject({
     kind: "svg",
-    styles: { asset: "mods/coordinate-panel/globe.svg" },
+    styles: { asset: "mods/coordinate-panel/house.svg" },
   });
   expect(home.click).toBe(undefined);
   focusPanel();
@@ -5069,7 +5080,12 @@ test("the Global pane lists each harness on its own row with a switch, and the d
   expect(get(root, "harness-policy-enabled-pi").styles.bg).toBe(theme().accent);
   expect(get(root, "harness-policy-enabled-claude").styles.bg).toBe(theme().accent);
   expect(get(root, "harness-policy-enabled-codex").styles.bg).toBe(theme().hover);
-  expect(get(root, "harness-policy-enabled-codex").click).toBe(undefined);
+  expect(get(root, "harness-policy-enabled-codex").styles.disabled).toBe(true);
+  expect(
+    ["pi", "claude", "codex"].map(
+      (harness) => get(root, `harness-policy-enabled-${harness}`).styles.accessibility_label,
+    ),
+  ).toEqual(["Pi", "Claude Code", "Codex"]);
   expect(ids(root, "harness-policy-enabled-row-")).toEqual([
     "harness-policy-enabled-row-pi",
     "harness-policy-enabled-row-claude",
@@ -5089,7 +5105,7 @@ test("a switch edits the draft only: nothing is written and Save lights up until
   expect(get(root, "harness-policy-save").click).toBe(undefined);
   expect(get(root, "harness-policy-save").styles.bg).toBe(theme().raised);
   expect(text(get(root, "harness-policy-source"))).toBe("Legacy defaults");
-  get(root, "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(root, "harness-policy-enabled-pi"), ctx.cx);
   root = render();
   expect(get(root, "harness-policy-enabled-pi").styles.bg).toBe(theme().hover);
   expect(text(get(root, "harness-policy-source"))).toBe("Legacy defaults · Unsaved changes");
@@ -5102,7 +5118,7 @@ test("a switch edits the draft only: nothing is written and Save lights up until
 test("Save writes the exact selection with the revision it was read at, then shows the saved state and stays open", async () => {
   setPolicyOutput(policyOutput({ revision: 4 }));
   const { ctx, view, render } = await mountDialog(undefined);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   setPolicyOutput(
     policyOutput({
       revision: 5,
@@ -5203,7 +5219,7 @@ test("turning off the default's harness clears the default in the draft, and onl
     policyOutput({ revision: 2, global: { enabled: ["pi", "claude"], default: "pi" } }),
   );
   const { ctx, render } = await mountDialog(undefined);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   let root = render();
   expect(text(get(root, "harness-policy-default-none"))).toBe("Default");
   expect(get(root, "harness-policy-default-pi").click).toBe(undefined);
@@ -5222,9 +5238,9 @@ test("turning off the default's harness clears the default in the draft, and onl
 test("a draft equal to the saved policy is clean again, so Save is inert", async () => {
   setPolicyOutput(policyOutput({ revision: 2 }));
   const { ctx, view, render } = await mountDialog(undefined);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   expect(view.harnessPolicyDraft).toBeDefined();
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   expect(view.policyDirty(undefined)).toBe(false);
   expect(view.harnessPolicyDraft).toBe(undefined);
   expect(get(render(), "harness-policy-save").click).toBe(undefined);
@@ -5233,7 +5249,7 @@ test("a draft equal to the saved policy is clean again, so Save is inert", async
   policyWatch()!.fire([`${STATE}/delegate-harness-policy.json`]);
   await settle();
   expect(ids(render(), "harness-policy-failure")).toEqual([]);
-  expect(get(render(), "harness-policy-enabled-pi").click).toBeDefined();
+  expect(get(render(), "harness-policy-enabled-pi").styles.disabled).toBe(false);
 });
 
 test("turning Inherit global on previews the global policy the domain will use", async () => {
@@ -5248,11 +5264,11 @@ test("turning Inherit global on previews the global policy the domain will use",
   );
   const { ctx, render } = await mountDialog("alpha");
   expect(get(render(), "harness-policy-enabled-pi").styles.bg).toBe(theme().hover);
-  get(render(), "harness-policy-inherit-toggle").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-inherit-toggle"), ctx.cx);
   const root = render();
   expect(get(root, "harness-policy-enabled-pi").styles.bg).toBe(theme().accent);
   expect(text(get(root, "harness-policy-default-none"))).toBe("Default");
-  expect(get(root, "harness-policy-enabled-pi").click).toBe(undefined);
+  expect(get(root, "harness-policy-enabled-pi").styles.disabled).toBe(true);
 });
 
 test("the machine rows edit Any machine, each known machine and the default, and Save sends them", async () => {
@@ -5264,11 +5280,11 @@ test("the machine rows edit Any machine, each known machine and the default, and
     "Enabled machines Herdr machines delegates may start on. A disabled machine is refused, including on resume. Any machine here nuc studio unreachable",
   );
   expect(get(root, "harness-policy-machines-any").styles.bg).toBe(theme().accent);
-  expect(get(root, "harness-policy-machine-nuc").click).toBe(undefined);
+  expect(get(root, "harness-policy-machine-nuc").styles.disabled).toBe(true);
   expect(text(get(root, "harness-policy-default-machine-none"))).toBe("Default");
 
-  get(root, "harness-policy-machines-any").click!({}, ctx.cx);
-  get(render(), "harness-policy-machine-here").click!({}, ctx.cx);
+  flip(get(root, "harness-policy-machines-any"), ctx.cx);
+  flip(get(render(), "harness-policy-machine-here"), ctx.cx);
   get(render(), "harness-policy-default-machine-nuc").click!({}, ctx.cx);
   root = render();
   expect(get(root, "harness-policy-machines-any").styles.bg).toBe(theme().hover);
@@ -5319,7 +5335,7 @@ test("machines Herdr no longer lists are not offered, and a machine edit drops t
   expect(text(get(root, "harness-policy-default-machine-row-nuc"))).toBe(
     "nuc Not enabled Make default",
   );
-  get(root, "harness-policy-machine-nuc").click!({}, ctx.cx);
+  flip(get(root, "harness-policy-machine-nuc"), ctx.cx);
   setPolicyOutput(policyOutput({ revision: 5, source: "configured" }));
   get(render(), "harness-policy-save").click!({}, ctx.cx);
   await settle();
@@ -5346,7 +5362,7 @@ test("a domain pane starts inherited: Inherit global is on, the other rows and S
   expect(ids(root, "harness-policy-machines")).toEqual([]);
   expect(ids(root, "harness-policy-default-machine")).toEqual([]);
   expect(get(root, "harness-policy-inherit-toggle").styles.bg).toBe(theme().accent);
-  expect(get(root, "harness-policy-enabled-pi").click).toBe(undefined);
+  expect(get(root, "harness-policy-enabled-pi").styles.disabled).toBe(true);
   expect(get(root, "harness-policy-default-pi").click).toBe(undefined);
   expect(get(root, "harness-policy-save").click).toBe(undefined);
 });
@@ -5354,10 +5370,10 @@ test("a domain pane starts inherited: Inherit global is on, the other rows and S
 test("Inherit global is part of the draft: off then Save is a domain-set seeded from the effective policy, on then Save a domain-reset", async () => {
   setPolicyOutput(policyOutput({ revision: 7, domain: "alpha" }));
   const { ctx, render } = await mountDialog("alpha");
-  get(render(), "harness-policy-inherit-toggle").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-inherit-toggle"), ctx.cx);
   let root = render();
   expect(text(get(root, "harness-policy-source"))).toBe("Domain override · Unsaved changes");
-  expect(get(root, "harness-policy-enabled-pi").click).toBeDefined();
+  expect(get(root, "harness-policy-enabled-pi").styles.disabled).toBe(false);
   expect(policyWrites()).toEqual([showArgs("alpha")]);
   setPolicyOutput(
     policyOutput({
@@ -5379,7 +5395,7 @@ test("Inherit global is part of the draft: off then Save is a domain-set seeded 
   expect(text(get(root, "harness-policy-source"))).toBe("Domain override");
   expect(get(root, "harness-policy-inherit-toggle").styles.bg).toBe(theme().hover);
 
-  get(root, "harness-policy-inherit-toggle").click!({}, ctx.cx);
+  flip(get(root, "harness-policy-inherit-toggle"), ctx.cx);
   setPolicyOutput(policyOutput({ revision: 9, source: "configured", domain: "alpha" }));
   get(render(), "harness-policy-save").click!({}, ctx.cx);
   await settle();
@@ -5401,7 +5417,7 @@ test("a domain override's switches are saved as the domain's own selection", asy
     }),
   );
   const { ctx, render } = await mountDialog("alpha");
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   get(render(), "harness-policy-save").click!({}, ctx.cx);
   await settle();
   expect(policyWrites()[1]).toEqual(
@@ -5412,7 +5428,7 @@ test("a domain override's switches are saved as the domain's own selection", asy
 test("a refused save shows the CLI's message inline, keeps the draft and offers Reload", async () => {
   setPolicyOutput(policyOutput({ revision: 2 }));
   const { ctx, view, render } = await mountDialog(undefined);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   setPolicyOutput("", 1, "refused: policy default must be enabled");
   get(render(), "harness-policy-save").click!({}, ctx.cx);
   await settle();
@@ -5437,7 +5453,7 @@ test("a refused save shows the CLI's message inline, keeps the draft and offers 
 test("a stale save rereads the policy, marks the draft stale and Reload discards it", async () => {
   setPolicyOutput(policyOutput({ revision: 3 }));
   const { ctx, view, render } = await mountDialog(undefined);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   setPolicyOutput("", 1, "stale harness policy revision: expected 3, current 4");
   get(render(), "harness-policy-save").click!({}, ctx.cx);
   setPolicyOutput(
@@ -5449,7 +5465,7 @@ test("a stale save rereads the policy, marks the draft stale and Reload discards
     "Policy changed while you were editing. Reload to discard your changes, then make them again.",
   );
   expect(get(root, "harness-policy-save").click).toBe(undefined);
-  expect(get(root, "harness-policy-enabled-pi").click).toBe(undefined);
+  expect(get(root, "harness-policy-enabled-pi").styles.disabled).toBe(true);
   get(root, "harness-policy-reload").click!({}, ctx.cx);
   await settle();
   expect(view.harnessPolicyDraft).toBe(undefined);
@@ -5460,7 +5476,7 @@ test("a stale save rereads the policy, marks the draft stale and Reload discards
 test("a policy change on disk while the draft is dirty marks the draft stale", async () => {
   setPolicyOutput(policyOutput({ revision: 1 }));
   const { ctx, render } = await mountDialog(undefined);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   setPolicyOutput(
     policyOutput({ revision: 2, source: "configured", global: { enabled: ["pi"], default: null } }),
   );
@@ -5527,7 +5543,7 @@ for (const [way, dismiss] of Object.entries(dismissals)) {
   test(`${way} with unsaved changes asks to discard them instead of closing`, async () => {
     setPolicyOutput(policyOutput({ revision: 2 }));
     const { ctx, view, render } = await mountDialog(undefined);
-    get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+    flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
     dismiss(render, ctx);
     const root = render();
     expect(closedOverlays).toEqual([]);
@@ -5543,7 +5559,7 @@ for (const [way, dismiss] of Object.entries(dismissals)) {
 test("Keep editing returns to the window with the draft intact", async () => {
   setPolicyOutput(policyOutput({ revision: 2 }));
   const { ctx, view, render } = await mountDialog(undefined);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   dismissals.Cancel(render, ctx);
   get(render(), "harness-policy-keep-editing").click!({}, ctx.cx);
   const root = render();
@@ -5556,7 +5572,7 @@ test("Keep editing returns to the window with the draft intact", async () => {
 test("Escape on the confirm keeps editing", async () => {
   setPolicyOutput(policyOutput({ revision: 2 }));
   const { ctx, view, render } = await mountDialog(undefined);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   dismissals.Escape(render, ctx);
   dismissals.Escape(render, ctx);
   expect(ids(render(), "harness-policy-confirm")).toEqual([]);
@@ -5567,7 +5583,7 @@ test("Escape on the confirm keeps editing", async () => {
 test("Discard drops the draft and closes the dialog", async () => {
   setPolicyOutput(policyOutput({ revision: 2 }));
   const { ctx, view, render } = await mountDialog(undefined);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   dismissals.Cancel(render, ctx);
   get(render(), "harness-policy-discard").click!({}, ctx.cx);
   expect(closedOverlays).toEqual(["overlay-1"]);
@@ -5581,7 +5597,7 @@ test("switching scope keeps each scope's draft and asks nothing; a click beside 
   setPolicyOutput(policyOutput({ revision: 2 }));
   policyWatch()!.fire([`${STATE}/delegate-harness-policy.json`]);
   await settle();
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   setPolicyOutput(policyOutput({ revision: 2, domain: "alpha" }));
   setScopeMenuOpen(render(), true, ctx.cx);
   get(render(), "harness-policy-scope-domain-alpha").click!({}, ctx.cx);
@@ -5611,12 +5627,12 @@ test("a save on one scope keeps another scope's draft, carried onto the new revi
   setPolicyOutput(policyOutput({ revision: 2 }));
   policyWatch()!.fire([`${STATE}/delegate-harness-policy.json`]);
   await settle();
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   setPolicyOutput(policyOutput({ revision: 2, domain: "alpha" }));
   setScopeMenuOpen(render(), true, ctx.cx);
   get(render(), "harness-policy-scope-domain-alpha").click!({}, ctx.cx);
   await settle();
-  get(render(), "harness-policy-inherit-toggle").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-inherit-toggle"), ctx.cx);
   setPolicyOutput(
     policyOutput({ revision: 3, domain: "alpha", mode: "replace", override: LEGACY_POLICY }),
   );
@@ -5647,7 +5663,7 @@ test("after Save on a domain, switching to another scope goes at once without as
   setScopeMenuOpen(render(), true, ctx.cx);
   get(render(), "harness-policy-scope-domain-alpha").click!({}, ctx.cx);
   await settle();
-  get(render(), "harness-policy-inherit-toggle").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-inherit-toggle"), ctx.cx);
   expect(view.policyDirty("alpha")).toBe(true);
   setPolicyOutput(
     policyOutput({ revision: 3, domain: "alpha", mode: "replace", override: LEGACY_POLICY }),
@@ -5676,7 +5692,7 @@ test("switching scope with nothing changed goes at once", async () => {
 test("dismissing is ignored while a save is running", async () => {
   setPolicyOutput(policyOutput({ revision: 2 }));
   const { ctx, view, render } = await mountDialog(undefined);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   get(render(), "harness-policy-save").click!({}, ctx.cx);
   expect(view.harnessPolicyBusy).toBe(true);
   expect(text(get(render(), "harness-policy-save"))).toBe("Saving…");
@@ -5728,10 +5744,10 @@ test("the sidebar has navigation for each policy page, and the scope dropdown li
     "harness-policy-scope-list",
     "harness-policy-scope-global",
     "harness-policy-scope-global-icon",
-    "harness-policy-scope-check-global",
     "harness-policy-scope-domain-alpha",
     "harness-policy-scope-domain-beta",
   ]);
+  expect(checkedRows(root, "harness-policy-scope-")).toEqual(["harness-policy-scope-global"]);
   setPolicyOutput(policyOutput({ revision: 1, domain: "beta" }));
   get(root, "harness-policy-scope-domain-beta").click!({}, ctx.cx);
   await settle();
@@ -5795,7 +5811,7 @@ test("each policy page raises its sidebar entry, isolates content, and keeps the
   }
 
   get(render(), "harness-policy-nav-harness").click!({}, ctx.cx);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   for (const nav of [
     "harness-policy-nav-harness",
     "harness-policy-nav-agents",
@@ -5836,13 +5852,13 @@ test("turning Inherit global off on a copy of global notes that the override sto
   setPolicyOutput(policyOutput({ revision: 7, domain: "alpha" }));
   const { ctx, render } = await mountDialog("alpha");
   expect(ids(render(), "harness-policy-notice-")).toEqual([]);
-  get(render(), "harness-policy-inherit-toggle").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-inherit-toggle"), ctx.cx);
   const root = render();
   expect(ids(root, "harness-policy-notice-")).toEqual(["harness-policy-notice-frozen"]);
   expect(text(get(root, "harness-policy-notice-frozen"))).toBe(
     "This override matches the global policy now, but it will not follow later global changes.",
   );
-  get(root, "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(root, "harness-policy-enabled-pi"), ctx.cx);
   expect(ids(render(), "harness-policy-notice-")).toEqual([]);
 });
 
@@ -5875,7 +5891,7 @@ test("the global scope lists each domain whose override keeps a harness the draf
   });
   const { ctx, render } = await mount(true);
   expect(ids(render(), "harness-policy-notice-")).toEqual([]);
-  get(render(), "harness-policy-enabled-pi").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-enabled-pi"), ctx.cx);
   const root = render();
   expect(ids(root, "harness-policy-notice-")).toEqual(["harness-policy-notice-kept-beta"]);
   expect(text(get(root, "harness-policy-notice-kept-beta"))).toBe(
@@ -5932,10 +5948,10 @@ test("the scope menu marks Global with the globe and each domain with its own po
   expect(ids(root, "harness-policy-scope-override-")).toEqual([
     "harness-policy-scope-override-beta",
   ]);
-  expect(ids(root, "harness-policy-scope-check-")).toEqual(["harness-policy-scope-check-alpha"]);
+  expect(checkedRows(root, "harness-policy-scope-")).toEqual(["harness-policy-scope-domain-alpha"]);
 
   setScopeMenuOpen(root, false, ctx.cx);
-  get(render(), "harness-policy-inherit-toggle").click!({}, ctx.cx);
+  flip(get(render(), "harness-policy-inherit-toggle"), ctx.cx);
   get(render(), "harness-policy-save").click!({}, ctx.cx);
   await settle();
   setScopeMenuOpen(render(), true, ctx.cx);
@@ -7239,16 +7255,22 @@ test("chin buttons are ghost buttons: no fill at rest, the hover fill under the 
       get(root, id).hoverStyles.bg,
     ]),
   ).toEqual([
-    [GHOST_FILL, theme().hover],
-    [GHOST_FILL, theme().hover],
+    ["#00000000", theme().hover],
+    ["#00000000", theme().hover],
   ]);
   expect([
     chin.styles.h,
     chin.styles.justify_content ?? chin.calls.includes("justify_end"),
   ]).toEqual([BUTTON_STYLE.height + EDIT_CHIN_INSET * 2, true]);
-  expect((get(root, `delete-${decision}`).nodes[0] as Node).styles.asset).toBe(
-    "mods/workspace-chrome/x.svg",
-  );
+  expect(
+    [`delete-${decision}`, `edit-${decision}`].map((id) => [
+      (get(root, id).nodes[0] as Node).styles.asset,
+      text(get(root, id)),
+    ]),
+  ).toEqual([
+    ["mods/workspace-chrome/x.svg", ""],
+    ["mods/coordinate-panel/pencil.svg", "Edit"],
+  ]);
 });
 
 test("an open editor's chin holds Cancel then Save, and a refusal sits above the chin", async () => {

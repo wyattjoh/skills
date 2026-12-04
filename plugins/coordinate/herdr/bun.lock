@@ -5,7 +5,7 @@
     "": {
       "name": "coordinate-herdr",
       "dependencies": {
-        "@wyattjoh/herdr-ui": "0.10.0",
+        "@wyattjoh/herdr-ui": "0.11.0",
       },
       "devDependencies": {
         "@wyattjoh/herdr-dev": "0.2.0",
@@ -15,6 +15,6 @@
   "packages": {
     "@wyattjoh/herdr-dev": ["@wyattjoh/herdr-dev@0.2.0", "", { "bin": { "herdr-check": "src/cli.ts", "herdr-render-sync": "src/render-sync.ts" } }, "sha512-JcClkoBWHOrD1mTHXEdHotFO5uPAB4N8n7dK3CGZgi/Tp/S+dBfnL4Y28HXB2MBuszFXpK74lOqRqGcuGFEYFA=="],
 
-    "@wyattjoh/herdr-ui": ["@wyattjoh/herdr-ui@0.10.0", "", {}, "sha512-TVxQDyq25jgloMcHslZuxMwRk2xfRcK9DYnmA3fabEfZa8gIw7v08l3hCgRU6S3FznUXxB3FWrDO8GLdRWZxZw=="],
+    "@wyattjoh/herdr-ui": ["@wyattjoh/herdr-ui@0.11.0", "", {}, "sha512-5w4ptBIpNoBKzsbWUVKJ/Zds5GU2P8yQ1m9X+mHVvLWI4hFGNlPJRXoSj44RAF1Q69EFMWV/kPxOWbohMMVsPw=="],
   }
 }

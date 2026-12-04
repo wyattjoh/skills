@@ -135,13 +135,6 @@ export const ANSWER_FLOW_OUTLINE = {
 export const ANSWER_FLOW_MENU_WIDTH = 216;
 
 /**
- * A ghost button's resting fill: fully transparent, so the button shows only its label until the
- * pointer is over it, when the panel button's hover fill shows. herdr-ui's ButtonStyle takes a
- * theme role for its fill and no theme role is transparent, so this is a literal.
- */
-export const GHOST_FILL = "#00000000";
-
-/**
  * How far an edit chin's buttons sit in from its top and bottom edges, in px.
  */
 export const EDIT_CHIN_INSET = 2;
@@ -160,17 +153,22 @@ export const HARNESS_DIALOG = {
   height: 620,
 } as const;
 
-/**
- * Herdr's own settings icon, as an `svg()` path into its shipped workspace-chrome mod. It is never
- * copied, like the icons herdr-ui lists; herdr-ui has no entry for it.
- */
-export const HERDR_SETTINGS_ICON = "mods/workspace-chrome/settings.svg";
+const BUNDLED_ICONS = bundledIconPaths("coordinate-panel");
 
 /**
- * herdr-ui's bundled globe, copied into this mod's folder: the policy dialog's Global scope, and
- * the stand-in for the All domains crumb.
+ * herdr-ui's bundled globe, copied into this mod's folder: the policy dialog's Global scope.
  */
-export const GLOBE_ICON = bundledIconPaths("coordinate-panel").globe;
+export const GLOBE_ICON = BUNDLED_ICONS.globe;
+
+/**
+ * herdr-ui's bundled house: the All domains crumb.
+ */
+export const HOUSE_ICON = BUNDLED_ICONS.house;
+
+/**
+ * herdr-ui's bundled pencil: an edit chin's Edit button.
+ */
+export const PENCIL_ICON = BUNDLED_ICONS.pencil;
 
 /**
  * The answer queue's approximated vertical-carousel geometry and motion.

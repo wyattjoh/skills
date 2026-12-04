@@ -7,8 +7,8 @@ import type { AnswerInputState } from "./textarea.ts";
 import {
   BUTTON_STYLE,
   CARD,
+  GHOST_STYLE,
   LIT_STYLE,
-  CHIP,
   HERDR_ICONS,
   MENU,
   PANEL,
@@ -18,6 +18,7 @@ import {
   menuRow,
   button,
   card,
+  colorDot,
   cardHeader,
   cardItem,
   cardNote,
@@ -29,9 +30,12 @@ import {
   errorState,
   foldChevron,
   groupBlock,
+  inputField,
   labelChip,
   listRow,
   loadingState,
+  menuPopover,
+  menuScrollList,
   paneScrollRegion,
   panelBody,
   panelFooter,
@@ -43,6 +47,8 @@ import {
   toneLine,
   togglePill,
   letThrough,
+  RAISED_STYLE,
+  SOLID_STYLE,
   TONES,
 } from "@wyattjoh/herdr-ui";
 import type { ButtonStyle, Theme } from "@wyattjoh/herdr-ui";
@@ -61,7 +67,6 @@ import {
   ANSWER,
   ANSWER_CAROUSEL,
   ANSWER_FLOW_SPEED_OPTIONS,
-  HERDR_SETTINGS_ICON,
   ANSWER_FLOW_MENU_WIDTH,
   ANSWER_FLOW_OUTLINE,
   ASK_OPTION_NUMBER_WIDTH,
@@ -74,8 +79,8 @@ import {
   FINDING_LINE_HEIGHT,
   FINDING_STATUS_TONES,
   FINDING_TITLE_MAX_LINES,
-  GHOST_FILL,
-  GLOBE_ICON,
+  HOUSE_ICON,
+  PENCIL_ICON,
   PROMOTED_TONE,
   QUEUED_TONE,
   STARTING_TONE,
@@ -128,7 +133,6 @@ import type {
   WaitingAsk,
 } from "./model.ts";
 import { layoutAnswerFlowCards } from "./answer-flow.ts";
-import { menuPopover, menuScrollList } from "./menu-popover.ts";
 import {
   memoizedInlineMarkdown,
   memoizedLinkMarkdown,
@@ -138,8 +142,7 @@ import {
 
 export type { Theme } from "@wyattjoh/herdr-ui";
 
-// Herdr-ui's house glyph is pending, so keep the globe stand-in behind this one-line switch.
-const HOME_CRUMB_ICON = GLOBE_ICON;
+const HOME_CRUMB_ICON = HOUSE_ICON;
 const HOME_CRUMB_LABEL = "All domains";
 
 /**
@@ -412,13 +415,8 @@ export const message = (
   return emptyState(t, { id, title, detail });
 };
 
-// A live coordinator's mark: the label chip's color dot, in the success tone.
-const activeDot = (t: Theme): Element =>
-  div()
-    .size(CHIP.dotSize)
-    .flex_none()
-    .rounded(CHIP.dotSize / 2)
-    .bg(role(t, TONES.success));
+// A live coordinator's mark: herdr-ui's color dot, in the success tone.
+const activeDot = (t: Theme): Element => colorDot(role(t, TONES.success));
 
 // The focused domain's name, muted like a crumb, before Open coordinator: it opens that domain's
 // page, with the live-coordinator dot beside it.
@@ -473,7 +471,7 @@ const toolbar = (t: Theme, model: PanelModel): Element => {
         id: "harness-policy-open",
         label: "Delegate harness policy",
         labelled: false,
-        icon: HERDR_SETTINGS_ICON,
+        icon: HERDR_ICONS.settings,
         onClick: openHarnessPolicy,
       }),
     );
@@ -578,8 +576,8 @@ const delegateChip = (
     id: `delegates-${item.id}`,
     label: line.text,
     icon: HERDR_ICONS.square,
-    color: tone,
-  }).text_color(tone);
+    tone,
+  });
 };
 
 // An item with a pending start request reads Starting, in the building tone, until the request
@@ -589,8 +587,8 @@ const startingChip = (t: Theme, item: Item): Element =>
     id: `starting-${item.id}`,
     label: "Starting",
     icon: HERDR_ICONS.clock,
-    color: role(t, STARTING_TONE),
-  }).text_color(role(t, STARTING_TONE));
+    tone: role(t, STARTING_TONE),
+  });
 
 // The item id leads the title on the package row; a Starting or delegated item's chip stays at the
 // end.
@@ -941,27 +939,21 @@ const proseValues = (
   return value === null ? [] : [proseChild(t, id, value, links)];
 };
 
-const ANSWER_BUTTON_STYLE: ButtonStyle = {
-  ...BUTTON_STYLE,
+// The answer field's metrics, shared by the buttons beside it.
+const ANSWER_BUTTON_METRICS = {
   height: ANSWER.height,
   paddingX: ANSWER.buttonPaddingX,
   gap: 0,
   radius: ANSWER.radius,
-  background: "solid",
-  text: "solid_foreground",
-  hover: "accent",
-};
+} as const;
+
+const ANSWER_BUTTON_STYLE: ButtonStyle = { ...SOLID_STYLE, ...ANSWER_BUTTON_METRICS };
 
 // The answer field is app-specific; the package owns its surrounding card item and button.
 const askBodyRow = (t: Theme, id: string): Element => detailRow(t, id).bg(t.surface);
 
 // A quieter button for the actions beside Answer: the raised fill with the ordinary ink.
-const ANSWER_SECONDARY_BUTTON_STYLE: ButtonStyle = {
-  ...ANSWER_BUTTON_STYLE,
-  background: "raised",
-  text: "foreground",
-  hover: "hover",
-};
+const ANSWER_SECONDARY_BUTTON_STYLE: ButtonStyle = { ...RAISED_STYLE, ...ANSWER_BUTTON_METRICS };
 
 const answerField = (
   t: Theme,
@@ -969,28 +961,26 @@ const answerField = (
   input: AnswerInputState | undefined,
   typing: boolean,
 ): Element =>
-  div()
-    .id(id)
-    .flex_1()
-    .min_w(0)
-    .min_h(ANSWER.height)
-    .px(ANSWER.fieldPaddingX)
-    .flex()
-    .items_start()
-    .pt(ANSWER.fieldPaddingTop)
-    .rounded(ANSWER.radius)
-    .border_1()
-    .border_color(typing ? t.accent : t.border)
-    .cursor_text()
+  inputField(t, {
+    id,
+    height: ANSWER.height,
+    paddingX: ANSWER.fieldPaddingX,
+    radius: ANSWER.radius,
+    active: typing,
+    multiline: true,
+    ...(input === undefined
+      ? {}
+      : {
+          input: answerInputElement(input).w_full().text_size(TEXT.body).text_color(t.foreground),
+        }),
+  })
     // The textarea draws its text from its top edge, so the field pads the top by the amount that
     // centers one line in the field's height, and grows with the text past one row.
-    .when(input !== undefined, (el) =>
-      el.child(answerInputElement(input!).w_full().text_size(TEXT.body).text_color(t.foreground)),
-    );
+    .pt(ANSWER.fieldPaddingTop);
 
 // A ghost button: the panel button's metrics and hover fill with no fill or border at rest.
 const ghostButton = (t: Theme, options: Parameters<typeof button>[1]): Element =>
-  button(t, { ...options, style: BUTTON_STYLE }).bg(GHOST_FILL);
+  button(t, { ...options, style: GHOST_STYLE });
 
 // A field's chin: a full-width bar ruled off from the field above it, holding the field's ghost
 // buttons at its right end. Displayed, it shows Delete (on a list entry) then Edit; while the
@@ -1045,6 +1035,7 @@ const editChin = (t: Theme, edit: FieldEditModel, target: EditTarget): Element =
             ghostButton(t, {
               id: `edit-${key}`,
               label: "Edit",
+              icon: PENCIL_ICON,
               tooltip: "Edit",
               onClick: busy ? undefined : (cx) => edit.begin(target, cx),
             }),
@@ -1335,8 +1326,26 @@ const askCardRows = (
       .gap(BUTTON_STYLE.gap)
       .items_center()
       .child(div().flex_1().min_w_0().child(option))
-      .when(rec, (el) => el.child(small(t, tagTone ?? t.accent, "Recommended")))
-      .when(chosen, (el) => el.child(small(t, tagTone ?? t.done, "Answered")));
+      .when(rec, (el) =>
+        el.child(
+          labelChip(t, {
+            id: `${id}-tag-recommended-${index}`,
+            label: "Recommended",
+            tone: tagTone ?? t.accent,
+            plain: true,
+          }),
+        ),
+      )
+      .when(chosen, (el) =>
+        el.child(
+          labelChip(t, {
+            id: `${id}-tag-answered-${index}`,
+            label: "Answered",
+            tone: tagTone ?? t.done,
+            plain: true,
+          }),
+        ),
+      );
     const detailProse = prose(ask.optionDetails?.[index], ask.optionDetailsMarkdown?.[index]);
     const detail =
       detailProse === null
@@ -2910,27 +2919,19 @@ const boundaryCard = (
         ),
       );
     if (model.editing === list && model.input !== undefined) {
-      const field = div()
-        .id(`boundary-${model.domain}-${list}-input`)
-        .flex_1()
-        .min_w(0)
-        .h(ANSWER.height)
-        .px(ANSWER.fieldPaddingX)
-        .flex()
-        .items_center()
-        .rounded(ANSWER.radius)
-        .border_1()
-        .border_color(t.border)
-        .cursor_text()
-        .child(
-          Input.new(model.input)
-            .h_full()
-            .text_size(TEXT.body)
-            .text_color(t.foreground)
-            .on_key_down((event, cx) => {
-              if (event.keystroke === "escape") model.cancel(cx);
-            }),
-        );
+      const field = inputField(t, {
+        id: `boundary-${model.domain}-${list}-input`,
+        height: ANSWER.height,
+        paddingX: ANSWER.fieldPaddingX,
+        radius: ANSWER.radius,
+        input: Input.new(model.input)
+          .h_full()
+          .text_size(TEXT.body)
+          .text_color(t.foreground)
+          .on_key_down((event, cx) => {
+            if (event.keystroke === "escape") model.cancel(cx);
+          }),
+      });
       rows.push(detailRow(t, `boundary-${model.domain}-${list}-edit`).child(field));
     }
     const error =

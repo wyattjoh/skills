@@ -8,10 +8,25 @@ import type { Context, Element, FocusHandle } from "gpui-kit";
 import { Input } from "gpui-base";
 import type { InputState } from "gpui-base";
 import { h_flex, v_flex } from "gpui-base";
-import { HERDR_ICONS, MENU, TEXT, menuInput, menuPanel, menuRow } from "@wyattjoh/herdr-ui";
-import type { Theme } from "@wyattjoh/herdr-ui";
+import {
+  DANGER_STYLE,
+  HERDR_ICONS,
+  MENU,
+  RAISED_STYLE,
+  SOLID_STYLE,
+  button,
+  inputField,
+  labelChip,
+  menuInput,
+  menuPanel,
+  menuPopover,
+  menuRow,
+  menuScrollList,
+  switchControl,
+  toneLine,
+} from "@wyattjoh/herdr-ui";
+import type { ButtonStyle, Theme } from "@wyattjoh/herdr-ui";
 import { GLOBE_ICON, HARNESS_DIALOG } from "./look.ts";
-import { menuPopover, menuScrollList } from "./menu-popover.ts";
 import { harnessPolicyNotices, machineChoices, modelChoices } from "./model.ts";
 import type {
   DelegateHarness,
@@ -96,10 +111,6 @@ const HARNESS_LABELS: Readonly<Record<DelegateHarness, string>> = {
   claude: "Claude Code",
 };
 
-// A transparent fill, so a nav entry that is not selected keeps its layout without a color.
-const CLEAR = "#00000000";
-// A control that cannot be used right now keeps its place, dimmed.
-const INERT_OPACITY = 0.45;
 // A dim layer over the window behind the confirm.
 const SCRIM = "#00000099";
 
@@ -125,11 +136,7 @@ const SETTINGS = {
   rowAbout: 12.5,
   rowAboutLine: "18px",
   segmentText: 12,
-  switchWidth: 36,
-  switchHeight: 20,
-  switchKnob: 16,
   actionPaddingX: 12,
-  actionPaddingY: 5,
   actionRadius: 7,
   actionText: 13,
   menuMaxHeight: 240,
@@ -145,7 +152,7 @@ const SETTINGS = {
   confirmTitle: 15,
   windowRadius: 10,
   scopeMenuWidth: 220,
-  scopeLabelWidth: 180,
+  scopeTriggerWidth: 220,
   listIndent: 12,
   listPaddingY: 9,
   listText: 13.5,
@@ -191,38 +198,21 @@ const row = (t: Theme, id: string, title: string, about: string, control: Elemen
     )
     .child(control);
 
-// Finbar's settings switch: an accent track with a knob at the end when on. Without a handler it
-// is inert and dimmed.
+// Finbar's settings switch: herdr-ui's switch, named for its setting. Without a handler it is
+// inert and dimmed. Each handler flips the draft itself, so the switch's next value is not read.
 const settingsSwitch = (
   t: Theme,
   id: string,
+  label: string,
   checked: boolean,
-  onClick: ((cx: Context) => void) | undefined,
+  onToggle: ((cx: Context) => void) | undefined,
 ): Element =>
-  div()
-    .id(id)
-    .w(SETTINGS.switchWidth)
-    .h(SETTINGS.switchHeight)
-    .flex_none()
-    .rounded(SETTINGS.switchHeight / 2)
-    .p(2)
-    .bg(checked ? t.accent : t.hover)
-    .flex()
-    .when(checked, (el) => el.justify_end())
-    .when(onClick === undefined, (el) => el.opacity(INERT_OPACITY))
-    .when(onClick !== undefined, (el) =>
-      el.cursor_pointer().on_click((_event, cx) => {
-        cx.stop_propagation();
-        onClick!(cx);
-      }),
-    )
-    .child(
-      div()
-        .w(SETTINGS.switchKnob)
-        .h(SETTINGS.switchKnob)
-        .rounded(SETTINGS.switchKnob / 2)
-        .bg(checked ? t.accent_foreground : t.muted),
-    );
+  switchControl(t, {
+    id,
+    label,
+    checked,
+    ...(onToggle === undefined ? {} : { onChange: (_next: boolean, cx: Context) => onToggle(cx) }),
+  });
 
 // A setting that holds a list: its title and dim description, then one row per entry beneath.
 const section = (
@@ -286,7 +276,7 @@ const settingsEntryRow = (
 
 // The Default tag on the entry a single choice has picked, in the scope menu's Override style.
 const defaultBadge = (t: Theme, id: string): Element =>
-  div().id(id).flex_none().text_size(TEXT.label).text_color(t.accent).child("Default");
+  labelChip(t, { id, label: "Default", tone: t.accent, plain: true });
 
 // A single-choice entry's control: the Default tag on the chosen one, Make default on the rest.
 const defaultControl = (
@@ -296,37 +286,47 @@ const defaultControl = (
   onClick: ((cx: Context) => void) | undefined,
 ): Element => (chosen ? defaultBadge(t, id) : settingsAction(t, id, "Make default", onClick));
 
-// Finbar's settings action: a bordered raised button.
+// Finbar's settings action: herdr-ui's bordered raised button in the settings metrics. A press
+// stops at the action, so it never reaches what sits behind it.
+const SETTINGS_ACTION_STYLE: ButtonStyle = {
+  ...RAISED_STYLE,
+  border: "border",
+  height: SETTINGS.controlHeight,
+  paddingX: SETTINGS.actionPaddingX,
+  radius: SETTINGS.actionRadius,
+  textSize: SETTINGS.actionText,
+};
+
 const settingsAction = (
   t: Theme,
   id: string,
   label: string,
   onClick: ((cx: Context) => void) | undefined,
 ): Element =>
-  h_flex()
-    .id(id)
-    .gap(8)
-    .items_center()
-    .px(SETTINGS.actionPaddingX)
-    .py(SETTINGS.actionPaddingY)
-    .rounded(SETTINGS.actionRadius)
-    .border_1()
-    .border_color(t.border)
-    .bg(t.raised ?? t.selected)
-    .text_size(SETTINGS.actionText)
-    .text_color(onClick === undefined ? t.dim : t.foreground)
-    .when(onClick !== undefined, (el) =>
-      el
-        .cursor_pointer()
-        .hover((style) => style.bg(t.hover))
-        .on_click((_event, cx) => onClick!(cx))
-        .on_mouse_down("left", (_event, cx) => cx.stop_propagation()),
-    )
-    .child(div().flex_1().child(label));
+  button(t, {
+    id,
+    label,
+    style: SETTINGS_ACTION_STYLE,
+    ...(onClick === undefined ? {} : { onClick }),
+  }).when(onClick !== undefined, (el) =>
+    el.on_mouse_down("left", (_event, cx) => cx.stop_propagation()),
+  );
 
 // A footer button in Finbar's dialog style: raised, or solid for the one main action, or the
 // blocked color for a destructive one. Without a handler it is inert and dimmed, and an inert
 // main action drops back to the raised look so no bright button sits there doing nothing.
+const DIALOG_METRICS = {
+  height: SETTINGS.controlHeight,
+  paddingX: SETTINGS.buttonPaddingX,
+  radius: SETTINGS.actionRadius,
+  textSize: SETTINGS.buttonText,
+} as const;
+const DIALOG_STYLES: Readonly<Record<"plain" | "primary" | "destructive", ButtonStyle>> = {
+  plain: { ...RAISED_STYLE, ...DIALOG_METRICS },
+  primary: { ...SOLID_STYLE, ...DIALOG_METRICS },
+  destructive: { ...DANGER_STYLE, ...DIALOG_METRICS },
+};
+
 const dialogButton = (
   t: Theme,
   id: string,
@@ -334,51 +334,48 @@ const dialogButton = (
   onClick: ((cx: Context) => void) | undefined,
   tone: "plain" | "primary" | "destructive" = "plain",
 ): Element =>
-  div()
-    .id(id)
-    .flex_none()
-    .px(SETTINGS.buttonPaddingX)
-    .h(SETTINGS.controlHeight)
-    .flex()
-    .items_center()
-    .rounded(SETTINGS.actionRadius)
-    .text_size(SETTINGS.buttonText)
-    .when(tone === "primary" && onClick !== undefined, (el) =>
-      el.bg(t.solid).text_color(t.solid_foreground),
-    )
-    .when(tone === "destructive", (el) => el.bg(t.blocked).text_color(t.solid_foreground))
-    .when(tone === "plain" || (tone === "primary" && onClick === undefined), (el) =>
-      el.bg(t.raised ?? t.selected).text_color(onClick === undefined ? t.dim : t.foreground),
-    )
-    .when(onClick !== undefined, (el) =>
-      el
-        .cursor_pointer()
-        .hover((style) => style.opacity(0.85))
-        .on_click((_event, cx) => onClick!(cx)),
-    )
-    .child(label);
+  button(t, {
+    id,
+    label,
+    style: DIALOG_STYLES[tone === "primary" && onClick === undefined ? "plain" : tone],
+    ...(onClick === undefined ? {} : { onClick }),
+  });
 
 const policyInput = (t: Theme, id: string, state: InputState | undefined): Element =>
-  div()
-    .id(id)
-    .flex_1()
-    .min_w(0)
-    .h(SETTINGS.controlHeight)
-    .px(SETTINGS.actionPaddingX)
-    .flex()
-    .items_center()
-    .rounded(SETTINGS.actionRadius)
-    .border_1()
-    .border_color(t.border)
-    .bg(t.surface)
-    .when(state === undefined, (el) => el.opacity(INERT_OPACITY))
-    .when(state !== undefined, (el) =>
-      el.child(Input.new(state!).h_full().text_size(SETTINGS.segmentText)),
-    );
+  inputField(t, {
+    id,
+    height: SETTINGS.controlHeight,
+    paddingX: SETTINGS.actionPaddingX,
+    radius: SETTINGS.actionRadius,
+    background: t.surface,
+    ...(state === undefined
+      ? {}
+      : { input: Input.new(state).h_full().text_size(SETTINGS.segmentText) }),
+  });
 
-// A dim or failure line inside the model menu.
-const menuNote = (t: Theme, id: string, message: string, color: `#${string}`): Element =>
-  div().id(id).py(6).text_color(color).child(message);
+// A dim or failure line inside the model menu, wrapping rather than cut off.
+const menuNote = (t: Theme, id: string, message: string, failure: boolean): Element =>
+  toneLine(t, failure ? "danger" : "neutral", message, undefined, { wrap: true })
+    .id(id)
+    .py(6)
+    .text_color(failure ? t.blocked : t.dim);
+
+// A dropdown's trigger: the settings action naming its value, with a chevron after it. It has no
+// click of its own (the menu's Popover owns the press), so the live ink, pointer and hover go back
+// on here while it can be used; button() dims and stills a button without one.
+const menuTrigger = (t: Theme, id: string, label: string, editable: boolean): Element =>
+  button(t, {
+    id,
+    label,
+    trailingIcon: HERDR_ICONS.chevronDown,
+    truncateLabel: true,
+    style: SETTINGS_ACTION_STYLE,
+  }).when(editable, (el) =>
+    el
+      .text_color(t.foreground)
+      .cursor_pointer()
+      .hover((style) => style.bg(t.hover)),
+  );
 
 // A role's model picker: a bordered trigger naming the model, and a menu floating above the page
 // (a Popover, so it scrolls on its own and shifts nothing) with a filter field over the harness's
@@ -397,33 +394,9 @@ const roleModelPicker = (
   const open = model.modelMenu?.role === role.name && model.modelMenu.harness === harness;
   const selected = role.models[harness];
   const harnessLabel = HARNESS_LABELS[harness];
-  const trigger = h_flex()
-    .id(`${id}-trigger`)
+  const trigger = menuTrigger(t, `${id}-trigger`, selected ?? "Harness default", editable)
     .flex_none()
-    .w(SETTINGS.modelTriggerWidth)
-    .gap(8)
-    .items_center()
-    .px(SETTINGS.actionPaddingX)
-    .py(SETTINGS.actionPaddingY)
-    .rounded(SETTINGS.actionRadius)
-    .border_1()
-    .border_color(t.border)
-    .bg(t.raised ?? t.selected)
-    .text_size(SETTINGS.actionText)
-    .text_color(editable ? t.foreground : t.dim)
-    .when(editable, (el) => el.cursor_pointer().hover((style) => style.bg(t.hover)))
-    .child(
-      div()
-        .flex_1()
-        .min_w_0()
-        .truncate()
-        .child(selected ?? "Harness default"),
-    )
-    .child(
-      svg(HERDR_ICONS.chevronDown)
-        .size(SETTINGS.entryIcon - 3)
-        .text_color(t.dim),
-    );
+    .w(SETTINGS.modelTriggerWidth);
   if (!editable) return trigger;
   const query = open ? (model.modelFilterInput?.value() ?? "") : "";
   const needle = query.trim().toLowerCase();
@@ -441,13 +414,13 @@ const roleModelPicker = (
     });
   const status =
     catalogState.kind === "loading"
-      ? [menuNote(t, `${id}-loading`, "Loading models…", t.dim)]
+      ? [menuNote(t, `${id}-loading`, "Loading models…", false)]
       : catalogState.kind === "error"
-        ? [menuNote(t, `${id}-error`, catalogState.message, t.blocked)]
+        ? [menuNote(t, `${id}-error`, catalogState.message, true)]
         : options?.error
-          ? [menuNote(t, `${id}-error`, options.error, t.blocked)]
+          ? [menuNote(t, `${id}-error`, options.error, true)]
           : matches.length === 0 && !showDefault
-            ? [menuNote(t, `${id}-empty`, "No models match.", t.dim)]
+            ? [menuNote(t, `${id}-empty`, "No models match.", false)]
             : [];
   const menu = menuPanel(t, SETTINGS.modelMenuWidth, MENU.padding)
     .id(`${id}-options`)
@@ -632,7 +605,7 @@ const navEntry = (
     .rounded(SETTINGS.entryRadius)
     .cursor_pointer()
     .on_click((_event, cx) => click(cx))
-    .bg(on ? (t.raised ?? t.selected) : CLEAR)
+    .when(on, (el) => el.bg(t.raised ?? t.selected))
     .hover((style) => style.bg(t.raised ?? t.selected))
     .child(
       svg(icon)
@@ -652,41 +625,22 @@ const navEntry = (
 // The scope control's button: a bordered button at the pane's top right showing the scope shown.
 // It has no click of its own; the menu's Popover owns the press.
 const scopeTrigger = (t: Theme, model: HarnessPolicyEditorModel): Element =>
-  h_flex()
-    .id("harness-policy-scope-trigger")
+  menuTrigger(
+    t,
+    "harness-policy-scope-trigger",
+    model.scope === "global" ? "Global" : (model.domain ?? "Global"),
+    true,
+  )
     .flex_none()
-    .gap(8)
-    .items_center()
-    .px(SETTINGS.actionPaddingX)
-    .py(SETTINGS.actionPaddingY)
-    .rounded(SETTINGS.actionRadius)
-    .border_1()
-    .border_color(t.border)
-    .bg(t.raised ?? t.selected)
-    .text_size(SETTINGS.actionText)
-    .text_color(t.foreground)
-    .cursor_pointer()
-    .hover((style) => style.bg(t.hover))
-    .child(
-      div()
-        .max_w(SETTINGS.scopeLabelWidth)
-        .truncate()
-        .child(model.scope === "global" ? "Global" : (model.domain ?? "Global")),
-    )
-    .child(
-      svg(HERDR_ICONS.chevronDown)
-        .size(SETTINGS.entryIcon - 3)
-        .text_color(t.dim),
-    );
+    .max_w(SETTINGS.scopeTriggerWidth);
 
 // The Override tag beside a domain with its own saved policy, in the panel's tag style (the
 // answer cards' Recommended and Answered).
 const overrideBadge = (t: Theme, id: string): Element =>
-  div().id(id).flex_none().text_size(TEXT.label).text_color(t.accent).child("Override");
+  labelChip(t, { id, label: "Override", tone: t.accent, plain: true });
 
 // The scope menu, below its button: Global first with the globe, then every backlog domain, each
-// with an Override tag when it has its own policy. The check is drawn here rather than by
-// menuRow, so it stays at the far end after the tag.
+// with an Override tag when it has its own policy, before the check on the scope shown.
 const scopeMenu = (t: Theme, model: HarnessPolicyEditorModel): Element =>
   menuPanel(t, SETTINGS.scopeMenuWidth, MENU.padding)
     .id("harness-policy-scope-options")
@@ -712,26 +666,14 @@ const scopeMenu = (t: Theme, model: HarnessPolicyEditorModel): Element =>
                     .text_color(t.muted),
                 }
               : {}),
+            ...(name !== undefined && model.overrides.includes(name)
+              ? { trailing: overrideBadge(t, `harness-policy-scope-override-${name}`) }
+              : {}),
             selected: false,
+            checked: model.domain === name,
             onClick: (cx) =>
               name === undefined ? model.selectGlobal(cx) : model.selectDomain(name, cx),
           })
-            .when(name !== undefined && model.overrides.includes(name), (el) =>
-              el.child(overrideBadge(t, `harness-policy-scope-override-${name}`)),
-            )
-            .when(model.domain === name, (el) =>
-              el.child(
-                svg(HERDR_ICONS.check)
-                  .id(
-                    name === undefined
-                      ? "harness-policy-scope-check-global"
-                      : `harness-policy-scope-check-${name}`,
-                  )
-                  .size(MENU.icon)
-                  .flex_none()
-                  .text_color(t.foreground),
-              ),
-            )
             .role("menu_item")
             .set_position(index + 1, model.domains.length + 1),
         ),
@@ -826,24 +768,22 @@ const noticeRow = (t: Theme, notice: HarnessPolicyNotice): Element => {
             `${notice.domain} keeps ${reenableList(notice.harnesses, notice.machines)} enabled through its own override.`,
             true,
           ];
-  return div()
+  return toneLine(t, warning ? "danger" : "neutral", message, undefined, { wrap: true })
     .id(id)
     .py(SETTINGS.rowPaddingY)
     .text_size(SETTINGS.rowAbout)
     .line_height(SETTINGS.rowAboutLine)
-    .text_color(warning ? t.blocked : t.dim)
-    .child(message);
+    .text_color(warning ? t.blocked : t.dim);
 };
 
 // The failure line and its Reload button, inline in the pane.
 const failureRows = (t: Theme, message: string, model: HarnessPolicyEditorModel): Element[] => [
-  div()
+  toneLine(t, "danger", message, undefined, { wrap: true })
     .id("harness-policy-failure")
     .py(SETTINGS.rowPaddingY)
     .text_size(SETTINGS.rowAbout)
     .line_height(SETTINGS.rowAboutLine)
-    .text_color(t.blocked)
-    .child(message),
+    .text_color(t.blocked),
   h_flex()
     .id("harness-policy-reload-row")
     .pb(SETTINGS.rowPaddingY)
@@ -905,6 +845,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
         settingsSwitch(
           t,
           "harness-policy-inherit-toggle",
+          "Inherit global",
           inheriting,
           canEdit ? (cx) => model.setInherit(!draft.inherit, cx) : undefined,
         ),
@@ -927,6 +868,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
               settingsSwitch(
                 t,
                 `harness-policy-enabled-${harness}`,
+                HARNESS_LABELS[harness],
                 selection.enabled.includes(harness),
                 editable ? (cx) => model.toggle(harness, cx) : undefined,
               ),
@@ -936,7 +878,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
             t,
             "harness-policy-enabled-row-codex",
             "Codex",
-            settingsSwitch(t, "harness-policy-enabled-codex", false, undefined),
+            settingsSwitch(t, "harness-policy-enabled-codex", "Codex", false, undefined),
             "Unavailable",
           ),
         ],
@@ -1000,6 +942,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
             settingsSwitch(
               t,
               "harness-policy-machines-any",
+              "Any machine",
               anyMachine,
               editable ? (cx) => model.setAnyMachine(!anyMachine, cx) : undefined,
             ),
@@ -1012,6 +955,7 @@ const paneRows = (t: Theme, model: HarnessPolicyEditorModel): Element[] => {
               settingsSwitch(
                 t,
                 `harness-policy-machine-${name}`,
+                name,
                 machineOn(name),
                 editable && !anyMachine ? (cx) => model.toggleMachine(name, cx) : undefined,
               ),
