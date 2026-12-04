@@ -223,6 +223,7 @@ export const formatTable = (results: StepResult[]): string => {
 
 const root = resolve(import.meta.dir, "..");
 const herdrRoot = join(root, "plugins/coordinate/herdr");
+const toCodeRoot = join(root, "plugins/to-code");
 const bin = (name: string): string => join(root, "node_modules/.bin", name);
 const context: GitContext = { cwd: root, env: process.env };
 
@@ -345,16 +346,40 @@ export const herdrPlan = (ci: boolean, declarations: boolean): PlannedCommand[] 
   ];
 };
 
+const plannedStep = (planned: PlannedCommand, env: Env): Step => {
+  if ("skipped" in planned) {
+    const outcome: Outcome = { ok: true, skipped: planned.skipped, output: "" };
+    return { name: planned.name, run: async () => outcome };
+  }
+  return { name: planned.name, run: command(planned.argv, planned.cwd, env) };
+};
+
 const herdrSteps = (): Step[] => {
   const env = withoutGitLocation(process.env);
-  return herdrPlan(process.env.CI !== undefined, hasHerdrDeclarations()).map((planned) => {
-    if ("skipped" in planned) {
-      const outcome: Outcome = { ok: true, skipped: planned.skipped, output: "" };
-      return { name: planned.name, run: async () => outcome };
-    }
-    return { name: planned.name, run: command(planned.argv, planned.cwd, env) };
-  });
+  return herdrPlan(process.env.CI !== undefined, hasHerdrDeclarations()).map((planned) =>
+    plannedStep(planned, env),
+  );
 };
+
+/**
+ * The to-code Claude mod suite, `claude plugin test .` in its folder (its `test:mod`
+ * script). It needs the Claude Code CLI, which CI runners do not have, so there and
+ * wherever `claude` is not on PATH the step is skipped.
+ * @param ci Whether this is a CI run.
+ * @param claude Whether the `claude` CLI is on PATH.
+ */
+export const modPlan = (ci: boolean, claude: boolean): PlannedCommand => {
+  const name = "to-code mod test";
+  if (ci) return { name, skipped: "CI has no Claude Code" };
+  if (!claude) return { name, skipped: "claude is not on PATH" };
+  return { name, argv: ["claude", "plugin", "test", "."], cwd: toCodeRoot };
+};
+
+const modStep = (): Step =>
+  plannedStep(
+    modPlan(process.env.CI !== undefined, Bun.which("claude") !== null),
+    withoutGitLocation(process.env),
+  );
 
 const timed = async (step: Step): Promise<StepResult> => {
   const started = performance.now();
@@ -387,6 +412,7 @@ const main = async (): Promise<number> => {
   const heavy: Step[] = [
     { name: "test", run: command(["bun", "run", "test"], root, withoutGitLocation(process.env)) },
     ...herdrSteps(),
+    modStep(),
   ];
   for (const step of heavy) results.push(await timed(step));
 

@@ -8,6 +8,7 @@ import {
   emDashLines,
   formatTable,
   herdrPlan,
+  modPlan,
   type GitContext,
   newWarnings,
   parseAddedLines,
@@ -233,5 +234,34 @@ describe("herdrPlan", () => {
       true,
       true,
     ]);
+  });
+});
+
+describe("modPlan", () => {
+  it("runs claude plugin test in plugins/to-code off CI when claude is on PATH", () => {
+    const planned = modPlan(false, true);
+    expect(planned).toEqual({
+      name: "to-code mod test",
+      argv: ["claude", "plugin", "test", "."],
+      cwd: join(import.meta.dir, "../plugins/to-code"),
+    });
+  });
+
+  it("skips on CI, which has no Claude Code", () => {
+    expect(modPlan(true, true)).toEqual({
+      name: "to-code mod test",
+      skipped: "CI has no Claude Code",
+    });
+    expect(modPlan(true, false)).toEqual({
+      name: "to-code mod test",
+      skipped: "CI has no Claude Code",
+    });
+  });
+
+  it("skips when claude is not on PATH", () => {
+    expect(modPlan(false, false)).toEqual({
+      name: "to-code mod test",
+      skipped: "claude is not on PATH",
+    });
   });
 });

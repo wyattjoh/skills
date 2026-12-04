@@ -107,7 +107,8 @@ Mod constraints that `claude plugin validate` enforces:
 
 `claude plugin test` runs every `*.test.ts` under the plugin, so bun tests use the
 `.spec.ts` suffix. `bunfig.toml` ignores `plugins/*/tests/**` so `bun test` skips the mod
-tests. In a mod test, answer each op the plugin calls beneath it, wrapped in `value`:
+tests. `bun run verify` runs the to-code mod suite as its `to-code mod test` step, skipped in CI
+and when `claude` is not on PATH. In a mod test, answer each op the plugin calls beneath it, wrapped in `value`:
 `on("process.run", async () => ({ value: { exitCode: 0, stdout, stderr: "", ... } }))`.
 
 ## Checks
