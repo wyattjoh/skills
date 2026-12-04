@@ -1103,6 +1103,11 @@ test("the carousel keeps every question mounted and moves the stack in one fixed
     get(root, "answer-flow-speed-trigger").click,
     typeof get(root, "answer-flow-speed-popover").styles.on_open_change,
   ]).toEqual([undefined, "function"]);
+  // Without a click togglePill dims the pill; the trigger keeps its live ink, pointer and hover.
+  expect(get(root, "answer-flow-speed-trigger").styles).toMatchObject({
+    text_color: "#a3a3a3",
+    cursor_pointer: true,
+  });
   ctx.tick(599);
   expect(text(get(render(), "answer-flow-progress"))).toBe("Question 1 of 5");
   ctx.tick(600);
@@ -1148,6 +1153,10 @@ test("Slow 5 scales one whole transition and remains live during motion", async 
   get(root, "answer-flow-speed-option-slow-5").click!({}, ctx.cx);
   root = render();
   expect(view.answerFlowSpeed).toBe(5);
+  expect(get(root, "answer-flow-speed-trigger").styles).toMatchObject({
+    text_color: "#f5f5f5",
+    cursor_pointer: true,
+  });
   get(root, "answer-flow-card-i2").click!({}, ctx.cx);
   root = render();
   expect([
