@@ -53,6 +53,16 @@ const sandbox = (domain = "app") => {
 
 const log = (dir: string): string[] => g(dir, "log", "--format=%s").split("\n");
 
+/**
+ * Create the app wiki through the CLI, failing the test unless it answers with the wiki under the
+ * sandbox's state dir, so pages are never written against an empty path (the cwd).
+ */
+const appWiki = ({ state, run }: { state: string; run: (args: string[]) => Result }): string => {
+  const wiki = join(state, "wiki", "app");
+  expect(run(["wiki", "path"])).toEqual({ exit: 0, stdout: `${wiki}\n`, stderr: "" });
+  return wiki;
+};
+
 eachBackend("coordinate wiki path", () => {
   it("creates and git-initializes the domain wiki once and prints its path", () => {
     const { state, run } = sandbox();
@@ -128,8 +138,7 @@ const linted = () => {
   writeFileSync(join(root, "herdr", "x.toml"), "");
   expect(box.run(["start", "app"]).exit).toBe(0);
   expect(box.run(["backlog", "boundary", "add", repo]).exit).toBe(0);
-  const wiki = box.run(["wiki", "path"]).stdout.trim();
-  return { ...box, repo, root, wiki };
+  return { ...box, repo, root, wiki: appWiki(box) };
 };
 
 eachBackend("coordinate wiki lint", () => {
@@ -813,8 +822,9 @@ eachBackend("coordinate wiki list and show", () => {
   }, 30_000);
 
   it("lists pages in index order with their frontmatter and the last lint, from outside a terminal", () => {
-    const { state, env, run } = sandbox();
-    const wiki = run(["wiki", "path"]).stdout.trim();
+    const box = sandbox();
+    const { state, env, run } = box;
+    const wiki = appWiki(box);
     writeFileSync(
       join(wiki, "index.md"),
       "# app wiki\n\n## problem\n\n- [[zeta]]: z\n\n## subsystem\n\n- [[alpha]]: a\n",
