@@ -24,7 +24,8 @@ export const stalePath = (stateDir: string, domain: string): string =>
 
 /**
  * Record that this watcher is exiting stale, before it reports so, so a watcher that lingers after
- * its notice is not mistaken for a running one.
+ * its notice is not mistaken for a running one. Best effort: a failed write never holds back the
+ * stale notice.
  * @param stateDir State dir.
  * @param domain Domain.
  * @param pid This process.
@@ -34,10 +35,10 @@ export const markStale = Effect.fn("markStale")(function* (
   domain: string,
   pid: number,
 ) {
-  yield* Effect.promise(async () => {
+  yield* Effect.tryPromise(async () => {
     await mkdir(join(stateDir, "watch"), { recursive: true });
     await writeFile(stalePath(stateDir, domain), `${pid}\n`);
-  });
+  }).pipe(Effect.ignore);
 });
 
 /**

@@ -7,7 +7,8 @@ import { watcherInfo } from "./watch-terminal.ts";
 /**
  * The line a coordinator's command shows when its domain has live delegates and no watcher, or
  * undefined. Only a terminal labelled coordinator gets one, for its own domain. The delegate listing
- * runs only when no watcher holds the pid file; any failure of the check reads as no banner.
+ * runs only when no watcher holds the pid file or the holder marked itself stale; any failure of
+ * the check reads as no banner.
  * @param config Config.
  * @param env Environment (`HC_TERMINAL_ID`).
  * @returns The banner line, or undefined.
@@ -19,7 +20,8 @@ export const watcherBanner = Effect.fn("watcherBanner")(
     const own = yield* hc.get(address);
     const domain = own?.labels[L.role] === "coordinator" ? own.labels[L.domain] : undefined;
     if (!domain) return undefined;
-    if ((yield* watcherInfo(config, domain)).state !== "missing") return undefined;
+    const { state } = yield* watcherInfo(config, domain);
+    if (state !== "missing" && state !== "stale") return undefined;
     const listed = yield* hc.list([`${L.domain}=${domain}`]);
     const live = listed.filter((terminal) => terminal.live && terminal.address !== address);
     if (live.length === 0) return undefined;

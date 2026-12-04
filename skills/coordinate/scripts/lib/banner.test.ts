@@ -92,6 +92,24 @@ eachBackend("watcher-down banner", () => {
     ]);
   }, 30_000);
 
+  it("shows while the watcher holding the pid file marked itself stale", async () => {
+    const state = await domain();
+    const watcher = Bun.spawn(
+      ["bun", "-e", "setTimeout(() => {}, 60_000)", "coordinate", "watch"],
+      {
+        env: process.env,
+        stdout: "ignore",
+        stderr: "ignore",
+      },
+    );
+    children.push(watcher);
+    mkdirSync(join(state, "watch"), { recursive: true });
+    writeFileSync(join(state, "watch", "app.pid"), `${watcher.pid}\n`);
+    writeFileSync(join(state, "watch", "app.stale"), `${watcher.pid}\n`);
+    const env = cliEnv(state, COORDINATOR, undefined, {}, members([self, delegate]));
+    expect(run(env, SHOW).stderr).toBe(BANNER);
+  }, 30_000);
+
   it("is absent from a delegate terminal, item answer and watch", async () => {
     const state = await domain();
     const listing = members([self, delegate]);

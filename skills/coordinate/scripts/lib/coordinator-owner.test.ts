@@ -188,6 +188,20 @@ describe("coordinator ownership", () => {
     expect(box.writes()).toEqual([]);
   });
 
+  it("does not renew a lapsed lease for a holder terminal that is no longer a coordinator", async () => {
+    const box = await sandbox();
+    const holder = { machine: FAKE_CORE, address: incumbent };
+    await Effect.runPromise(
+      takeLease(stateStore(box.config.stateDir), domain, holder, Date.now() - LEASE_TTL_MS - 1_000),
+    );
+    box.addressLabels[incumbent] = {};
+    const before = box.snapshot();
+    const error = await failureOf(resumeWatcher(box.config, domain, incumbent), box.fake.layer);
+    expect(message(error)).toBe(`owner ${incumbent} is not a live coordinator for ${domain}`);
+    expect(box.snapshot()).toBe(before);
+    expect(box.writes()).toEqual([]);
+  });
+
   it("names another holder's expired lease as expired on resume", async () => {
     const box = await sandbox();
     const store = stateStore(box.config.stateDir);
