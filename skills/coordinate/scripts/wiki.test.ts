@@ -15,8 +15,16 @@ import {
 import { keys } from "./lib/state-store.ts";
 
 const made: string[] = [];
+// Every page goes under a fixture's temp dir; a wiki path that resolved to "" once wrote pages
+// into the checkout running the tests, so the file ends by checking that dir is unchanged.
+const runDir = process.cwd();
+const runDirBefore = readdirSync(runDir).toSorted();
 afterAll(() => {
   for (const path of made) rmSync(path, { recursive: true, force: true });
+  const added = readdirSync(runDir)
+    .filter((name) => !runDirBefore.includes(name))
+    .toSorted();
+  if (added.length > 0) throw new Error(`wiki tests wrote into ${runDir}: ${added.join(", ")}`);
 });
 
 const cli = process.env.COORDINATE_CLI ?? join(import.meta.dir, "coordinate.ts");
