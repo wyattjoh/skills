@@ -2,6 +2,7 @@
 
 export type AnswerFlow = {
   domain: string;
+  sendImmediately: boolean;
   ids: string[];
   current: number;
   answered: string[];
@@ -84,6 +85,7 @@ export const startAnswerFlow = (
   queued: readonly string[] = [],
 ): AnswerFlow => ({
   domain,
+  sendImmediately: ids.length === 1,
   ids: [...ids],
   current: Math.max(0, ids.indexOf(selected)),
   answered: ids.filter((id) => queued.includes(id)),

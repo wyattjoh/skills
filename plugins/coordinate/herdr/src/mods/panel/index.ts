@@ -1091,6 +1091,7 @@ export default class Panel extends View {
     let next = repaired;
     const currentId = next.ids[next.current];
     if (
+      !next.sendImmediately &&
       currentId !== undefined &&
       !next.answered.includes(currentId) &&
       stateOf(currentId) === "missing"
@@ -1876,12 +1877,13 @@ export default class Panel extends View {
       cx.notify();
       return;
     }
-    if (!this.answerFlowReady(flow.domain, flow.ids)) return;
+    if (!flow.sendImmediately && !this.answerFlowReady(flow.domain, flow.ids)) return;
     let nextAction = action;
     let targetFlow: AnswerFlow | undefined;
     // Moving on from a question with a queued answer leaves it queued rather than skipping it.
     const queued = this.queueFor(flow.domain).some((entry) => entry.id === flow.ids[flow.current]);
-    if (action === "skipped" && queued) targetFlow = stepAnswerFlow(flow);
+    if (action === "skipped" && flow.sendImmediately) nextAction = "exit";
+    else if (action === "skipped" && queued) targetFlow = stepAnswerFlow(flow);
     else if (action === "answered" || action === "skipped")
       targetFlow = advanceAnswerFlow(flow, action);
     else if (action === "back") {
@@ -2088,10 +2090,10 @@ export default class Panel extends View {
           : open.draft.note;
     const note = noteText.trim() || undefined;
     const { key } = open.draft;
-    // In the flow, Answer queues the answer and moves on; Send all and back records the queue.
     const domain = this.domain;
-    if (this.answerFlow?.domain === domain) {
-      if (this.answerSending !== undefined) return;
+    const flow = this.answerFlow?.domain === domain ? this.answerFlow : undefined;
+    if (flow !== undefined && this.answerSending !== undefined) return;
+    if (flow?.sendImmediately === false) {
       const { choice, discuss, text, note: draftNote } = open.draft;
       this.setQueue(
         domain,
@@ -2134,14 +2136,19 @@ export default class Panel extends View {
       if (this.draft?.key !== key) return;
       if (error === undefined) {
         this.clearDraft();
+        if (flow !== undefined) {
+          this.forgetQueued(domain, [open.flowId]);
+          if (this.answerFlow?.domain === domain && this.target() === domain)
+            this.leaveAnswerFlow(task);
+        }
         this.load(task, true);
       } else this.draft = { ...this.draft, busy: false, error };
       task.notify();
     });
   }
 
-  // Dismiss the open question's item from the answer flow: the CLI closes it as dismissed, and the
-  // flow then drops its card like one answered elsewhere. A refusal shows inline and stays.
+  // The CLI closes a dismissed item. The single-question flow exits; the carousel drops its card.
+  // A refusal shows inline and stays.
   dismissAnswerFlowItem(cx: Context) {
     const open = this.answering();
     if (
@@ -2182,7 +2189,7 @@ export default class Panel extends View {
       if (error === undefined) {
         this.forgetQueued(domain, [...clearIds]);
         const flow = this.answerFlow;
-        if (flow?.domain === domain) {
+        if (flow?.domain === domain && !flow.sendImmediately) {
           const ids = flow.ids.filter((id) => !clearIds.has(id));
           const currentId = flow.ids[flow.current];
           const current =
@@ -2198,6 +2205,7 @@ export default class Panel extends View {
           };
         }
         this.clearDraft();
+        if (flow?.domain === domain && flow.sendImmediately) this.leaveAnswerFlow(task);
         this.load(task, true);
       } else this.draft = { ...this.draft, busy: false, error };
       task.notify();
@@ -2294,14 +2302,16 @@ export default class Panel extends View {
         expandedHeight: sizes?.expanded?.height,
       };
     });
-    const summarySizes = this.answerFlowCardSizes.get(this.flowCardSizeKey(flow.domain, "done"));
-    cards.push({
-      id: "done",
-      item: undefined,
-      kind: "summary" as const,
-      compactHeight: summarySizes?.compact?.height,
-      expandedHeight: summarySizes?.expanded?.height,
-    });
+    if (!flow.sendImmediately) {
+      const summarySizes = this.answerFlowCardSizes.get(this.flowCardSizeKey(flow.domain, "done"));
+      cards.push({
+        id: "done",
+        item: undefined,
+        kind: "summary",
+        compactHeight: summarySizes?.compact?.height,
+        expandedHeight: summarySizes?.expanded?.height,
+      });
+    }
     const motion = this.answerFlowMotion;
     const counts = motion?.targetFlow ?? flow;
     const queue = this.queueFor(flow.domain);
@@ -2309,13 +2319,14 @@ export default class Panel extends View {
       domain: flow.domain,
       home: home(),
       links: this.idLinks(flow.domain, doc),
+      sendImmediately: flow.sendImmediately,
       cards,
       currentIndex: flow.current,
       viewport:
         this.answerFlowViewport?.domain === flow.domain
           ? { width: this.answerFlowViewport.width, height: this.answerFlowViewport.height }
           : undefined,
-      ready: this.answerFlowReady(flow.domain, flow.ids),
+      ready: flow.sendImmediately || this.answerFlowReady(flow.domain, flow.ids),
       motion:
         motion === undefined
           ? undefined

@@ -630,7 +630,7 @@ test("separates asked items from status groups and keeps each item row unique", 
   ]);
 });
 
-test("answers a finding ask from Waiting on you through the finding CLI", async () => {
+test("sends a lone finding answer from Waiting on you through the finding CLI", async () => {
   focusDomain("alpha");
   const original = withFindings();
   const ask = {
@@ -652,13 +652,10 @@ test("answers a finding ask from Waiting on you through the finding CLI", async 
   host.files.set(DOC, JSON.stringify(backlog));
   const { ctx, view, render } = await mount();
   get(render(), "waiting-ask-a1").click!({}, ctx.cx);
-  measureFlow(render(), ctx.cx, render, [{ id: "f2", expandedHeight: 240 }]);
   get(render(), "answer-flow-ask-f2-option-1").click!({}, ctx.cx);
   get(render(), "answer-flow-ask-f2-answer-submit").click!({}, ctx.cx);
-  ctx.tick(600);
   await settle();
-  get(render(), "answer-flow-send").click!({}, ctx.cx);
-  await settle();
+  expect(ids(render(), "answer-flow-footer")).toEqual([]);
 
   expect(host.execs.filter(({ args }) => args.includes("answer"))).toEqual([
     {
@@ -1541,44 +1538,53 @@ test("the done summary follows adjacent cards without reserving footer space", a
   expect(trail(root)).toBe("⌂ › alpha › Questions");
 });
 
-test("the last answer queues and stays on the summary; Send all and back records it and returns", async () => {
+test("a lone answer sends at once, keeps the draft on refusal, and returns on retry", async () => {
   focusDomain("alpha");
-  let backlog = withManyAsks(1);
+  const backlog = withManyAsks(1);
   host.files.set(DOC, JSON.stringify(backlog));
+  let refuse = true;
+  useRenderer({
+    herdr: {
+      exec: (command: string, args: string[] = []) => {
+        host.execs.push({ command, args });
+        if (!args.includes("answer")) return { code: 0, stdout: "alpha\0", stderr: "" };
+        if (refuse) return { code: 1, stdout: "", stderr: "refused: try again\n" };
+        host.files.set(DOC, JSON.stringify(recordAnswer(backlog, "i1", "No")));
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    },
+  });
   const { ctx, view, render } = await mount();
+  const invocation = {
+    command: "/usr/bin/env",
+    args: answerArgs("i1", "No", undefined, expectedAsk("Question 1?")),
+  };
   get(render(), "item-i1").click!({}, ctx.cx);
-  let root = measureFlow(render(), ctx.cx, render, [{ id: "i1", expandedHeight: 248 }]);
-  expect(ids(root, "answer-flow-footer")).toEqual([]);
+  let root = render();
+  expect(ids(root, "answer-flow-card-")).toEqual(["answer-flow-card-i1"]);
+  expect(ids(root, "answer-flow-queue-page")).toEqual([]);
+  expect(ids(root, "answer-flow-carousel")).toEqual([]);
+  expect(ids(root, "answer-flow-progress")).toEqual([]);
+  expect(ids(root, "answer-flow-send")).toEqual([]);
+  expect(text(get(root, "answer-flow-speed-trigger"))).toBe("Speed: Normal");
+  expect(get(root, "answer-flow-card-i1").styles.flex_1).toBe(true);
+  expect(get(root, "answer-flow-body-i1").styles.overflow_y_scroll).toBe(true);
   get(root, "answer-flow-ask-i1-option-1").click!({}, ctx.cx);
   get(render(), "answer-flow-ask-i1-answer-submit").click!({}, ctx.cx);
   await settle();
   root = render();
-  expect(host.execs).toEqual([]);
-  expect(view.answerFlowMotion?.action).toBe("answered");
-  expect(ctx.timers.at(-1)?.ms).toBe(600);
-  expect(get(root, "answer-flow-send").click).toBe(undefined);
+  expect(host.execs.filter(({ args }) => args.includes("answer"))).toEqual([invocation]);
+  expect(view.answerFlowMotion).toBe(undefined);
+  expect(ids(root, "answer-flow-progress")).toEqual([]);
+  expect(text(get(root, "answer-flow-ask-i1-answer-error"))).toBe("refused: try again");
+  expect(ids(root, "answer-flow-footer")).toEqual([]);
 
-  ctx.tick(600);
+  refuse = false;
+  get(root, "answer-flow-ask-i1-answer-submit").click!({}, ctx.cx);
   await settle();
-  root = render();
-  expect(ids(root, "screen-answer-flow")).toEqual(["screen-answer-flow"]);
-  expect(text(get(root, "answer-flow-progress"))).toBe("Done");
-  expect(text(get(root, "answer-flow-detail-done-count"))).toBe("1 queued, 0 answered, 0 skipped.");
-  expect(
-    get(root, "answer-flow-queue-page").children.map((child) => (child as Node).styles.id),
-  ).toEqual(["answer-flow-header-alpha", "answer-flow-carousel", "answer-flow-footer"]);
-  expect(text(get(root, "answer-flow-send-row"))).toBe("1 queued Send all and back");
-  expect(text(get(root, "answer-flow-send"))).toBe("Send all and back");
-
-  backlog = recordAnswer(backlog, "i1", "No");
-  host.files.set(DOC, JSON.stringify(backlog));
-  get(root, "answer-flow-send").click!({}, ctx.cx);
-  await settle();
-  expect(host.execs).toEqual([
-    {
-      command: "/usr/bin/env",
-      args: answerArgs("i1", "No", undefined, expectedAsk("Question 1?")),
-    },
+  expect(host.execs.filter(({ args }) => args.includes("answer"))).toEqual([
+    invocation,
+    invocation,
   ]);
   expect(view.answerQueues.size).toBe(0);
   expect(view.answerFlowMotion?.action).toBe("exit");
@@ -1611,10 +1617,14 @@ test("the last answer queues and stays on the summary; Send all and back records
   await settle();
   root = render();
   get(root, "item-i2").click!({}, ctx.cx);
-  root = measureFlow(render(), ctx.cx, render, [{ id: "i2", expandedHeight: 176 }]);
-  expect(text(get(root, "answer-flow-progress"))).toBe("Question 1 of 1");
+  root = render();
+  expect(ids(root, "answer-flow-card-")).toEqual(["answer-flow-card-i2"]);
   expect(view.answerFlow?.answered).toEqual([]);
-  expect(ids(root, "answer-flow-footer")).toEqual([]);
+  get(root, "answer-flow-ask-i2-answer-skip").click!({}, ctx.cx);
+  expect(view.answerFlowMotion?.action).toBe("exit");
+  ctx.tick(600);
+  await settle();
+  expect(ids(render(), "screen-answer-flow")).toEqual([]);
 });
 
 test("answers two carousel questions on the same record using their own ask IDs", async () => {
@@ -6484,6 +6494,38 @@ test("a question cleared while the flow is not looking is dropped before a skip 
   ]);
 });
 
+test("a flow opened with multiple questions still batches when only one remains", async () => {
+  const { ctx, view, render, backlog } = await flowSetup(2);
+
+  host.files.set(DOC, JSON.stringify(recordAnswer(backlog, "i2", "No")));
+  backlogWatch()!.fire([DOC]);
+  await settle();
+  expect(view.answerFlow?.ids).toEqual(["i1"]);
+
+  get(render(), "answer-flow-ask-i1-option-1").click!({}, ctx.cx);
+  get(render(), "answer-flow-ask-i1-answer-submit").click!({}, ctx.cx);
+  ctx.tick(600);
+  await settle();
+
+  expect(host.execs.filter(({ args }) => args.includes("answer"))).toEqual([]);
+  const batch = render();
+  expect(ids(batch, "answer-flow-queue-page")).toEqual(["answer-flow-queue-page"]);
+  expect(flowCardIds(batch)).toEqual(["answer-flow-card-i1", "answer-flow-card-done"]);
+  expect(text(get(batch, "answer-flow-send-row"))).toBe("1 queued Send all and back");
+  expect(ids(batch, "answer-flow-send")).toEqual(["answer-flow-send-row", "answer-flow-send"]);
+
+  press(batch, "crumb-domain-alpha", ctx.cx);
+  ctx.tick(600);
+  await settle();
+  get(render(), "item-i1").click!({}, ctx.cx);
+  expect(view.queueFor("alpha").map(({ id }) => id)).toEqual(["i1"]);
+  const single = render();
+  expect(flowCardIds(single)).toEqual(["answer-flow-card-i1"]);
+  expect(ids(single, "answer-flow-queue-page")).toEqual([]);
+  expect(ids(single, "answer-flow-footer")).toEqual([]);
+  expect(ids(single, "answer-flow-send")).toEqual([]);
+});
+
 test("answering the current question keeps it, even when the document already shows it answered", async () => {
   const { ctx, view, render, backlog } = await flowSetup(3);
 
@@ -6703,6 +6745,24 @@ test("Dismiss closes the item through the CLI with the exact arguments, then the
     "answer-flow-card-done",
   ]);
   expect(text(get(render(), "answer-flow-progress"))).toBe("Question 1 of 2");
+});
+
+test("dismissing the lone question returns to the domain without a summary", async () => {
+  focusDomain("alpha");
+  const backlog = withManyAsks(1);
+  host.files.set(DOC, JSON.stringify(backlog));
+  const { ctx, view, render } = await mount();
+  get(render(), "item-i1").click!({}, ctx.cx);
+  host.files.set(DOC, JSON.stringify(close(backlog, "i1", true)));
+  get(render(), "answer-flow-ask-i1-answer-dismiss").click!({}, ctx.cx);
+  await settle();
+
+  expect(view.answerFlowMotion?.action).toBe("exit");
+  expect(ids(render(), "answer-flow-card-")).toEqual(["answer-flow-card-i1"]);
+  ctx.tick(600);
+  await settle();
+  expect(ids(render(), "screen-answer-flow")).toEqual([]);
+  expect(trail(render())).toBe("⌂ › alpha");
 });
 
 test("a refused Dismiss shows the CLI's message inline and stays on the question", async () => {

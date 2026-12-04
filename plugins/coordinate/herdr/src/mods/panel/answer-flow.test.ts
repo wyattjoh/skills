@@ -64,6 +64,7 @@ describe("answer flow", () => {
 
     expect(flow).toEqual({
       domain: "demo",
+      sendImmediately: false,
       ids: ["i1", "i2", "i3"],
       current: 1,
       answered: [],
@@ -333,7 +334,7 @@ describe("dropping questions answered outside the flow", () => {
     const flow = startAnswerFlow("demo", ["i1", "i2", "i3"], "i1");
 
     expect(dropClearedQuestions(flow, states(["i2"]))).toEqual({
-      flow: { domain: "demo", ids: ["i1", "i3"], current: 0, answered: [], skipped: [] },
+      flow: { ...flow, ids: ["i1", "i3"] },
       dropped: ["i2"],
     });
   });

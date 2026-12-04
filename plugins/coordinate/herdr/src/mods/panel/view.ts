@@ -331,6 +331,7 @@ export type AnswerFlowMotion = {
 
 export type AnswerFlowModel = {
   domain: string;
+  sendImmediately: boolean;
   // The user's home folder, shown as ~ at the start of a displayed path; "" when unknown.
   home: string;
   links: IdLinks;
@@ -2213,15 +2214,18 @@ const flowHeader = (t: Theme, flow: AnswerFlowModel): Element =>
     .px(PANEL.padding)
     .gap(CARD.headerGap)
     .items_center()
-    .child(
-      div()
-        .id("answer-flow-progress")
-        .flex_1()
-        .min_w_0()
-        .font_semibold()
-        .text_size(TEXT.body)
-        .text_color(t.foreground)
-        .child(flow.done ? "Done" : `Question ${flow.position} of ${flow.total}`),
+    .when(flow.sendImmediately, (el) => el.justify_end())
+    .when(!flow.sendImmediately, (el) =>
+      el.child(
+        div()
+          .id("answer-flow-progress")
+          .flex_1()
+          .min_w_0()
+          .font_semibold()
+          .text_size(TEXT.body)
+          .text_color(t.foreground)
+          .child(flow.done ? "Done" : `Question ${flow.position} of ${flow.total}`),
+      ),
     )
     .child(flowSpeedSelector(t, flow));
 
@@ -2688,15 +2692,67 @@ const flowFooter = (t: Theme, flow: AnswerFlowModel): Element =>
         ),
     );
 
-const answerFlowScreen = (t: Theme, flow: AnswerFlowModel): Element =>
-  v_flex()
-    .id("answer-flow-queue-page")
+const singleAnswerFlowCard = (
+  t: Theme,
+  flow: AnswerFlowModel,
+  question: AnswerFlowCardModel,
+): Element => {
+  const { id } = question;
+  return card(t, `answer-flow-card-${id}`)
+    .flex_1()
+    .min_h_0()
+    .min_w_0()
+    .bg(role(t, ANSWER_FLOW_OUTLINE.cardSurface))
+    .opacity(
+      flow.motion?.exiting ? 0 : flow.answer?.draft.busy ? ANSWER_CAROUSEL.disabledOpacity : 1,
+    )
+    .transition("opacity", flowTransition(flow))
+    .child(flowCardHeader(t, question, `answer-flow-header-${id}`))
+    .child(
+      v_flex()
+        .id(`answer-flow-body-${id}`)
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .child(
+          flowExpandedBody(
+            t,
+            flow,
+            question,
+            `answer-flow-expanded-content-${id}`,
+            `answer-flow-detail-${id}`,
+            `answer-flow-ask-${id}`,
+            false,
+          ),
+        ),
+    );
+};
+
+const answerFlowScreen = (t: Theme, flow: AnswerFlowModel): Element => {
+  const question = flow.cards[0];
+  return v_flex()
+    .id(flow.sendImmediately ? "answer-flow-single-page" : "answer-flow-queue-page")
     .flex_1()
     .min_h_0()
     .min_w_0()
     .child(flowHeader(t, flow))
-    .child(answerFlowCarousel(t, flow))
-    .when(flow.queuedCount > 0, (el) => el.child(flowFooter(t, flow)));
+    .when(flow.sendImmediately && question !== undefined, (el) =>
+      el.child(
+        v_flex()
+          .id("answer-flow-single-body")
+          .flex_1()
+          .min_h_0()
+          .px(PANEL.padding)
+          .py(PANEL.sectionGap)
+          .child(singleAnswerFlowCard(t, flow, question!)),
+      ),
+    )
+    .when(!flow.sendImmediately, (el) =>
+      el
+        .child(answerFlowCarousel(t, flow))
+        .when(flow.queuedCount > 0, (page) => page.child(flowFooter(t, flow))),
+    );
+};
 
 // Policy text wraps, so use the package's card pieces instead of fixed-height groupBlock.
 const policiesPage = (t: Theme, backlog: Backlog, model: PanelModel): Element => {
