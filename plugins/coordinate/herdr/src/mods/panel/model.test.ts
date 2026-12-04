@@ -406,6 +406,7 @@ test("attentionForDomain counts open asks, queued launches, and deduplicated don
       ["i2", [row("finished", live("done"))]],
       ["i3", [row("closed", live("done"))]],
     ]),
+    byRetro: new Map(),
     unfiled: [row("finished", live("idle"), "terminal")],
   };
   expect(

@@ -10,6 +10,7 @@ import {
   fileDelegate,
   retroOf,
 } from "./backlog-store/ops.ts";
+import { joinDelegates, summarizeFleetAttention } from "./backlog-store/attention.ts";
 import { renderBacklog, renderRetro } from "./backlog-store/render.ts";
 import { type Backlog, type DelegateRef, validateBacklog } from "./backlog-store/schema.ts";
 import { shapeBacklog } from "./backlog-view.ts";
@@ -266,6 +267,57 @@ describe("retro sessions", () => {
       ok: false,
       errors: ["retros[0].delegate session s-impl is also filed under an item"],
     });
+  });
+});
+
+const live = (address: string, session: string) => ({
+  address,
+  name: `agent-${address}`,
+  state: "live",
+  status: "idle",
+  labels: { "fleet.domain": "app", "fleet.session": session },
+});
+
+describe("retro delegates in the join", () => {
+  it("files a live retro delegate under its retro, not unfiled, and counts no attention for it", () => {
+    const backlog = withRetro();
+    const terminals = [live("t2", "s-retro")];
+    expect(joinDelegates(backlog, terminals, new Map(), "app")).toEqual({
+      byItem: new Map([
+        [
+          "i1",
+          [{ source: "ref", key: "s-impl", name: "fix-a", depth: 0, state: { kind: "gone" } }],
+        ],
+      ]),
+      byRetro: new Map([
+        [
+          "r1",
+          [
+            {
+              source: "ref",
+              key: "s-retro",
+              name: "retro-fix-a",
+              depth: 0,
+              state: { kind: "live", status: "idle" },
+            },
+          ],
+        ],
+      ]),
+      unfiled: [],
+    });
+    const summary = summarizeFleetAttention(
+      [{ domain: "app", backlog, queued: [], ended: new Map(), unreachable: [] }],
+      terminals,
+    );
+    expect(summary.counts).toEqual({ asks: 0, delegates: 0, queued: 0, unreachable: 0 });
+  });
+
+  it("still counts the same idle terminal as an unfiled delegate when no retro files it", () => {
+    const summary = summarizeFleetAttention(
+      [{ domain: "app", backlog: reviewed(), queued: [], ended: new Map(), unreachable: [] }],
+      [live("t2", "s-retro")],
+    );
+    expect(summary.counts.delegates).toBe(1);
   });
 });
 

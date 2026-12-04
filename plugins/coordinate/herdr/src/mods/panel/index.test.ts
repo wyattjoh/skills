@@ -7267,7 +7267,7 @@ test("opens the Retros page from the Lists card, newest first, with linked subje
     "retro-r1",
   ]);
   expect(text(get(root, "retro-r2"))).toBe(
-    "r2 retro-other Running Reviews session s-other Reason: every-5th",
+    "r2 retro-other Running gone Reviews session s-other Reason: every-5th",
   );
   expect(markdownOf(root, "retro-subject-r1")).toBe(
     "Reviews [i1](coordinate-panel:i1)\\, session s\\-impl",
@@ -7282,6 +7282,21 @@ test("opens the Retros page from the Lists card, newest first, with linked subje
   await settle();
   root = render();
   expect(trail(root)).toBe("⌂ › alpha › Wiki › poll-interval");
+});
+
+test("shows a live retro delegate on its retro row, never under Unfiled delegates", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withRetros()));
+  host.terminals.push(agent("t2", "s-retro-2", "idle", { name: "retro-other" }));
+  const { ctx, render } = await mount();
+  expect(ids(render(), "unfiled")).toEqual([]);
+  openPage(render(), "retros", ctx.cx);
+  const root = render();
+  expect([
+    text(get(root, "retro-delegate-r2")),
+    get(root, "retro-delegate-r2").styles.text_color,
+    text(get(root, "retro-delegate-r1")),
+  ]).toEqual(["idle", "#737373", "gone"]);
 });
 
 test("shows None on the Retros page of a backlog from before retros", async () => {

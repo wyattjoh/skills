@@ -3321,7 +3321,8 @@ export default class Panel extends View {
 
   // The document's delegates joined to the terminals live now.
   delegates(domain: string | undefined, doc: DocumentState): DelegateJoin {
-    if (domain === undefined || doc.kind !== "loaded") return { byItem: new Map(), unfiled: [] };
+    if (domain === undefined || doc.kind !== "loaded")
+      return { byItem: new Map(), byRetro: new Map(), unfiled: [] };
     return joinDelegates(doc.backlog, terminals(), this.ended, domain);
   }
 

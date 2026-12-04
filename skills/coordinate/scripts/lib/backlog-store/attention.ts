@@ -29,8 +29,15 @@ export type DelegateRow = {
   machine?: string;
 };
 
-/** Delegate rows grouped by their backlog item and unfiled domain terminals. */
-export type DelegateJoin = { byItem: ReadonlyMap<string, DelegateRow[]>; unfiled: DelegateRow[] };
+/**
+ * Delegate rows grouped by their backlog item, by their retro, and unfiled domain terminals. A
+ * retro's delegate is filed (never unfiled) and adds no attention.
+ */
+export type DelegateJoin = {
+  byItem: ReadonlyMap<string, DelegateRow[]>;
+  byRetro: ReadonlyMap<string, DelegateRow[]>;
+  unfiled: DelegateRow[];
+};
 /** Readable ended delegate records, by session and optional end date. */
 export type EndedRecords = ReadonlyMap<string, string | null>;
 
@@ -79,10 +86,11 @@ const terminalName = (terminal: Terminal): string =>
     ? terminal.name
     : String(terminal.address);
 
-/** Collect each delegate session named by a backlog, in document order. */
+/** Collect each delegate session named by a backlog, items' then retros', in document order. */
 export const referencedSessions = (backlog: Backlog): string[] => {
   const seen = new Set<string>();
   for (const item of backlog.items) for (const ref of item.delegates) seen.add(ref.session);
+  for (const retro of backlog.retros ?? []) seen.add(retro.delegate.session);
   return [...seen];
 };
 
@@ -92,7 +100,7 @@ export const referencedSessions = (backlog: Backlog): string[] => {
  * @param terminals Live terminal records from Herdr.
  * @param ended Readable ended records keyed by session.
  * @param domain The domain being summarized.
- * @returns The delegate rows for each item and any unfiled rows.
+ * @returns The delegate rows for each item and each retro, and any unfiled rows.
  */
 export const joinDelegates = (
   backlog: Backlog,
@@ -156,18 +164,21 @@ export const joinDelegates = (
   };
   const byItem = new Map<string, DelegateRow[]>();
   for (const item of backlog.items) byItem.set(item.id, item.delegates.flatMap(refRows));
+  const byRetro = new Map<string, DelegateRow[]>();
+  for (const retro of backlog.retros ?? []) byRetro.set(retro.id, refRows(retro.delegate));
   const unfiled = candidates
     .filter((terminal) => !parents.has(terminal.parent) && !placed.has(terminal.address))
     .flatMap((terminal) => {
       placed.add(terminal.address);
       return [terminalRow(terminal, 0), ...nested(terminal.address, 1)];
     });
-  return { byItem, unfiled };
+  return { byItem, byRetro, unfiled };
 };
 
 /**
  * Count a readable domain's open asks, queued launches, unreachable machines, and live done/idle
- * delegates without an open ask.
+ * delegates without an open ask. A retro's delegate adds none: its retro waits on the
+ * coordinator, not the user.
  * @param domain The domain.
  * @param backlog The validated backlog.
  * @param queued The domain's queued launch entries.

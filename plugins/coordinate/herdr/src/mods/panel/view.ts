@@ -2892,8 +2892,9 @@ const outboxPage = (t: Theme, model: PanelModel): Element =>
     ),
   );
 
-// One retro: its id, delegate and status, then what it reviews and why, its wiki page and the
-// findings it filed, each id linked as prose ids are.
+// One retro: its id, delegate, status and the delegate's state (live, ended or gone, as an
+// item's Delegates card shows it), then what it reviews and why, its wiki page and the findings
+// it filed, each id linked as prose ids are.
 const retroRow = (t: Theme, retro: Retro, model: PanelModel, first: boolean): Element =>
   detailRow(t, `retro-${retro.id}`)
     .when(first, (row) => row.border_t(0))
@@ -2901,7 +2902,17 @@ const retroRow = (t: Theme, retro: Retro, model: PanelModel, first: boolean): El
       h_flex()
         .gap(CARD.rowGap)
         .child(div().flex_none().child(`${retro.id} ${retro.delegate.name}`))
-        .child(rowNote(t, RETRO_STATUS_LABELS[retro.status])),
+        .child(rowNote(t, RETRO_STATUS_LABELS[retro.status]))
+        .children(
+          (model.delegates.byRetro.get(retro.id) ?? [])
+            .filter((row) => row.source === "ref" && row.key === retro.delegate.session)
+            .slice(0, 1)
+            .map((row) =>
+              small(t, delegateTone(t, row.state), delegateLabel(row.state)).id(
+                `retro-delegate-${retro.id}`,
+              ),
+            ),
+        ),
     )
     .child(
       div().child(
