@@ -237,10 +237,10 @@ describe("withoutEndedGone", () => {
   it("drops only the gone events whose address an ended record names", () => {
     const events = [
       ev("gone", { delegate: "a", address: "t1" }, "resume"),
-      ev("gone", { delegate: "b", address: "strix/t2" }, "resume"),
+      ev("gone", { delegate: "b", address: "fake-remote/t2" }, "resume"),
       ev("settled", { delegate: "c", address: "t1" }, "read"),
     ];
-    expect(withoutEndedGone(events, new Set(["t1", "strix/t2"]))).toEqual([
+    expect(withoutEndedGone(events, new Set(["t1", "fake-remote/t2"]))).toEqual([
       ev("settled", { delegate: "c", address: "t1" }, "read"),
     ]);
     expect(withoutEndedGone(events, new Set(["t9"]))).toEqual(events);
@@ -1297,11 +1297,14 @@ describe("watch capacity queue", () => {
 
   it("reports capacity unavailable for a wait on a machine Herdr lists as not connected, never a wake", async () => {
     const { config } = await queuedDomain();
-    await runWith(enqueueCapacityWait(config, "app", { item: "i1", machine: "strix" }));
+    await runWith(enqueueCapacityWait(config, "app", { item: "i1", machine: "fake-remote" }));
     const fake = fakeProc((argv) => {
       if (argv[1] === "ls")
         return ok(
-          JSON.stringify({ terminals: [], machines: [{ name: "strix", state: "disconnected" }] }),
+          JSON.stringify({
+            terminals: [],
+            machines: [{ name: "fake-remote", state: "disconnected" }],
+          }),
         );
       throw new Error(`unexpected command: ${argv.join(" ")}`);
     });
@@ -1324,7 +1327,7 @@ describe("watch capacity queue", () => {
       fake.layer,
     );
     expect(emitted).toEqual([
-      '<event kind="capacity-unavailable" machine="strix"><error>cannot count live delegates on machine strix: Herdr lists it as disconnected</error></event>',
+      '<event kind="capacity-unavailable" machine="fake-remote"><error>cannot count live delegates on machine fake-remote: Herdr lists it as disconnected</error></event>',
     ]);
   });
 
@@ -2575,7 +2578,7 @@ describe("watch remote machines", () => {
       join(state, "watch", "app.json"),
       JSON.stringify({
         delegates: {
-          "strix/t5": { name: "rem-a", status: "working", turn: 2 },
+          "fake-remote/t5": { name: "rem-a", status: "working", turn: 2 },
           t2: { name: "fix-a", status: "working", turn: 4 },
         },
         prs: {},
@@ -2592,7 +2595,7 @@ describe("watch remote machines", () => {
       cwd: "/nonexistent",
     };
     const remote = {
-      address: "strix/t5",
+      address: "fake-remote/t5",
       name: "rem-a",
       agent: "claude-code",
       status: "idle",
@@ -2600,14 +2603,21 @@ describe("watch remote machines", () => {
       state: "live",
       cwd: "/remote/app/.claude/worktrees/rem-a",
     };
-    let strix = "disconnected";
+    let remoteState = "disconnected";
     let terminals: Record<string, unknown>[] = [local];
     const remoteGets: string[] = [];
     const fake = fakeProc((argv) => {
       if (argv[1] === "ls" && argv.includes("fleet.role=coordinator"))
-        return ok(JSON.stringify({ terminals: [], machines: [{ name: "strix", state: strix }] }));
+        return ok(
+          JSON.stringify({
+            terminals: [],
+            machines: [{ name: "fake-remote", state: remoteState }],
+          }),
+        );
       if (argv[1] === "ls")
-        return ok(JSON.stringify({ terminals, machines: [{ name: "strix", state: strix }] }));
+        return ok(
+          JSON.stringify({ terminals, machines: [{ name: "fake-remote", state: remoteState }] }),
+        );
       if (argv[1] === "get" && argv[2] === "t2")
         return ok(
           JSON.stringify({
@@ -2618,15 +2628,15 @@ describe("watch remote machines", () => {
             cwd: "/nonexistent",
           }),
         );
-      if (argv[1] === "get" && argv[2] === "strix/t5") {
-        remoteGets.push(strix);
+      if (argv[1] === "get" && argv[2] === "fake-remote/t5") {
+        remoteGets.push(remoteState);
         if (terminals.includes(remote))
           return ok(
             JSON.stringify({
-              address: "strix/t5",
+              address: "fake-remote/t5",
               name: "rem-a",
               state: "live",
-              labels: { "fleet.domain": "app", "fleet.machine": "strix" },
+              labels: { "fleet.domain": "app", "fleet.machine": "fake-remote" },
               cwd: "/remote/app/.claude/worktrees/rem-a",
             }),
           );
@@ -2661,7 +2671,7 @@ describe("watch remote machines", () => {
       return [...emitted.map(eventText), ...lines];
     };
     const unreachable =
-      '<event kind="machine-unreachable" machine="strix">its delegates keep their last state until it reconnects</event>';
+      '<event kind="machine-unreachable" machine="fake-remote">its delegates keep their last state until it reconnects</event>';
     const alive = ["alive: no events in 0m; re-arm the watcher"];
     expect(await tick()).toEqual([
       unreachable,
@@ -2670,21 +2680,21 @@ describe("watch remote machines", () => {
       '<event kind="idle" delegate="fix-a" address="t2" age="0m">read its REPORT.md and give it a next step or end it</event>',
     ]);
     expect(await tick()).toEqual(alive);
-    strix = "connected";
+    remoteState = "connected";
     terminals = [local, remote];
     expect(await tick()).toEqual([
-      '<event kind="settled" delegate="rem-a" address="strix/t5">read its report with hc file read --on strix /remote/app/.claude/worktrees/rem-a/.scratch/REPORT.md, verify, then report</event>',
+      '<event kind="settled" delegate="rem-a" address="fake-remote/t5">read its report with hc file read --on fake-remote /remote/app/.claude/worktrees/rem-a/.scratch/REPORT.md, verify, then report</event>',
       '<event kind="status" fleet="2 idle">give the user a short status in your next reply</event>',
-      '<event kind="idle" delegate="rem-a" address="strix/t5" age="0m">read its REPORT.md and give it a next step or end it</event>',
+      '<event kind="idle" delegate="rem-a" address="fake-remote/t5" age="0m">read its REPORT.md and give it a next step or end it</event>',
     ]);
     expect(await tick()).toEqual(alive);
-    strix = "disconnected";
+    remoteState = "disconnected";
     terminals = [local];
     expect(await tick()).toEqual([unreachable]);
     expect(await tick()).toEqual(alive);
-    strix = "connected";
+    remoteState = "connected";
     expect(await tick()).toEqual([
-      '<event kind="gone" delegate="rem-a" address="strix/t5">resume with coordinate resume rem-a, or record it ended</event>',
+      '<event kind="gone" delegate="rem-a" address="fake-remote/t5">resume with coordinate resume rem-a, or record it ended</event>',
     ]);
     // A machine that is down is never asked about its terminals.
     expect(remoteGets.filter((seen) => seen !== "connected")).toEqual([]);
@@ -2801,7 +2811,7 @@ describe("watch remote outboxes", () => {
     writeFileSync(
       join(state, "watch", "app.json"),
       JSON.stringify({
-        delegates: { "strix/t5": { name: "rem-a", status: "working", turn: 2 } },
+        delegates: { "fake-remote/t5": { name: "rem-a", status: "working", turn: 2 } },
         prs: {},
         due: [],
         ...watchState,
@@ -2812,14 +2822,17 @@ describe("watch remote outboxes", () => {
     const fake = fakeProc((argv) => {
       if (argv[1] === "ls" && argv.includes("fleet.role=coordinator"))
         return ok(
-          JSON.stringify({ terminals: [], machines: [{ name: "strix", state: "connected" }] }),
+          JSON.stringify({
+            terminals: [],
+            machines: [{ name: "fake-remote", state: "connected" }],
+          }),
         );
       if (argv[1] === "ls")
         return ok(
           JSON.stringify({
             terminals: [
               {
-                address: "strix/t5",
+                address: "fake-remote/t5",
                 name: "rem-a",
                 agent: "claude-code",
                 status: "working",
@@ -2828,18 +2841,18 @@ describe("watch remote outboxes", () => {
                 cwd: worktree,
               },
             ],
-            machines: [{ name: "strix", state: "connected" }],
+            machines: [{ name: "fake-remote", state: "connected" }],
           }),
         );
-      if (argv[1] === "get" && argv[2] === "strix/t5")
+      if (argv[1] === "get" && argv[2] === "fake-remote/t5")
         return ok(
           JSON.stringify({
-            address: "strix/t5",
+            address: "fake-remote/t5",
             name: "rem-a",
             state: "live",
             labels: {
               "fleet.domain": "app",
-              "fleet.machine": "strix",
+              "fleet.machine": "fake-remote",
               "fleet.session": "s-1",
               "fleet.worktree": worktree,
             },
@@ -2900,7 +2913,7 @@ describe("watch remote outboxes", () => {
   };
   const alive = ["alive: no events in 0m; re-arm the watcher"];
   const notify = (text: string) =>
-    `<event kind="notify" delegate="rem-a" address="strix/t5">${text}</event>`;
+    `<event kind="notify" delegate="rem-a" address="fake-remote/t5">${text}</event>`;
 
   it("applies a finding line's detailMarkdown and refuses one with detail beside it", async () => {
     const run = setup({});
@@ -2923,7 +2936,7 @@ describe("watch remote outboxes", () => {
       ].join("\n")}\n`,
     );
     expect(await run.tick()).toEqual([
-      '<event kind="delegate-outbox-invalid" delegate="rem-a" address="strix/t5" line="2"><error>--detail and --detail-md cannot be combined</error>skipped; ask the delegate to append a corrected line</event>',
+      '<event kind="delegate-outbox-invalid" delegate="rem-a" address="fake-remote/t5" line="2"><error>--detail and --detail-md cannot be combined</error>skipped; ask the delegate to append a corrected line</event>',
     ]);
     expect(
       run.findings().map((finding) => [finding.title, finding.detail, finding.detailMarkdown]),
@@ -2938,7 +2951,7 @@ describe("watch remote outboxes", () => {
     );
     const sections = "**What**, **Where**, **Why it matters**, **Suggested fix**";
     expect(await run.tick()).toEqual([
-      `<event kind="delegate-outbox-invalid" delegate="rem-a" address="strix/t5" line="1"><error>a finding's detail needs the sections ${sections}; missing ${sections}</error>skipped; ask the delegate to append a corrected line</event>`,
+      `<event kind="delegate-outbox-invalid" delegate="rem-a" address="fake-remote/t5" line="1"><error>a finding's detail needs the sections ${sections}; missing ${sections}</error>skipped; ask the delegate to append a corrected line</event>`,
     ]);
     expect(run.findings()).toEqual([]);
   });
@@ -2954,7 +2967,7 @@ describe("watch remote outboxes", () => {
       ].join("\n")}\n`,
     );
     const skipped = (line: number) =>
-      `<event kind="delegate-outbox-invalid" delegate="rem-a" address="strix/t5" line="${line}"><error>a finding line needs detailMarkdown: ${FINDING_DETAIL_SHAPE}</error>skipped; ask the delegate to append a corrected line</event>`;
+      `<event kind="delegate-outbox-invalid" delegate="rem-a" address="fake-remote/t5" line="${line}"><error>a finding line needs detailMarkdown: ${FINDING_DETAIL_SHAPE}</error>skipped; ask the delegate to append a corrected line</event>`;
     expect(await run.tick()).toEqual([skipped(1), skipped(2), skipped(3)]);
     expect(run.findings()).toEqual([]);
   });
@@ -2977,8 +2990,8 @@ describe("watch remote outboxes", () => {
     run.setOutbox(`${first}\n{"type":"notify","te`);
     expect(await run.tick()).toEqual([
       notify("rem-a: done, report at /r"),
-      '<event kind="delegate-outbox-invalid" delegate="rem-a" address="strix/t5" line="3"><error>unknown type nope</error>skipped; ask the delegate to append a corrected line</event>',
-      '<event kind="delegate-outbox-invalid" delegate="rem-a" address="strix/t5" line="4"><error>not a JSON object</error>skipped; ask the delegate to append a corrected line</event>',
+      '<event kind="delegate-outbox-invalid" delegate="rem-a" address="fake-remote/t5" line="3"><error>unknown type nope</error>skipped; ask the delegate to append a corrected line</event>',
+      '<event kind="delegate-outbox-invalid" delegate="rem-a" address="fake-remote/t5" line="4"><error>not a JSON object</error>skipped; ask the delegate to append a corrected line</event>',
     ]);
     const applied = {
       id: "f1",
@@ -3000,7 +3013,7 @@ describe("watch remote outboxes", () => {
     expect(await run.tick()).toEqual([notify("second")]);
     expect(await run.tick()).toEqual(alive);
     expect(run.findings()).toEqual([applied]);
-    expect(run.reads.at(-1)).toBe(`--on strix ${outboxFile} --json`);
+    expect(run.reads.at(-1)).toBe(`--on fake-remote ${outboxFile} --json`);
   });
 
   it("keeps a finding line for the next tick when the backlog cannot be written", async () => {
@@ -3043,9 +3056,9 @@ describe("watch remote outboxes", () => {
         remoteOutboxes: {
           "s-1": {
             delegate: "rem-a",
-            machine: "strix",
+            machine: "fake-remote",
             path: outboxFile,
-            address: "strix/t5",
+            address: "fake-remote/t5",
             read: 0,
           },
         },
@@ -3120,8 +3133,12 @@ describe("watch coordinator lease", () => {
   });
 
   it("leaves a lease another coordinator took", async () => {
-    const strix = { machine: "strix", address: "t1fn", expiry: "2026-11-23T12:02:00.000Z" };
-    expect(await leaseWatch(strix)).toEqual(strix);
+    const fakeRemote = {
+      machine: "fake-remote",
+      address: "t1fn",
+      expiry: "2026-11-23T12:02:00.000Z",
+    };
+    expect(await leaseWatch(fakeRemote)).toEqual(fakeRemote);
   });
 });
 

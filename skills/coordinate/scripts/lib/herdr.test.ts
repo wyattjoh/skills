@@ -45,7 +45,7 @@ describe("machineNames", () => {
         argv.join(" ") === "hc machine ls --json"
           ? JSON.stringify({
               machines: [
-                { name: "strix", state: "connected", temporary: false },
+                { name: "fake-remote", state: "connected", temporary: false },
                 { name: "nuc", state: "disconnected" },
                 { name: "peer-1", state: "unreachable", temporary: true },
               ],
@@ -53,9 +53,9 @@ describe("machineNames", () => {
           : "{}",
       ),
     );
-    expect(await runWith(machineNames(), fake.layer)).toEqual(["strix", "nuc"]);
+    expect(await runWith(machineNames(), fake.layer)).toEqual(["fake-remote", "nuc"]);
     expect(await runWith(machineList(), fake.layer)).toEqual([
-      { name: "strix", state: "connected" },
+      { name: "fake-remote", state: "connected" },
       { name: "nuc", state: "disconnected" },
     ]);
   });
@@ -109,12 +109,12 @@ describe("coreName", () => {
 describe("coresOn", () => {
   it("reads and parses the online core count from a remote machine", async () => {
     const fake = fakeProc(() => ok("32\n"));
-    expect(await runWith(coresOn("strix"), fake.layer)).toBe(32);
+    expect(await runWith(coresOn("fake-remote"), fake.layer)).toBe(32);
     expect(fake.calls[0]?.argv).toEqual([
       "hc",
       "exec",
       "--on",
-      "strix",
+      "fake-remote",
       "--timeout",
       "5",
       "getconf",
@@ -148,7 +148,7 @@ describe("execOn", () => {
         "printf 'path=<%s>\\n' \"$PATH\"",
       ].join("\n");
       const fake = fakeProc(() => ok(""));
-      await runWith(execOn("strix", script), fake.layer);
+      await runWith(execOn("fake-remote", script), fake.layer);
       const argv = fake.calls[0]?.argv ?? [];
       expect(argv.slice(7, 9)).toEqual(["sh", "-lc"]);
       expect(argv[10]).toBe("sh");
@@ -237,13 +237,13 @@ describe("run", () => {
     });
 
     const lineageFor = async (parent: string | undefined) => {
-      const fake = fakeProc(() => ok('{"address":"strix/t9"}'));
+      const fake = fakeProc(() => ok('{"address":"fake-remote/t9"}'));
       await runWith(
         run({
           name: "fix-a",
           cwd: "/w",
           labels: {},
-          machine: "strix",
+          machine: "fake-remote",
           parent,
           outliveParent: true,
           notifyParent: false,
@@ -252,7 +252,7 @@ describe("run", () => {
         fake.layer,
       );
       const argv = fake.calls[0]?.argv ?? [];
-      return argv.slice(argv.indexOf("strix") + 1, argv.indexOf("--"));
+      return argv.slice(argv.indexOf("fake-remote") + 1, argv.indexOf("--"));
     };
 
     it("takes the calling terminal as parent by leaving --parent out", async () => {
@@ -296,16 +296,18 @@ describe("readFileOn", () => {
       const at = argv.indexOf("--offset");
       return ok(pages[at === -1 ? "1" : (argv[at + 1] ?? "")] ?? "");
     });
-    expect(await runWith(readFileOn("strix", "/w/OUTBOX.jsonl"), fake.layer)).toBe("a\nb\nc\n");
+    expect(await runWith(readFileOn("fake-remote", "/w/OUTBOX.jsonl"), fake.layer)).toBe(
+      "a\nb\nc\n",
+    );
     expect(fake.calls.map((call) => call.argv)).toEqual([
-      ["hc", "file", "read", "--on", "strix", "/w/OUTBOX.jsonl", "--json"],
-      ["hc", "file", "read", "--on", "strix", "/w/OUTBOX.jsonl", "--json", "--offset", "3"],
+      ["hc", "file", "read", "--on", "fake-remote", "/w/OUTBOX.jsonl", "--json"],
+      ["hc", "file", "read", "--on", "fake-remote", "/w/OUTBOX.jsonl", "--json", "--offset", "3"],
     ]);
   });
 
   it("reads an empty file in one call", async () => {
     const fake = fakeProc(() => ok(JSON.stringify({ first: 1, last: 0, lines: 0, text: "" })));
-    expect(await runWith(readFileOn("strix", "/w/OUTBOX.jsonl"), fake.layer)).toBe("");
+    expect(await runWith(readFileOn("fake-remote", "/w/OUTBOX.jsonl"), fake.layer)).toBe("");
     expect(fake.calls.length).toBe(1);
   });
 });

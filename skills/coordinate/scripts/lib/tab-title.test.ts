@@ -16,9 +16,9 @@ describe("coordinatorTabTitle", () => {
   });
 
   it("cuts a long focus at a word", () => {
-    expect(shortFocus("Landing the manager wakes change, then the strix preflight and i21")).toBe(
-      "Landing the manager wakes change, then…",
-    );
+    expect(
+      shortFocus("Landing the manager wakes change, then the fake-remote preflight and i21"),
+    ).toBe("Landing the manager wakes change, then…");
   });
 });
 
@@ -50,7 +50,7 @@ describe("renameCoordinatorTab", () => {
         return ok(
           JSON.stringify({
             terminals: [
-              { address: "strix/t4", state: "live" },
+              { address: "fake-remote/t4", state: "live" },
               { address: "t7", state: "live" },
             ],
           }),

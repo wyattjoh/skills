@@ -391,14 +391,14 @@ describe.each<StateBackend>(["files", "herdr-doc"])("coordinator leases on %s", 
       "",
       `refused: app already has a coordinator: ${FAKE_CORE}/t1 holds its lease until ${held.expiry}; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); use coordinate takeover app for an explicit handoff\n`,
     ]);
-    leased(box, { machine: "strix", address: "t1fn", expiry: "2099-01-01T00:00:00.000Z" });
+    leased(box, { machine: "fake-remote", address: "t1fn", expiry: "2099-01-01T00:00:00.000Z" });
     const elsewhere = box.run(["start", "app"]);
     expect([elsewhere.exit, elsewhere.stderr]).toEqual([
       1,
-      "refused: app already has a coordinator: strix/t1fn holds its lease until 2099-01-01T00:00:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); use coordinate takeover app for an explicit handoff\n",
+      "refused: app already has a coordinator: fake-remote/t1fn holds its lease until 2099-01-01T00:00:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); use coordinate takeover app for an explicit handoff\n",
     ]);
     expect(leaseNow(box)).toEqual({
-      machine: "strix",
+      machine: "fake-remote",
       address: "t1fn",
       expiry: "2099-01-01T00:00:00.000Z",
     });
@@ -408,7 +408,7 @@ describe.each<StateBackend>(["files", "herdr-doc"])("coordinator leases on %s", 
     const box = sandbox(backend, `coordinate-lease-lapsed-${backend}-`);
     expect(box.run(["start", "app"]).exit).toBe(0);
     const lapsed = new Date(Date.now() - 1000).toISOString();
-    leased(box, { machine: "strix", address: "t1fn", expiry: lapsed });
+    leased(box, { machine: "fake-remote", address: "t1fn", expiry: lapsed });
     const before = Date.now();
     const started = box.run(["start", "app"]);
     expect([started.exit, started.stderr]).toEqual([0, ""]);
@@ -667,7 +667,7 @@ describe("backlog list off the home", () => {
       if (stored === undefined) throw new Error("app has no backlog on the home");
       stored.value = {
         ...(stored.value as Record<string, unknown>),
-        lease: { machine: "strix", address: "t1fn", expiry: "2099-01-01T00:00:00.000Z" },
+        lease: { machine: "fake-remote", address: "t1fn", expiry: "2099-01-01T00:00:00.000Z" },
       };
       stored.version += 1;
     });
@@ -678,11 +678,11 @@ describe("backlog list off the home", () => {
         {
           domain: "app",
           lease: {
-            machine: "strix",
+            machine: "fake-remote",
             address: "t1fn",
             expiry: "2099-01-01T00:00:00.000Z",
             live: true,
-            terminal: "strix/t1fn",
+            terminal: "fake-remote/t1fn",
           },
         },
       ],

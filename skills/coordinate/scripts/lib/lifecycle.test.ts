@@ -87,7 +87,7 @@ describe("sendTo", () => {
 });
 
 describe("sendTo through the home", () => {
-  // A manager on strix whose shared state lives on the home, homebase.
+  // A manager on fake-remote whose shared state lives on the home, homebase.
   const remoteConfig = (stateBackend: "files" | "herdr-doc") =>
     Effect.runPromise(
       resolveConfig(
@@ -130,7 +130,7 @@ describe("sendTo through the home", () => {
         if (argv[1] === "get") return ok(get);
         return ok("{}");
       },
-      { core: "strix" },
+      { core: "fake-remote" },
     );
 
   it("relays to a coordinator on a machine this core cannot reach, through the home", async () => {
@@ -236,17 +236,17 @@ describe("sendTo through the home", () => {
 
   it("never relays on the home itself or on the files backend", async () => {
     const onHome = fakeProc(
-      (argv) => (argv[1] === "get" ? ok(coordinatorOn("strix/t4", "idle")) : ok("{}")),
+      (argv) => (argv[1] === "get" ? ok(coordinatorOn("fake-remote/t4", "idle")) : ok("{}")),
       { core: "homebase" },
     );
-    await runWith(sendTo("strix/t4", "hi", await remoteConfig("herdr-doc")), onHome.layer);
+    await runWith(sendTo("fake-remote/t4", "hi", await remoteConfig("herdr-doc")), onHome.layer);
     const files = fleet([], coordinatorOn("nigelsheldon/t4", "idle"));
     await runWith(sendTo("nigelsheldon/t4", "hi", await remoteConfig("files")), files.layer);
     expect([onHome.calls.map((call) => call.argv), files.calls.map((call) => call.argv)]).toEqual([
       [
         ["hc", "server", "status", "--json"],
-        ["hc", "get", "strix/t4", "--json"],
-        ["hc", "send", "strix/t4", "hi", "--json"],
+        ["hc", "get", "fake-remote/t4", "--json"],
+        ["hc", "send", "fake-remote/t4", "hi", "--json"],
       ],
       [
         ["hc", "get", "nigelsheldon/t4", "--json"],
@@ -329,7 +329,7 @@ describe("start", () => {
   it("refuses while another machine holds a live lease, naming it, and labels nothing", async () => {
     const state = dir();
     const { cfg, path } = await leasedBy(state, {
-      machine: "strix",
+      machine: "fake-remote",
       address: "t1fn",
       expiry: "2026-11-23T12:00:00.001Z",
     });
@@ -339,11 +339,11 @@ describe("start", () => {
       fake.layer,
     );
     expect(messageOf(error)).toBe(
-      "app already has a coordinator: strix/t1fn holds its lease until 2026-11-23T12:00:00.001Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); use coordinate takeover app for an explicit handoff",
+      "app already has a coordinator: fake-remote/t1fn holds its lease until 2026-11-23T12:00:00.001Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); use coordinate takeover app for an explicit handoff",
     );
     expect(fake.calls.map((call) => call.argv)).toEqual([["hc", "server", "status", "--json"]]);
     expect(JSON.parse(readFileSync(path, "utf8")).lease).toEqual({
-      machine: "strix",
+      machine: "fake-remote",
       address: "t1fn",
       expiry: "2026-11-23T12:00:00.001Z",
     });
@@ -408,7 +408,7 @@ describe("start", () => {
 
   it("never asks Herdr about a holder on another machine, which stays authoritative until expiry", async () => {
     const state = dir();
-    const { cfg } = await leasedBy(state, { ...sameCore, machine: "strix" });
+    const { cfg } = await leasedBy(state, { ...sameCore, machine: "fake-remote" });
     const fake = handoffFake(undefined);
     await failureOf(start(cfg, "app", { HC_TERMINAL_ID: "t9" }, START_NOW), fake.layer);
     expect(fake.calls.map((call) => call.argv)).toEqual([["hc", "server", "status", "--json"]]);
@@ -417,7 +417,7 @@ describe("start", () => {
   it("takes over a lease its holder has not renewed for three minutes", async () => {
     const state = dir();
     const { cfg, path } = await leasedBy(state, {
-      machine: "strix",
+      machine: "fake-remote",
       address: "t1fn",
       expiry: "2026-11-23T12:00:00.000Z",
     });
@@ -1876,7 +1876,7 @@ describe("spawn", () => {
     const state = dir();
     const cfg = await withDefaultHarness(state, "claude");
     await ownedBy(cfg, "tasks", [state]);
-    const lease = { machine: "strix", address: "t1fn", expiry: "2026-11-23T00:02:00.000Z" };
+    const lease = { machine: "fake-remote", address: "t1fn", expiry: "2026-11-23T00:02:00.000Z" };
     writeFileSync(
       tasksDocument(state),
       JSON.stringify({ ...readJson(tasksDocument(state)), lease }),
@@ -1885,7 +1885,7 @@ describe("spawn", () => {
     const fake = spawnFake(MANAGER);
     const error = await failureOf(spawn(cfg, spawnOptions({ items: ["first"] }), ENV), fake.layer);
     expect(messageOf(error)).toBe(
-      "tasks already has a coordinator: strix/t1fn holds its lease until 2026-11-23T00:02:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)",
+      "tasks already has a coordinator: fake-remote/t1fn holds its lease until 2026-11-23T00:02:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)",
     );
     expect(
       fake.calls.filter((call) => call.argv[1] === "run" || call.argv[0] === "herdr-app"),
@@ -1945,7 +1945,7 @@ describe("spawn", () => {
   it("refuses authority and clears provisional labels when a rival takes the lease during spawn", async () => {
     const state = dir();
     const cfg = await withDefaultHarness(state, "claude");
-    const rival = { machine: "strix", address: "t1fn", expiry: "2026-11-23T00:03:00.000Z" };
+    const rival = { machine: "fake-remote", address: "t1fn", expiry: "2026-11-23T00:03:00.000Z" };
     const fake = spawnFake(MANAGER, [], [], undefined, undefined, "tasks", () => {
       writeFileSync(
         tasksDocument(state),
@@ -1955,7 +1955,7 @@ describe("spawn", () => {
     });
     const error = await failureOf(spawn(cfg, spawnOptions({ cwd: state }), ENV), fake.layer);
     expect(messageOf(error)).toBe(
-      "launched t7 but could not verify its lease: tasks already has a coordinator: strix/t1fn holds its lease until 2026-11-23T00:03:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); left the agent running without coordinator labels",
+      "launched t7 but could not verify its lease: tasks already has a coordinator: fake-remote/t1fn holds its lease until 2026-11-23T00:03:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); left the agent running without coordinator labels",
     );
     expect(
       fake.calls
@@ -2292,7 +2292,7 @@ describe("resume policy", () => {
         session: "s-2",
         program: "pi",
         cwd: state,
-        machine: "strix",
+        machine: "fake-remote",
         ended_at: "2026-11-17T00:00:00.000Z",
       }),
     );
@@ -2308,7 +2308,7 @@ describe("resume policy", () => {
     const fake = fakeProc(() => ok(""));
     const error = await failureOf(resumeDelegate(cfg, "fix-b", undefined), fake.layer);
     expect(messageOf(error)).toBe(
-      "cannot resume fix-b: its machine strix is disabled by global policy for app; enable it explicitly before resuming",
+      "cannot resume fix-b: its machine fake-remote is disabled by global policy for app; enable it explicitly before resuming",
     );
   });
 });
@@ -2455,7 +2455,7 @@ describe("endDelegate", () => {
       argv[0] === "hc" && argv[1] === "get"
         ? ok(
             terminal({
-              address: "strix/t2",
+              address: "fake-remote/t2",
               status: { state: "idle" },
               status_ms: 0,
               labels: endLabels,
@@ -2468,10 +2468,10 @@ describe("endDelegate", () => {
     const state = dir();
     const lines = await runWith(endDelegate(await config(state), "fix-a", false), fake.layer);
     expect(lines.slice(2)).toEqual([
-      "stopped no processes on strix: the process scan failed (no processes read on strix)",
+      "stopped no processes on fake-remote: the process scan failed (no processes read on fake-remote)",
     ]);
     const record = JSON.parse(readFileSync(join(state, "ended", "s-1.json"), "utf8"));
-    expect(record.machine).toBe("strix");
+    expect(record.machine).toBe("fake-remote");
     expect(
       fake.calls.filter((call) => ["lsof", "ps", "kill"].includes(call.argv[0] ?? "")),
     ).toEqual([]);

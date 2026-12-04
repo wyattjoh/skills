@@ -246,7 +246,7 @@ describe("herdrCorePids", () => {
     const rows = parsePs(
       ps([
         [10, 1, LAUNCHD],
-        [11, 10, "ssh -T strix sh -c 'exec herdr-core connect'"],
+        [11, 10, "ssh -T fake-remote sh -c 'exec herdr-core connect'"],
         [12, 10, HOLD],
         [13, 9, "/Users/u/.local/bin/herdr-core connect"],
         [14, 12, "/bin/zsh"],
@@ -300,7 +300,7 @@ describe("report processes in deleted folders", () => {
       "p10\nchc\nn<gone>\np11\ncssh\nn<gone>\np12\ncherdr-core\nn<gone>\np16\ncnode\nn<gone>/web\n",
       ps([
         [10, 1, LAUNCHD],
-        [11, 10, "ssh -T strix"],
+        [11, 10, "ssh -T fake-remote"],
         [12, 10, HOLD],
         [16, 12, "node server.js"],
       ]),
@@ -367,15 +367,20 @@ describe("report", () => {
           sizes: false,
           nowMs: Date.now(),
         },
-        [{ repo, machine: "strix", checkout }],
+        [{ repo, machine: "fake-remote", checkout }],
       ),
       fake.layer,
     );
 
     expect(
-      rows.filter((row) => row.path === `strix:${path}`).map((row) => [row.verdict, row.text]),
+      rows
+        .filter((row) => row.path === `fake-remote:${path}`)
+        .map((row) => [row.verdict, row.text]),
     ).toEqual([
-      ["ASK", `worktree strix:${path} [detached] prunable; run git worktree prune on strix`],
+      [
+        "ASK",
+        `worktree fake-remote:${path} [detached] prunable; run git worktree prune on fake-remote`,
+      ],
     ]);
   });
 
@@ -619,8 +624,8 @@ describe("remote report batching", () => {
   it("uses one hc exec per machine across multiple recorded checkouts", async () => {
     const repos = [track(initRepo()), track(initRepo())];
     const remotes = [
-      { repo: repos[0]!, machine: "strix", checkout: "/remote/one" },
-      { repo: repos[1]!, machine: "strix", checkout: "/remote/two" },
+      { repo: repos[0]!, machine: "fake-remote", checkout: "/remote/one" },
+      { repo: repos[1]!, machine: "fake-remote", checkout: "/remote/two" },
       { repo: repos[0]!, machine: "nigelsheldon", checkout: "/remote/three" },
     ];
     const calls: string[] = [];
@@ -645,13 +650,13 @@ describe("remote report batching", () => {
       ),
       fake.layer,
     );
-    expect(calls).toEqual(["strix", "nigelsheldon"]);
+    expect(calls).toEqual(["fake-remote", "nigelsheldon"]);
     expect(
       rows.filter((row) => row.text.startsWith("worktree ")).map((row) => [row.path, row.verdict]),
     ).toEqual([
-      ["strix:/remote/one/task", "SAFE"],
+      ["fake-remote:/remote/one/task", "SAFE"],
       ["nigelsheldon:/remote/three/task", "SAFE"],
-      ["strix:/remote/two/task", "SAFE"],
+      ["fake-remote:/remote/two/task", "SAFE"],
     ]);
   });
 
@@ -674,7 +679,7 @@ describe("remote report batching", () => {
         await config(track(tempDir())),
         [repo],
         { bases: [], keep: [], sizes: false, nowMs: Date.now() },
-        [{ repo, machine: "strix", checkout: "/remote/one" }],
+        [{ repo, machine: "fake-remote", checkout: "/remote/one" }],
       ),
       unknown.layer,
     );
@@ -701,7 +706,7 @@ describe("remote report batching", () => {
         await config(track(tempDir())),
         [repo],
         { bases: [], keep: [], sizes: false, nowMs: Date.now() },
-        [{ repo, machine: "strix", checkout: "/remote/one" }],
+        [{ repo, machine: "fake-remote", checkout: "/remote/one" }],
       ),
       fake.layer,
     );
@@ -724,7 +729,11 @@ describe("remote report batching", () => {
         await config(track(tempDir())),
         [repo],
         { bases: [], keep: [], sizes: false, nowMs: Date.now() },
-        ["one", "two"].map((name) => ({ repo, machine: "strix", checkout: `/remote/${name}` })),
+        ["one", "two"].map((name) => ({
+          repo,
+          machine: "fake-remote",
+          checkout: `/remote/${name}`,
+        })),
       ),
       fake.layer,
     );
@@ -915,7 +924,7 @@ describe("pruneEnded", () => {
     writeFileSync(join(state, "ended", "r2.json"), named("r2", "/nonexistent/c", remote));
     const fake = gitAndFake((argv) =>
       argv[1] === "exec"
-        ? { exitCode: 1, stdout: "", stderr: "machine strix is not connected" }
+        ? { exitCode: 1, stdout: "", stderr: "machine fake-remote is not connected" }
         : ok(""),
     );
     const lines = await runWith(pruneEnded(await config(state)), fake.layer);

@@ -47,34 +47,45 @@ const listed = async (store: StateStore, self: string) =>
 
 describe("backlogList", () => {
   test("lists every domain in name order with its lease, composed for this machine", async () => {
-    const cores = fakeDocCores("strix", { homebase: "up" });
-    const strix = machine(cores, "strix");
+    const cores = fakeDocCores("fake-remote", { homebase: "up" });
+    const fakeRemote = machine(cores, "fake-remote");
     await put(
-      strix,
+      fakeRemote,
       keys.backlog("beta"),
       withItem("beta", { lease: { machine: "finbar", address: "t3", expiry: LIVE } }),
     );
     await put(
-      strix,
+      fakeRemote,
       keys.backlog("alpha"),
-      withItem("alpha", { lease: { machine: "strix", address: "t1fn", expiry: LIVE } }),
+      withItem("alpha", { lease: { machine: "fake-remote", address: "t1fn", expiry: LIVE } }),
     );
-    await put(strix, keys.backlog("gamma"), withItem("gamma"));
+    await put(fakeRemote, keys.backlog("gamma"), withItem("gamma"));
     await put(
-      strix,
+      fakeRemote,
       keys.backlog("delta"),
       withItem("delta", { lease: { machine: "finbar", address: "t9", expiry: LAPSED } }),
     );
     expect(
       await run(
-        backlogList(strix, { machine: "strix", now: NOW, documents: false, domain: undefined }),
+        backlogList(fakeRemote, {
+          machine: "fake-remote",
+          now: NOW,
+          documents: false,
+          domain: undefined,
+        }),
       ),
     ).toEqual({
-      machine: "strix",
+      machine: "fake-remote",
       domains: [
         {
           domain: "alpha",
-          lease: { machine: "strix", address: "t1fn", expiry: LIVE, live: true, terminal: "t1fn" },
+          lease: {
+            machine: "fake-remote",
+            address: "t1fn",
+            expiry: LIVE,
+            live: true,
+            terminal: "t1fn",
+          },
         },
         {
           domain: "beta",
@@ -102,31 +113,42 @@ describe("backlogList", () => {
   });
 
   test("names no terminal when this core's name is unknown", async () => {
-    const cores = fakeDocCores("strix", { homebase: "up" });
-    const strix = machine(cores, "strix");
+    const cores = fakeDocCores("fake-remote", { homebase: "up" });
+    const fakeRemote = machine(cores, "fake-remote");
     await put(
-      strix,
+      fakeRemote,
       keys.backlog("alpha"),
-      withItem("alpha", { lease: { machine: "strix", address: "t1fn", expiry: LIVE } }),
+      withItem("alpha", { lease: { machine: "fake-remote", address: "t1fn", expiry: LIVE } }),
     );
     expect(
       await run(
-        backlogList(strix, { machine: undefined, now: NOW, documents: false, domain: undefined }),
+        backlogList(fakeRemote, {
+          machine: undefined,
+          now: NOW,
+          documents: false,
+          domain: undefined,
+        }),
       ),
     ).toEqual({
       machine: null,
       domains: [
         {
           domain: "alpha",
-          lease: { machine: "strix", address: "t1fn", expiry: LIVE, live: true, terminal: null },
+          lease: {
+            machine: "fake-remote",
+            address: "t1fn",
+            expiry: LIVE,
+            live: true,
+            terminal: null,
+          },
         },
       ],
     });
   });
 
   test("with documents, gives each stored backlog and the ended records its delegate refs name", async () => {
-    const cores = fakeDocCores("strix", { homebase: "up" });
-    const strix = machine(cores, "strix");
+    const cores = fakeDocCores("fake-remote", { homebase: "up" });
+    const fakeRemote = machine(cores, "fake-remote");
     const delegated = withItem("alpha");
     const alpha: Backlog = {
       ...delegated,
@@ -146,22 +168,27 @@ describe("backlogList", () => {
         ],
       })),
     };
-    await put(strix, keys.backlog("alpha"), alpha);
-    await put(strix, keys.backlog("broken"), { schemaVersion: 1 });
-    await put(strix, keys.ended("s-ended"), {
+    await put(fakeRemote, keys.backlog("alpha"), alpha);
+    await put(fakeRemote, keys.backlog("broken"), { schemaVersion: 1 });
+    await put(fakeRemote, keys.ended("s-ended"), {
       session: "s-ended",
       ended_at: "2026-11-20T09:00:00.000Z",
     });
-    await put(strix, keys.ended("s-other"), {
+    await put(fakeRemote, keys.ended("s-other"), {
       session: "s-other",
       ended_at: "2026-11-21T09:00:00.000Z",
     });
     expect(
       await run(
-        backlogList(strix, { machine: "strix", now: NOW, documents: true, domain: undefined }),
+        backlogList(fakeRemote, {
+          machine: "fake-remote",
+          now: NOW,
+          documents: true,
+          domain: undefined,
+        }),
       ),
     ).toEqual({
-      machine: "strix",
+      machine: "fake-remote",
       domains: [
         {
           domain: "alpha",
@@ -182,22 +209,22 @@ describe("backlogList", () => {
   });
 
   test("lists only the domain asked for, and none for a domain with no backlog", async () => {
-    const cores = fakeDocCores("strix", { homebase: "up" });
-    const strix = machine(cores, "strix");
-    await put(strix, keys.backlog("alpha"), withItem("alpha"));
-    await put(strix, keys.backlog("beta"), withItem("beta"));
+    const cores = fakeDocCores("fake-remote", { homebase: "up" });
+    const fakeRemote = machine(cores, "fake-remote");
+    await put(fakeRemote, keys.backlog("alpha"), withItem("alpha"));
+    await put(fakeRemote, keys.backlog("beta"), withItem("beta"));
     const only = (domain: string) =>
-      run(backlogList(strix, { machine: "strix", now: NOW, documents: false, domain }));
+      run(backlogList(fakeRemote, { machine: "fake-remote", now: NOW, documents: false, domain }));
     expect(await only("beta")).toEqual({
-      machine: "strix",
+      machine: "fake-remote",
       domains: [{ domain: "beta", lease: null }],
     });
-    expect(await only("nope")).toEqual({ machine: "strix", domains: [] });
+    expect(await only("nope")).toEqual({ machine: "fake-remote", domains: [] });
   });
 
   test("off the home and on it, two machines list the same domains, and an answer given on one shows on the other", async () => {
-    const cores = fakeDocCores("strix", { homebase: "up" });
-    const strix = machine(cores, "strix");
+    const cores = fakeDocCores("fake-remote", { homebase: "up" });
+    const fakeRemote = machine(cores, "fake-remote");
     const home = machine(cores, "homebase");
     const asked = withItem("alpha");
     const alpha: Backlog = {
@@ -219,7 +246,7 @@ describe("backlogList", () => {
     await put(home, keys.backlog("beta"), withItem("beta"));
     const names = async (store: StateStore, self: string) =>
       (await listed(store, self)).map((row) => row.domain);
-    expect(await names(strix, "strix")).toEqual(["alpha", "beta"]);
+    expect(await names(fakeRemote, "fake-remote")).toEqual(["alpha", "beta"]);
     expect(await names(home, "homebase")).toEqual(["alpha", "beta"]);
     const answered = updateItem(alpha, {
       id: "i1",
@@ -238,7 +265,7 @@ describe("backlogList", () => {
       now: "2026-11-23T11:00:00.000Z",
     });
     if (!answered.ok) throw new Error(answered.reason);
-    await put(strix, keys.backlog("alpha"), answered.backlog);
+    await put(fakeRemote, keys.backlog("alpha"), answered.backlog);
     const seen = ((await listed(home, "homebase"))[0] as DocumentedDomain).document as Backlog;
     expect(seen.items[0]?.answered.map((entry) => [entry.question, entry.answer])).toEqual([
       ["Which?", "a"],

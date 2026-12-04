@@ -136,7 +136,7 @@ const fleet = (
               name: terminal.name,
               state: "live",
             })),
-            machines: where.machines ?? [{ name: "strix", state: "connected" }],
+            machines: where.machines ?? [{ name: "fake-remote", state: "connected" }],
           }),
         );
       if (argv[0] === "hc" && argv[1] === "get") {
@@ -185,7 +185,7 @@ describe("fleet delegate budget", () => {
     const { cfg } = await withItem(state);
     const fake = fleet(COORDINATOR, [
       { address: "t2", domain: "app" },
-      { address: "strix/t3", domain: "app" },
+      { address: "fake-remote/t3", domain: "app" },
     ]);
     const lines = await runWith(
       delegate(cfg, options({ cwd: state, item: "i1" }), () => 3),
@@ -207,7 +207,7 @@ describe("fleet delegate budget", () => {
     const fake = fleet(COORDINATOR, [
       { address: "t2", domain: "app" },
       { address: "t3", domain: "infra" },
-      { address: "strix/t4", domain: "app" },
+      { address: "fake-remote/t4", domain: "app" },
     ]);
     const error = await failureOf(
       delegate(cfg, options({ repo, item: "i1" }), () => 3),
@@ -224,7 +224,7 @@ describe("fleet delegate budget", () => {
 
   it("uses the target remote machine's cores and counts only its delegates", async () => {
     const state = dir();
-    const callerAddress = "strix/t1";
+    const callerAddress = "fake-remote/t1";
     const { cfg } = await withItem(state, null, 8, {}, callerAddress);
     process.env.HC_TERMINAL_ID = callerAddress;
     const elsewhere = Array.from({ length: 7 }, (_, index) => ({
@@ -234,12 +234,12 @@ describe("fleet delegate budget", () => {
     const fake = fleet(
       COORDINATOR,
       [
-        { address: "strix/t2", domain: "app" },
-        { address: "strix/t3", domain: "infra" },
+        { address: "fake-remote/t2", domain: "app" },
+        { address: "fake-remote/t3", domain: "infra" },
         ...elsewhere,
       ],
       callerAddress,
-      { strix: ok("32") },
+      { "fake-remote": ok("32") },
     );
     const lines = await runWith(
       delegate(cfg, options({ cwd: state, item: "i1" }), () => 3),
@@ -250,7 +250,7 @@ describe("fleet delegate budget", () => {
     expect(fake.calls.filter(({ argv }) => argv[1] === "run").length).toBe(1);
   });
 
-  describe("a coordinator on strix", () => {
+  describe("a coordinator on fake-remote", () => {
     const onStrix = [
       { address: "t2", domain: "app" },
       { address: "t3", domain: "infra" },
@@ -265,14 +265,14 @@ describe("fleet delegate budget", () => {
         "t1",
         {},
         {
-          core: "strix",
+          core: "fake-remote",
           machines: [{ name: "finbar", state: "connected" }],
         },
       );
 
-    it("launches local delegates on strix by default, under strix's own budget", async () => {
+    it("launches local delegates on fake-remote by default, under fake-remote's own budget", async () => {
       const state = dir();
-      const { cfg } = await withItem(state, 2, 8, { strix: 3, finbar: 1 });
+      const { cfg } = await withItem(state, 2, 8, { "fake-remote": 3, finbar: 1 });
       const fake = strixFleet();
       const lines = await runWith(
         delegate(cfg, options({ cwd: state, item: "i1" }), () => 3),
@@ -283,22 +283,22 @@ describe("fleet delegate budget", () => {
       expect(runs.map(({ argv }) => argv.includes("--on"))).toEqual([false]);
     });
 
-    it("refuses at budget counting only strix's live delegates", async () => {
+    it("refuses at budget counting only fake-remote's live delegates", async () => {
       const state = dir();
-      const { cfg } = await withItem(state, 2, 8, { strix: 2, finbar: 9 });
+      const { cfg } = await withItem(state, 2, 8, { "fake-remote": 2, finbar: 9 });
       const error = await failureOf(
         delegate(cfg, options({ cwd: state, item: "i1" }), () => 3),
         strixFleet().layer,
       );
       expect(error instanceof Error ? error.message : String(error)).toBe(
-        "machine strix has 2 live delegates (budget 2); refusing new-delegate for item i1; pass --over-budget to start anyway",
+        "machine fake-remote has 2 live delegates (budget 2); refusing new-delegate for item i1; pass --over-budget to start anyway",
       );
     });
   });
 
   it("refuses to count a remote target Herdr lists as not connected rather than count none", async () => {
     const state = dir();
-    const callerAddress = "strix/t1";
+    const callerAddress = "fake-remote/t1";
     const { cfg } = await withItem(state, 2, 8, {}, callerAddress);
     process.env.HC_TERMINAL_ID = callerAddress;
     const fake = fleet(
@@ -307,7 +307,7 @@ describe("fleet delegate budget", () => {
       callerAddress,
       {},
       {
-        machines: [{ name: "strix", state: "disconnected" }],
+        machines: [{ name: "fake-remote", state: "disconnected" }],
       },
     );
     const error = await failureOf(
@@ -315,7 +315,7 @@ describe("fleet delegate budget", () => {
       fake.layer,
     );
     expect(error instanceof Error ? error.message : String(error)).toBe(
-      "cannot count live delegates on machine strix: Herdr lists it as disconnected; refusing new-delegate for item i1",
+      "cannot count live delegates on machine fake-remote: Herdr lists it as disconnected; refusing new-delegate for item i1",
     );
     expect(fake.calls.filter(({ argv }) => argv[1] === "run").length).toBe(0);
   });
@@ -405,32 +405,32 @@ describe("fleet delegate budget", () => {
 
   it("uses a configured target-machine override instead of reading remote cores", async () => {
     const state = dir();
-    const callerAddress = "strix/t1";
-    const { cfg } = await withItem(state, 2, 8, { strix: 1 }, callerAddress);
+    const callerAddress = "fake-remote/t1";
+    const { cfg } = await withItem(state, 2, 8, { "fake-remote": 1 }, callerAddress);
     process.env.HC_TERMINAL_ID = callerAddress;
-    const fake = fleet(COORDINATOR, [{ address: "strix/t2", domain: "app" }], callerAddress);
+    const fake = fleet(COORDINATOR, [{ address: "fake-remote/t2", domain: "app" }], callerAddress);
     const error = await failureOf(
       delegate(cfg, options({ cwd: state, item: "i1" }), () => 3),
       fake.layer,
     );
     expect(error instanceof Error ? error.message : String(error)).toBe(
-      "machine strix has 1 live delegates (budget 1); refusing new-delegate for item i1; pass --over-budget to start anyway",
+      "machine fake-remote has 1 live delegates (budget 1); refusing new-delegate for item i1; pass --over-budget to start anyway",
     );
     expect(fake.calls.filter(({ argv }) => argv[1] === "exec").length).toBe(0);
   });
 
   it("falls back to the configured default and warns once when remote cores are unavailable", async () => {
     const state = dir();
-    const callerAddress = "strix/t1";
+    const callerAddress = "fake-remote/t1";
     const { cfg } = await withItem(state, null, 8, {}, callerAddress);
     process.env.HC_TERMINAL_ID = callerAddress;
-    const fake = fleet(COORDINATOR, [{ address: "strix/t2", domain: "app" }], callerAddress);
+    const fake = fleet(COORDINATOR, [{ address: "fake-remote/t2", domain: "app" }], callerAddress);
     const lines = await runWith(
       delegate(cfg, options({ cwd: state, item: "i1" }), () => 3),
       fake.layer,
     );
     const warning =
-      "warning: could not read core count for machine strix; using configured max_fleet_delegates default 2";
+      "warning: could not read core count for machine fake-remote; using configured max_fleet_delegates default 2";
     expect(lines.slice(0, 3)).toEqual([
       warning,
       "role implementer on pi has no model configured; using the pi default model",
@@ -441,14 +441,14 @@ describe("fleet delegate budget", () => {
 
   it("includes the core-read fallback when refusing at the configured default", async () => {
     const state = dir();
-    const callerAddress = "strix/t1";
+    const callerAddress = "fake-remote/t1";
     const { cfg } = await withItem(state, null, 8, {}, callerAddress);
     process.env.HC_TERMINAL_ID = callerAddress;
     const fake = fleet(
       COORDINATOR,
       [
-        { address: "strix/t2", domain: "app" },
-        { address: "strix/t3", domain: "infra" },
+        { address: "fake-remote/t2", domain: "app" },
+        { address: "fake-remote/t3", domain: "infra" },
       ],
       callerAddress,
     );
@@ -457,7 +457,7 @@ describe("fleet delegate budget", () => {
       fake.layer,
     );
     expect(error instanceof Error ? error.message : String(error)).toBe(
-      "machine strix has 2 live delegates (budget 2); refusing new-delegate for item i1; pass --over-budget to start anyway; warning: could not read core count for machine strix; using configured max_fleet_delegates default 2",
+      "machine fake-remote has 2 live delegates (budget 2); refusing new-delegate for item i1; pass --over-budget to start anyway; warning: could not read core count for machine fake-remote; using configured max_fleet_delegates default 2",
     );
     expect(fake.calls.filter(({ argv }) => argv[1] === "run").length).toBe(0);
   });
@@ -733,7 +733,7 @@ describe("fleet delegate budget", () => {
       setHarnessPolicy(cfg, {
         scope: "global",
         domain: undefined,
-        selection: { machines: { enabled: ["strix"], default: "strix" } },
+        selection: { machines: { enabled: ["fake-remote"], default: "fake-remote" } },
         expectedRevision: 0,
         json: true,
       }),
@@ -745,7 +745,7 @@ describe("fleet delegate budget", () => {
       coordinator.layer,
     );
     expect(error instanceof Error ? error.message : String(error)).toBe(
-      `machine ${FAKE_CORE} is disabled by global policy for app; enabled machines: strix; pass --machine with an enabled machine`,
+      `machine ${FAKE_CORE} is disabled by global policy for app; enabled machines: fake-remote; pass --machine with an enabled machine`,
     );
     expect(coordinator.calls.filter(({ argv }) => argv[1] === "run")).toEqual([]);
     expect(readFileSync(path, "utf8")).toBe(before);

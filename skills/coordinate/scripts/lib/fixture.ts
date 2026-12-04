@@ -233,7 +233,7 @@ export const cliState = (
   if (!existsSync(docs))
     writeFileSync(
       docs,
-      JSON.stringify(fakeDocCores(FAKE_CORE, { [FAKE_HOME]: "up", strix: "up" })),
+      JSON.stringify(fakeDocCores(FAKE_CORE, { [FAKE_HOME]: "up", "fake-remote": "up" })),
     );
   registerStateStore(
     state,
@@ -400,14 +400,14 @@ const fakeDocServer = (): string => {
  * or, given `getError`, fails the way herdr-core reports an error; `hc get` answers each address in
  * `terminals` with its document; `hc ls` lists the first entry of `lists` whose `key=value` label
  * filter the call passes, else nothing; `hc server status` names the core `FAKE_CORE`; `hc machine ls`
- * lists one other machine, strix. Every call's arguments are appended to `<state>/bin/calls.log`.
+ * lists one other machine, fake-remote. Every call's arguments are appended to `<state>/bin/calls.log`.
  * The `herdr-app` stub makes space sp9 (tab tab9, shell t6) on `space.new`, lists no spaces, answers
  * anything else with `{}`, and appends its arguments to `<state>/bin/app-calls.log`, so no test
  * reaches the real Herdr app. HOME is `<state>/home`, whose `.local/bin` is not on PATH.
  * With the herdr-doc backend (`stateBackend`, by default the one `eachBackend` runs), the config
  * keeps shared state on `home` (`FAKE_HOME` by default), the stub's `hc connect` answers document
  * calls from fake cores in `<state>/herdr-docs.json` (and `hc file read` finds no file) (this core
- * `FAKE_CORE`, which knows the home and strix, both up), HOME has a Claude Code coordinate skill
+ * `FAKE_CORE`, which knows the home and fake-remote, both up), HOME has a Claude Code coordinate skill
  * link to this checkout, and this process reads the same documents (`cliState`). SHELL is a stub
  * login shell that keeps the given PATH.
  * @param state State dir.
@@ -457,7 +457,7 @@ export const cliEnv = (
   file) [ "$2" = read ] && { printf '{"error":{"kind":"not_found","message":"no such file"}}' >&2; exit 1; }; printf '{}' ;;
   connect) exec '${process.execPath}' '${fakeDocServer()}' '${docs}' ;;
   server) printf '%s' '${JSON.stringify({ core: { id: "0", name: FAKE_CORE } })}' ;;
-  machine) printf '%s' '${JSON.stringify({ machines: [{ name: "strix", state: "connected" }] })}' ;;
+  machine) printf '%s' '${JSON.stringify({ machines: [{ name: "fake-remote", state: "connected" }] })}' ;;
   *) printf '{}' ;;\nesac\n`,
   );
   chmodSync(join(bin, "hc"), 0o755);

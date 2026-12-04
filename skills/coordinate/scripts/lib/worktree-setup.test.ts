@@ -167,25 +167,25 @@ describe("runWorktreeSetup on this machine", () => {
 });
 
 describe("runWorktreeSetup on another machine", () => {
-  const strix = remoteSetupHost("strix", fakeHerdr);
+  const fakeRemote = remoteSetupHost("fake-remote", fakeHerdr);
 
   it("runs the commands there through hc exec and logs there", async () => {
     const dir = worktree({ worktreeSetup: ["pwd"] });
-    expect(await run(strix, dir, " on strix")).toEqual([
-      `ran 1 worktree setup command from ${SETUP_FILE} on strix, log ${dir}/.scratch/setup.log`,
+    expect(await run(fakeRemote, dir, " on fake-remote")).toEqual([
+      `ran 1 worktree setup command from ${SETUP_FILE} on fake-remote, log ${dir}/.scratch/setup.log`,
     ]);
     expect(log(dir)).toBe(`$ pwd\n${dir}\n[exit 0]\n\n`);
   });
 
   it("refuses a failing command there, naming the machine", async () => {
     const dir = worktree({ worktreeSetup: ["false"] });
-    expect(await refusal(strix, dir, " on strix")).toEqual([
+    expect(await refusal(fakeRemote, dir, " on fake-remote")).toEqual([
       true,
-      `worktree setup command 1 of 1 (false) exited 1; output in ${dir}/.scratch/setup.log on strix; the worktree ${dir} stays and no harness was started`,
+      `worktree setup command 1 of 1 (false) exited 1; output in ${dir}/.scratch/setup.log on fake-remote; the worktree ${dir} stays and no harness was started`,
     ]);
   });
 
   it("runs nothing without a declaration there", async () => {
-    expect(await run(strix, worktree(undefined), " on strix")).toEqual([]);
+    expect(await run(fakeRemote, worktree(undefined), " on fake-remote")).toEqual([]);
   });
 });

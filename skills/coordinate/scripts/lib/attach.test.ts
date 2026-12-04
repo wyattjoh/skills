@@ -489,8 +489,8 @@ const ref = (name: string, session: string) => ({
 });
 
 /**
- * Answers for hc with a live delegate rem-a on strix: `hc get` knows t1 (the coordinator) and each
- * `strix/tN` address in `remote`, but not the name, which only `hc ls` lists, as herdr-core does
+ * Answers for hc with a live delegate rem-a on fake-remote: `hc get` knows t1 (the coordinator) and each
+ * `fake-remote/tN` address in `remote`, but not the name, which only `hc ls` lists, as herdr-core does
  * for another machine's terminal.
  */
 const remoteAnswers =
@@ -530,11 +530,11 @@ const remoteDelegate = (address: string, labels: Record<string, string> = {}) =>
 describe("a live delegate on another machine, by name", () => {
   it("attaches it, labelling its machine/tN address", async () => {
     const { cfg, path } = await started();
-    const fake = fakeProc(remoteAnswers({ "strix/t5": remoteDelegate("strix/t5") }));
+    const fake = fakeProc(remoteAnswers({ "fake-remote/t5": remoteDelegate("fake-remote/t5") }));
     const lines = await runWith(attachDelegate(cfg, options({ target: "rem-a" }), ENV), fake.layer);
     expect(lines).toEqual([
-      `filed rem-a (strix/t5, session ${SESSION}) under i1 [delegated]`,
-      `labelled strix/t5: fleet.domain=app fleet.task=rem-a fleet.session=${SESSION} fleet.harness=claude fleet.machine=strix`,
+      `filed rem-a (fake-remote/t5, session ${SESSION}) under i1 [delegated]`,
+      `labelled fake-remote/t5: fleet.domain=app fleet.task=rem-a fleet.session=${SESSION} fleet.harness=claude fleet.machine=fake-remote`,
     ]);
     expect(read(path).items[0].delegates.map((entry: { name: string }) => entry.name)).toEqual([
       "rem-a",
@@ -544,7 +544,7 @@ describe("a live delegate on another machine, by name", () => {
   it("detaches it by its name when the item files it under its session", async () => {
     const { cfg, path } = await started();
     await runWith(recordDelegate(cfg, "app", { id: "i1", ref: ref("other-name", SESSION) }));
-    const fake = fakeProc(remoteAnswers({ "strix/t5": remoteDelegate("strix/t5") }));
+    const fake = fakeProc(remoteAnswers({ "fake-remote/t5": remoteDelegate("fake-remote/t5") }));
     const lines = await runWith(detachDelegate(cfg, options({ target: "rem-a" }), ENV), fake.layer);
     expect(lines).toEqual([`detached other-name (session ${SESSION}) from i1 [open]`]);
     expect(read(path).items[0].delegates).toEqual([]);
@@ -555,7 +555,7 @@ describe("a live delegate on another machine, by name", () => {
     const before = readFileSync(path, "utf8");
     const fake = fakeProc(
       remoteAnswers({
-        "strix/t5": remoteDelegate("strix/t5"),
+        "fake-remote/t5": remoteDelegate("fake-remote/t5"),
         "mini/t2": remoteDelegate("mini/t2"),
       }),
     );
@@ -563,7 +563,7 @@ describe("a live delegate on another machine, by name", () => {
       messageOf(
         await failureOf(attachDelegate(cfg, options({ target: "rem-a" }), ENV), fake.layer),
       ),
-    ).toBe("2 live terminals are named rem-a (strix/t5, mini/t2); give its address");
+    ).toBe("2 live terminals are named rem-a (fake-remote/t5, mini/t2); give its address");
     expect(readFileSync(path, "utf8")).toBe(before);
   });
 });

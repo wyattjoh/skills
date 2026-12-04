@@ -99,8 +99,8 @@ const noRemote = () => Effect.die(new Error("no archive in this test"));
 
 describe("domainLeases", () => {
   it("lists every domain's lease on the home, naming each coordinator as the reader's machine does", async () => {
-    // The manager runs on strix; the home is homebase; coordinators run on three machines.
-    const cores = fakeDocCores("strix", { homebase: "up" });
+    // The manager runs on fake-remote; the home is homebase; coordinators run on three machines.
+    const cores = fakeDocCores("fake-remote", { homebase: "up" });
     const stateDir = tempDir("coordinate-leases-");
     made.push(stateDir);
     const store = herdrStore({
@@ -109,7 +109,7 @@ describe("domainLeases", () => {
       appendRemote: noRemote,
       readRemote: noRemote,
       transport: memoryDocTransport(cores),
-      self: Effect.succeed("strix"),
+      self: Effect.succeed("fake-remote"),
       stateDir,
     });
     const seed = (domain: string) =>
@@ -121,14 +121,14 @@ describe("domainLeases", () => {
     for (const domain of ["app", "web", "ops", "lab", "docs"]) await seed(domain);
     const take = (domain: string, machine: string, address: string, at: number) =>
       Effect.runPromise(takeLease(store, domain, { machine, address }, at));
-    await take("app", "strix", "t1", T0);
+    await take("app", "fake-remote", "t1", T0);
     await take("web", "homebase", "t7", T0);
     await take("ops", "nigelsheldon", "t4", T0);
     await take("lab", "homebase", "t2", T0 - 600_000);
-    expect(await Effect.runPromise(domainLeases(store, "strix", T0 + 60_000))).toEqual([
+    expect(await Effect.runPromise(domainLeases(store, "fake-remote", T0 + 60_000))).toEqual([
       {
         domain: "app",
-        lease: { machine: "strix", address: "t1", expiry: "2026-11-23T12:03:00.000Z" },
+        lease: { machine: "fake-remote", address: "t1", expiry: "2026-11-23T12:03:00.000Z" },
         live: true,
         coordinator: "t1",
       },

@@ -242,14 +242,14 @@ describe("backlog policy add", () => {
   });
 });
 
-// `hc machine ls --json` as this core sees it: strix connected, nigelsheldon offline.
+// `hc machine ls --json` as this core sees it: fake-remote connected, nigelsheldon offline.
 const machines = () =>
   fakeProc((argv) =>
     argv[0] === "hc" && argv[1] === "machine" && argv[2] === "ls"
       ? ok(
           JSON.stringify({
             machines: [
-              { name: "strix", state: "connected" },
+              { name: "fake-remote", state: "connected" },
               { name: "nigelsheldon", state: "disconnected" },
             ],
           }),
@@ -269,8 +269,8 @@ describe("backlog boundary checkouts", () => {
     const { cfg, path } = await started();
     const owned = dir();
     await add(cfg, owned);
-    expect(await addCheckout(cfg, owned, "strix", "/home/me/code/app/")).toEqual([
-      `owned: added checkout of ${owned} on strix: /home/me/code/app`,
+    expect(await addCheckout(cfg, owned, "fake-remote", "/home/me/code/app/")).toEqual([
+      `owned: added checkout of ${owned} on fake-remote: /home/me/code/app`,
     ]);
     expect(
       JSON.parse(
@@ -284,29 +284,29 @@ describe("backlog boundary checkouts", () => {
     ).toEqual({
       owned: [owned],
       adjacent: [],
-      checkouts: { [owned]: { strix: "/home/me/code/app", nigelsheldon: "/Users/me/app" } },
+      checkouts: { [owned]: { "fake-remote": "/home/me/code/app", nigelsheldon: "/Users/me/app" } },
     });
-    expect(await addCheckout(cfg, owned, "strix", "/home/me/code/app")).toEqual([
-      `owned: checkout of ${owned} on strix is already listed`,
+    expect(await addCheckout(cfg, owned, "fake-remote", "/home/me/code/app")).toEqual([
+      `owned: checkout of ${owned} on fake-remote is already listed`,
     ]);
     expect(JSON.parse((await runWith(showBacklog(cfg, "app", true))).join("\n")).boundary).toEqual({
       owned: [owned],
       adjacent: [],
-      checkouts: { [owned]: { strix: "/home/me/code/app", nigelsheldon: "/Users/me/app" } },
+      checkouts: { [owned]: { "fake-remote": "/home/me/code/app", nigelsheldon: "/Users/me/app" } },
     });
     expect((await runWith(showBacklog(cfg, "app", false)))[0]?.split("\n").slice(2, 10)).toEqual([
       "## Boundary",
       "",
       `- Owned: ${owned}`,
+      `  - ${owned} on fake-remote: /home/me/code/app`,
       `  - ${owned} on nigelsheldon: /Users/me/app`,
-      `  - ${owned} on strix: /home/me/code/app`,
       "- Adjacent: (none)",
       "",
       "## Policies",
     ]);
     expect(
-      await runWith(checkoutRm(cfg, "app", { path: owned, machine: "strix", json: false })),
-    ).toEqual([`owned: removed checkout of ${owned} on strix`]);
+      await runWith(checkoutRm(cfg, "app", { path: owned, machine: "fake-remote", json: false })),
+    ).toEqual([`owned: removed checkout of ${owned} on fake-remote`]);
     expect(read(path).boundary).toEqual({
       owned: [owned],
       adjacent: [],
@@ -323,7 +323,7 @@ describe("backlog boundary checkouts", () => {
     const [first, second, next] = [dir(), dir(), dir()];
     await add(cfg, first);
     await add(cfg, second);
-    await addCheckout(cfg, first, "strix", "/srv/app");
+    await addCheckout(cfg, first, "fake-remote", "/srv/app");
     expect(
       await runWith(
         boundaryReplace(cfg, "app", {
@@ -346,7 +346,7 @@ describe("backlog boundary checkouts", () => {
     );
     const doc = read(path);
     expect([doc.boundary, doc.edits]).toEqual([
-      { owned: [next], adjacent: [], checkouts: { [next]: { strix: "/srv/app" } } },
+      { owned: [next], adjacent: [], checkouts: { [next]: { "fake-remote": "/srv/app" } } },
       [
         { id: "c1", record: "boundary", field: "owned", old: first, new: next, at: NOW },
         { id: "c2", record: "boundary", field: "owned", old: second, new: null, at: NOW },
@@ -371,7 +371,7 @@ describe("backlog boundary checkouts", () => {
     const { cfg, path } = await started();
     const owned = dir();
     await add(cfg, owned);
-    await addCheckout(cfg, owned, "strix", "/srv/app");
+    await addCheckout(cfg, owned, "fake-remote", "/srv/app");
     await runWith(
       boundaryRm(cfg, "app", { path: owned, adjacent: false, json: false, outsideTerminal: false }),
     );
@@ -383,7 +383,7 @@ describe("backlog boundary checkouts", () => {
       "an unknown machine",
       "mars",
       "/srv/app",
-      "unknown Herdr machine mars; known machines: strix, nigelsheldon",
+      "unknown Herdr machine mars; known machines: fake-remote, nigelsheldon",
     ],
     [
       "the local key",
@@ -403,8 +403,8 @@ describe("backlog boundary checkouts", () => {
       "/srv/app",
       "machine name a b must be letters, digits, . _ or -",
     ],
-    ["a relative checkout", "strix", "srv/app", "srv/app is not an absolute path"],
-    ["a two-line checkout", "strix", "/srv\napp", "checkout path must be one line"],
+    ["a relative checkout", "fake-remote", "srv/app", "srv/app is not an absolute path"],
+    ["a two-line checkout", "fake-remote", "/srv\napp", "checkout path must be one line"],
   ])("refuses %s and leaves the file unchanged", async (_name, machine, checkout, message) => {
     const { cfg, path } = await started();
     const owned = dir();
@@ -436,7 +436,7 @@ describe("backlog boundary checkouts", () => {
       await refusal(
         checkoutAdd(cfg, "app", {
           path: adjacent,
-          machine: "strix",
+          machine: "fake-remote",
           checkout: "/srv/app",
           json: false,
           outsideTerminal: false,
@@ -446,12 +446,12 @@ describe("backlog boundary checkouts", () => {
       tag: "Refused",
       message: `${adjacent} is not in the owned Boundary; checkouts are recorded only on owned paths`,
     });
-    await addCheckout(cfg, owned, "strix", "/srv/app");
+    await addCheckout(cfg, owned, "fake-remote", "/srv/app");
     expect(
       await refusal(
         checkoutAdd(cfg, "app", {
           path: owned,
-          machine: "strix",
+          machine: "fake-remote",
           checkout: "/srv/other",
           json: false,
           outsideTerminal: false,
@@ -459,19 +459,19 @@ describe("backlog boundary checkouts", () => {
       ),
     ).toEqual({
       tag: "Refused",
-      message: `${owned} already has a checkout on strix at /srv/app; remove it first: coordinate backlog boundary rm ${owned} --machine strix`,
+      message: `${owned} already has a checkout on fake-remote at /srv/app; remove it first: coordinate backlog boundary rm ${owned} --machine fake-remote`,
     });
     expect(
       await refusal(
         checkoutAdd(cfg, "app", {
           path: owned,
-          machine: "strix",
+          machine: "fake-remote",
           checkout: "/srv/app",
           json: false,
           outsideTerminal: true,
         }),
       ),
-    ).toEqual({ tag: "Refused", message: `checkout of ${owned} on strix is already listed` });
+    ).toEqual({ tag: "Refused", message: `checkout of ${owned} on fake-remote is already listed` });
     expect(
       await refusal(checkoutRm(cfg, "app", { path: owned, machine: "nigelsheldon", json: false })),
     ).toEqual({ tag: "Refused", message: `${owned} has no checkout on nigelsheldon` });
@@ -656,7 +656,7 @@ describe("remote ended records", () => {
     const { cfg, state } = await started();
     const owned = landedRepo();
     await add(cfg, owned.repo);
-    await addCheckout(cfg, owned.repo, "strix", "/home/w/code/app/");
+    await addCheckout(cfg, owned.repo, "fake-remote", "/home/w/code/app/");
     const remote = (name: string, repo: string) =>
       runWith(
         writeEnded(state, {
@@ -666,7 +666,7 @@ describe("remote ended records", () => {
           cwd: join(repo, ".claude", "worktrees", name),
           repo,
           branch: name,
-          machine: "strix",
+          machine: "fake-remote",
           ended_at: NOW,
         }),
       );
@@ -677,8 +677,8 @@ describe("remote ended records", () => {
     ).layer;
     expect(await runWith(domainStatus(cfg, "app", false, Date.parse(NOW)), layer)).toEqual([
       "app: 0 live delegates, 2 ended",
-      "  far [strix] ended 2026-11-17 · far · PR discovery unavailable: no remote · resume: coordinate resume far",
-      "  stray [strix] ended 2026-11-17 · stray · repo /home/w/code/other is outside the owned Boundary · resume: coordinate resume stray",
+      "  far [fake-remote] ended 2026-11-17 · far · PR discovery unavailable: no remote · resume: coordinate resume far",
+      "  stray [fake-remote] ended 2026-11-17 · stray · repo /home/w/code/other is outside the owned Boundary · resume: coordinate resume stray",
       `repo ${owned.repo}: could not read PRs: no remote`,
     ]);
   });
@@ -721,7 +721,7 @@ eachBackend("coordinate CLI", () => {
       `adjacent: removed ${state}\n`,
     ]);
     expect(run("backlog", "boundary", "add", state)).toEqual([0, `owned: added ${state}\n`]);
-    expect(run("backlog", "boundary", "add", state, "--machine", "strix")).toEqual([
+    expect(run("backlog", "boundary", "add", state, "--machine", "fake-remote")).toEqual([
       1,
       "refused: pass --machine and --checkout together\n",
     ]);
@@ -732,7 +732,7 @@ eachBackend("coordinate CLI", () => {
         "add",
         state,
         "--machine",
-        "strix",
+        "fake-remote",
         "--checkout",
         "/srv/app",
         "--adjacent",
@@ -740,18 +740,27 @@ eachBackend("coordinate CLI", () => {
     ).toEqual([1, "refused: checkouts are recorded only on owned paths; drop --adjacent\n"]);
     expect(
       run("backlog", "boundary", "add", state, "--machine", "mars", "--checkout", "/srv/app"),
-    ).toEqual([1, "refused: unknown Herdr machine mars; known machines: strix\n"]);
+    ).toEqual([1, "refused: unknown Herdr machine mars; known machines: fake-remote\n"]);
     expect(
-      run("backlog", "boundary", "add", state, "--machine", "strix", "--checkout", "/srv/app"),
-    ).toEqual([0, `owned: added checkout of ${state} on strix: /srv/app\n`]);
+      run(
+        "backlog",
+        "boundary",
+        "add",
+        state,
+        "--machine",
+        "fake-remote",
+        "--checkout",
+        "/srv/app",
+      ),
+    ).toEqual([0, `owned: added checkout of ${state} on fake-remote: /srv/app\n`]);
     expect(backlog().boundary).toEqual({
       owned: [state],
       adjacent: [],
-      checkouts: { [state]: { strix: "/srv/app" } },
+      checkouts: { [state]: { "fake-remote": "/srv/app" } },
     });
-    expect(run("backlog", "boundary", "rm", state, "--machine", "strix")).toEqual([
+    expect(run("backlog", "boundary", "rm", state, "--machine", "fake-remote")).toEqual([
       0,
-      `owned: removed checkout of ${state} on strix\n`,
+      `owned: removed checkout of ${state} on fake-remote\n`,
     ]);
     expect(run("backlog", "boundary", "rm", state)).toEqual([0, `owned: removed ${state}\n`]);
     expect(run("backlog", "boundary", "add", state, "--adjacent")).toEqual([

@@ -58,37 +58,39 @@ const answers =
 describe("verify a live delegate on another machine", () => {
   it("records a verdict by its name, resolved through hc ls", async () => {
     const cfg = await config();
-    const fake = fakeProc(answers({ "strix/t5": delegate("strix/t5", "s-9") }));
+    const fake = fakeProc(answers({ "fake-remote/t5": delegate("fake-remote/t5", "s-9") }));
     const lines = await runWith(verifyDelegate(cfg, "rem-a", { result: "ok" }, false), fake.layer);
     expect(lines).toEqual(["recorded ok for rem-a (session s-9)"]);
     expect(fake.calls.map((call) => call.argv)).toEqual([
       ["hc", "get", "rem-a", "--json"],
       ["hc", "ls", "--json"],
-      ["hc", "get", "strix/t5", "--json"],
+      ["hc", "get", "fake-remote/t5", "--json"],
     ]);
   });
 
   it("records a verdict by its machine/tN address", async () => {
     const cfg = await config();
-    const fake = fakeProc(answers({ "strix/t5": delegate("strix/t5", "s-9") }));
+    const fake = fakeProc(answers({ "fake-remote/t5": delegate("fake-remote/t5", "s-9") }));
     const lines = await runWith(
-      verifyDelegate(cfg, "strix/t5", { result: "problem", reason: "pushed" }, false),
+      verifyDelegate(cfg, "fake-remote/t5", { result: "problem", reason: "pushed" }, false),
       fake.layer,
     );
     expect(lines).toEqual(["recorded problem for rem-a (session s-9): pushed"]);
-    expect(fake.calls.map((call) => call.argv)).toEqual([["hc", "get", "strix/t5", "--json"]]);
+    expect(fake.calls.map((call) => call.argv)).toEqual([
+      ["hc", "get", "fake-remote/t5", "--json"],
+    ]);
   });
 
   it("refuses a name two live terminals share, naming their addresses", async () => {
     const cfg = await config();
     const fake = fakeProc(
       answers({
-        "strix/t5": delegate("strix/t5", "s-9"),
+        "fake-remote/t5": delegate("fake-remote/t5", "s-9"),
         "mini/t2": delegate("mini/t2", "s-8"),
       }),
     );
     expect(
       messageOf(await failureOf(verifyDelegate(cfg, "rem-a", { result: "ok" }, false), fake.layer)),
-    ).toBe("2 live terminals are named rem-a (strix/t5, mini/t2); give its address");
+    ).toBe("2 live terminals are named rem-a (fake-remote/t5, mini/t2); give its address");
   });
 });

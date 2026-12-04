@@ -82,7 +82,11 @@ const ENDED = {
   ended_at: "2026-11-18T10:00:00.000Z",
   upstream_only: "kept",
 };
-const QUEUE = { version: 1, nextOrder: 2, entries: [{ item: "i1", machine: "strix", order: 1 }] };
+const QUEUE = {
+  version: 1,
+  nextOrder: 2,
+  entries: [{ item: "i1", machine: "fake-remote", order: 1 }],
+};
 
 /**
  * A files state with two domains, a closed item, a finding, the harness policy, a capacity queue

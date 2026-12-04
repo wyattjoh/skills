@@ -89,12 +89,12 @@ const machine = async (self: string, cores: FakeDocCores, subscribe?: DocSubscri
 };
 
 /**
- * Two machines sharing the home homebase's documents: the watcher on `watcherOn`, and strix or
+ * Two machines sharing the home homebase's documents: the watcher on `watcherOn`, and fake-remote or
  * homebase writing out of band. The domain has one item waiting on an answer.
  */
-const twoMachines = async (watcherOn: "homebase" | "strix", subscribe?: DocSubscriber) => {
-  const cores = fakeDocCores("homebase", { strix: "up" });
-  const writerOn = watcherOn === "homebase" ? "strix" : "homebase";
+const twoMachines = async (watcherOn: "homebase" | "fake-remote", subscribe?: DocSubscriber) => {
+  const cores = fakeDocCores("homebase", { "fake-remote": "up" });
+  const writerOn = watcherOn === "homebase" ? "fake-remote" : "homebase";
   const watcher = await machine(watcherOn, cores, subscribe);
   const writer = await machine(writerOn, cores);
   await runWith(createDocument(writer.config, "app"));
@@ -157,7 +157,7 @@ const follow = (
 
 describe("watch on the herdr-doc backend", () => {
   it("polls the home on another machine: an answer written there fires the usual event", async () => {
-    const { watcher, writer } = await twoMachines("strix");
+    const { watcher, writer } = await twoMachines("fake-remote");
     const slept: number[] = [];
     // Between the first and second tick, the home's machine records the answer.
     const sleep = (ms: number) =>
@@ -176,7 +176,7 @@ describe("watch on the herdr-doc backend", () => {
   });
 
   it("does not echo a relayed answer written on another machine", async () => {
-    const { watcher, writer } = await twoMachines("strix");
+    const { watcher, writer } = await twoMachines("fake-remote");
     const sleep = () =>
       Effect.promise(() =>
         runWith(
@@ -194,7 +194,7 @@ describe("watch on the herdr-doc backend", () => {
   });
 
   it("reports blind after three ticks with the home unreachable, and emits nothing else", async () => {
-    const { watcher } = await twoMachines("strix");
+    const { watcher } = await twoMachines("fake-remote");
     watcher.view.machines.homebase = "down";
     // Started with the home down, it reads no repos; their PRs keep their last state.
     const prs = { "h/o/r#1": { state: "open", checks: "pass", review: "none", url: "u" } };
@@ -211,7 +211,7 @@ describe("watch on the herdr-doc backend", () => {
   });
 
   it("counts only consecutive unreachable ticks toward blind", async () => {
-    const { watcher, writer } = await twoMachines("strix");
+    const { watcher, writer } = await twoMachines("fake-remote");
     // Ticks 1 and 2 down, 3 up, 4 and 5 down, then up with the answer and the owner gone.
     const down = [true, true, false, true, true, false];
     let tick = 0;
@@ -274,7 +274,7 @@ describe("watch on the herdr-doc backend", () => {
       patterns.push([...subscribed]);
       return { ready: Promise.resolve(true), close: () => {} };
     };
-    const off = await twoMachines("strix", spy);
+    const off = await twoMachines("fake-remote", spy);
     expect(await follow(off.watcher.config, () => Effect.void, 0, "t1")).toEqual({
       returned: [],
       emitted: [ownerGone],
@@ -288,7 +288,7 @@ describe("watch on the herdr-doc backend", () => {
   });
 
   it("keeps firing local delegate events while the home is down, then reports blind", async () => {
-    const { watcher } = await twoMachines("strix");
+    const { watcher } = await twoMachines("fake-remote");
     watcher.view.machines.homebase = "down";
     const ticks = ["working", "idle", "idle"];
     let tick = 0;

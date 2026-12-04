@@ -1454,8 +1454,8 @@ eachBackend("coordinate CLI harness policy", () => {
     });
     expect(legacy.machines).toEqual({
       local: FAKE_CORE,
-      others: ["strix"],
-      states: { strix: "connected" },
+      others: ["fake-remote"],
+      states: { "fake-remote": "connected" },
     });
 
     const global = run(
@@ -1538,9 +1538,9 @@ eachBackend("coordinate CLI harness policy", () => {
         "harness-policy",
         "global-set",
         "--machines",
-        "strix,local",
+        "fake-remote,local",
         "--default-machine",
-        "strix",
+        "fake-remote",
         "--expected-revision",
         "3",
         "--json",
@@ -1551,7 +1551,7 @@ eachBackend("coordinate CLI harness policy", () => {
     expect(JSON.parse(machines.stdout).global.policy).toEqual({
       enabled: ["pi", "claude"],
       default: null,
-      machines: { enabled: [FAKE_CORE, "strix"].toSorted(), default: "strix" },
+      machines: { enabled: [FAKE_CORE, "fake-remote"].toSorted(), default: "fake-remote" },
       roles: DEFAULT_DELEGATE_ROLES,
     });
 
@@ -1585,11 +1585,18 @@ eachBackend("coordinate CLI harness policy", () => {
     );
     expect(unknown.exit).toBe(1);
     expect(unknown.stderr).toBe(
-      `refused: unknown Herdr machine nowhere; known machines: ${[FAKE_CORE, "strix"].toSorted().join(", ")}\n`,
+      `refused: unknown Herdr machine nowhere; known machines: ${[FAKE_CORE, "fake-remote"].toSorted().join(", ")}\n`,
     );
 
     const lonely = run(
-      ["harness-policy", "global-set", "--default-machine", "strix", "--expected-revision", "5"],
+      [
+        "harness-policy",
+        "global-set",
+        "--default-machine",
+        "fake-remote",
+        "--expected-revision",
+        "5",
+      ],
       localEnv,
     );
     expect(lonely.exit).toBe(1);
@@ -1926,12 +1933,12 @@ eachBackend("coordinate CLI verify verdicts and resume counts", () => {
       ...ENDED("/home/someone/app/.claude/worktrees/fix-r"),
       name: "fix-r",
       session: "s-2",
-      machine: "strix",
+      machine: "fake-remote",
     });
     const text = run(["status", "--domain", "app"]).stdout;
     expect(text.split("\n").slice(1, 3)).toEqual([
       "  fix-a ended 2026-11-20 · no branch · resume: coordinate resume fix-a",
-      "  fix-r [strix] ended 2026-11-20 · no branch · resume: coordinate resume fix-r",
+      "  fix-r [fake-remote] ended 2026-11-20 · no branch · resume: coordinate resume fix-r",
     ]);
     const parsed = JSON.parse(run(["status", "--domain", "app", "--json"]).stdout);
     expect(
@@ -1941,7 +1948,7 @@ eachBackend("coordinate CLI verify verdicts and resume counts", () => {
       ]),
     ).toEqual([
       ["fix-a", null],
-      ["fix-r", "strix"],
+      ["fix-r", "fake-remote"],
     ]);
   }, 60_000);
 });

@@ -27,14 +27,14 @@ const fail = <A, E>(effect: Effect.Effect<A, E>): Promise<E> =>
   Effect.runPromise(Effect.flip(effect));
 
 /**
- * A herdr-doc store over fake cores, with the home on another machine (strix calling homebase) or on
+ * A herdr-doc store over fake cores, with the home on another machine (fake-remote calling homebase) or on
  * this core.
  */
 const fakeStore = (
   options: { remote: boolean } = { remote: true },
 ): { store: StateStore; cores: FakeDocCores; stateDir: string; sent: DocRequest[] } => {
   const cores = options.remote
-    ? fakeDocCores("strix", { homebase: "up" })
+    ? fakeDocCores("fake-remote", { homebase: "up" })
     : fakeDocCores("homebase");
   const stateDir = tempDir("coordinate-herdr-store-");
   const sent: DocRequest[] = [];
@@ -107,7 +107,7 @@ storeConformance(
       appendRemote: noRemote,
       readRemote: noRemote,
       transport: memoryDocTransport(cores),
-      self: Effect.succeed("strix"),
+      self: Effect.succeed("fake-remote"),
       stateDir: tempDir("coordinate-herdr-other-"),
     });
     const coordinatorOn = (self: string, host: string, transport: DocTransport) =>
@@ -128,7 +128,10 @@ storeConformance(
       },
       rivals: () => {
         const shared = lockstep(memoryDocTransport(cores));
-        return [coordinatorOn("strix", "strix", shared), coordinatorOn("finbar", "finbar", shared)];
+        return [
+          coordinatorOn("fake-remote", "fake-remote", shared),
+          coordinatorOn("finbar", "finbar", shared),
+        ];
       },
       offline: {
         home: "homebase",
@@ -160,18 +163,18 @@ describe("herdr-doc capacity claims across machines", () => {
     });
 
   test("a claim held from another machine refuses until it expires, then another machine takes it", async () => {
-    const cores = fakeDocCores("strix", { homebase: "up" });
+    const cores = fakeDocCores("fake-remote", { homebase: "up" });
     const clock = { now: Date.parse("2026-11-23T10:00:00.000Z") };
-    const strix = coordinator(cores, "strix", clock);
+    const fakeRemote = coordinator(cores, "fake-remote", clock);
     const finbar = coordinator(cores, "finbar", clock);
-    await run(strix.claim("app", "i1"));
+    await run(fakeRemote.claim("app", "i1"));
     clock.now += CLAIM_TTL_MS - 1;
     const busy = await fail(finbar.claim("app", "i1"));
     expect([busy._tag, busy.message]).toEqual([
       "ClaimBusy",
       "queued item is already being retried (pid " +
         process.pid +
-        " on strix, until 2026-11-23T10:15:00.000Z)",
+        " on fake-remote, until 2026-11-23T10:15:00.000Z)",
     ]);
     clock.now += 1;
     const taken = await run(finbar.claim("app", "i1"));
@@ -186,10 +189,10 @@ describe("herdr-doc capacity claims across machines", () => {
   });
 
   test("a claim another machine left without an expiry is taken over", async () => {
-    const cores = fakeDocCores("strix", { homebase: "up" });
+    const cores = fakeDocCores("fake-remote", { homebase: "up" });
     cores.docs.homebase = {
       "ct.k.app": {
-        value: { claims: { i1: { token: "old", pid: 1, host: "strix" } } },
+        value: { claims: { i1: { token: "old", pid: 1, host: "fake-remote" } } },
         version: 1,
       },
     };
@@ -199,21 +202,21 @@ describe("herdr-doc capacity claims across machines", () => {
   });
 
   test("the expired claim's first owner does not release the new owner's claim", async () => {
-    const cores = fakeDocCores("strix", { homebase: "up" });
+    const cores = fakeDocCores("fake-remote", { homebase: "up" });
     const clock = { now: Date.parse("2026-11-23T10:00:00.000Z") };
-    const strix = coordinator(cores, "strix", clock);
+    const fakeRemote = coordinator(cores, "fake-remote", clock);
     const finbar = coordinator(cores, "finbar", clock);
-    const stale = await run(strix.claim("app", "i1"));
+    const stale = await run(fakeRemote.claim("app", "i1"));
     clock.now += CLAIM_TTL_MS;
     const taken = await run(finbar.claim("app", "i1"));
-    await run(strix.release(stale));
+    await run(fakeRemote.release(stale));
     expect(claimsOf(cores).i1?.token).toBe(taken.token);
   });
 
   test("lists another machine's claim as held until it expires", async () => {
-    const cores = fakeDocCores("strix", { homebase: "up" });
+    const cores = fakeDocCores("fake-remote", { homebase: "up" });
     const clock = { now: Date.parse("2026-11-23T10:00:00.000Z") };
-    await run(coordinator(cores, "strix", clock).claim("app", "i1"));
+    await run(coordinator(cores, "fake-remote", clock).claim("app", "i1"));
     const finbar = coordinator(cores, "finbar", clock);
     clock.now += CLAIM_TTL_MS - 1;
     const before = await run(finbar.heldClaims(["app"]));
@@ -315,8 +318,8 @@ describe("herdr-doc store", () => {
       appendRemote: (machine, domain, lines) =>
         Effect.sync(() => void appended.push([machine, domain, lines])),
       readRemote: (machine, domain) => Effect.succeed(`read ${domain} on ${machine}\n`),
-      transport: memoryDocTransport(fakeDocCores("strix", { homebase: "up" })),
-      self: Effect.succeed("strix"),
+      transport: memoryDocTransport(fakeDocCores("fake-remote", { homebase: "up" })),
+      self: Effect.succeed("fake-remote"),
       stateDir: tempDir("coordinate-herdr-away-"),
     });
     await run(away.appendArchive("app", ['{"id":"i2"}']));
@@ -348,7 +351,7 @@ describe("herdr-doc store", () => {
 
 describe("herdr-doc follow", () => {
   test("on the home, notices a write from another machine to a followed document only, never its own", async () => {
-    const cores = fakeDocCores("homebase", { strix: "up" });
+    const cores = fakeDocCores("homebase", { "fake-remote": "up" });
     const options = {
       home: "homebase",
       prefix: "ct.",
@@ -364,9 +367,17 @@ describe("herdr-doc follow", () => {
     });
     const away = herdrStore({
       ...options,
-      transport: memoryDocTransport({ ...cores, self: "strix", machines: { homebase: "up" } }),
-      subscribe: memoryDocSubscriber({ ...cores, self: "strix", machines: { homebase: "up" } }),
-      self: Effect.succeed("strix"),
+      transport: memoryDocTransport({
+        ...cores,
+        self: "fake-remote",
+        machines: { homebase: "up" },
+      }),
+      subscribe: memoryDocSubscriber({
+        ...cores,
+        self: "fake-remote",
+        machines: { homebase: "up" },
+      }),
+      self: Effect.succeed("fake-remote"),
     });
     let notices = 0;
     const followed = await run(
@@ -394,7 +405,7 @@ describe("herdr-doc follow", () => {
   });
 
   test("on the home, the watcher's own lease renewals never wake it; another machine's take does", async () => {
-    const cores = fakeDocCores("homebase", { strix: "up" });
+    const cores = fakeDocCores("homebase", { "fake-remote": "up" });
     const options = {
       home: "homebase",
       prefix: "ct.",
@@ -408,11 +419,15 @@ describe("herdr-doc follow", () => {
       subscribe: memoryDocSubscriber(cores),
       self: Effect.succeed("homebase"),
     });
-    const strixCores = { ...cores, self: "strix", machines: { homebase: "up" as const } };
+    const fakeRemoteCores = {
+      ...cores,
+      self: "fake-remote",
+      machines: { homebase: "up" as const },
+    };
     const away = herdrStore({
       ...options,
-      transport: memoryDocTransport(strixCores),
-      self: Effect.succeed("strix"),
+      transport: memoryDocTransport(fakeRemoteCores),
+      self: Effect.succeed("fake-remote"),
     });
     await put(home, keys.backlog("app"), { domain: "app" });
     let notices = 0;
@@ -429,7 +444,7 @@ describe("herdr-doc follow", () => {
     await run(renewLease(home, "app", here, now + 120_000));
     await delivered();
     const own = notices;
-    await run(takeLease(away, "app", { machine: "strix", address: "t1fn" }, now + 600_000));
+    await run(takeLease(away, "app", { machine: "fake-remote", address: "t1fn" }, now + 600_000));
     await delivered();
     followed?.close();
     expect([own, notices]).toEqual([0, 1]);
@@ -559,10 +574,14 @@ storeConformance(
 );
 
 describe("coordinator leases across machines", () => {
-  test("a coordinator on strix holds the home's lease until it lapses, then loses it to the home", async () => {
+  test("a coordinator on fake-remote holds the home's lease until it lapses, then loses it to the home", async () => {
     const homeCores = fakeDocCores("homebase");
-    // strix reaches the same home documents through `on`.
-    const strixCores: FakeDocCores = { ...homeCores, self: "strix", machines: { homebase: "up" } };
+    // fake-remote reaches the same home documents through `on`.
+    const fakeRemoteCores: FakeDocCores = {
+      ...homeCores,
+      self: "fake-remote",
+      machines: { homebase: "up" },
+    };
     const storeOn = (cores: FakeDocCores) =>
       herdrStore({
         home: "homebase",
@@ -574,20 +593,25 @@ describe("coordinator leases across machines", () => {
         stateDir: tempDir("coordinate-herdr-lease-"),
       });
     const home = storeOn(homeCores);
-    const strix = storeOn(strixCores);
-    await put(strix, keys.backlog("app"), { domain: "app" });
+    const fakeRemote = storeOn(fakeRemoteCores);
+    await put(fakeRemote, keys.backlog("app"), { domain: "app" });
     const now = Date.parse("2026-11-23T12:00:00.000Z");
-    await run(takeLease(strix, "app", { machine: "strix", address: "t1fn" }, now));
+    await run(takeLease(fakeRemote, "app", { machine: "fake-remote", address: "t1fn" }, now));
     const refused = await fail(
       takeLease(home, "app", { machine: "homebase", address: "t3" }, now + LEASE_TTL_MS - 1),
     );
     expect(refused.message).toBe(
-      "app already has a coordinator: strix/t1fn holds its lease until 2026-11-23T12:03:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)",
+      "app already has a coordinator: fake-remote/t1fn holds its lease until 2026-11-23T12:03:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)",
     );
     await run(takeLease(home, "app", { machine: "homebase", address: "t3" }, now + LEASE_TTL_MS));
     expect(
       await run(
-        renewLease(strix, "app", { machine: "strix", address: "t1fn" }, now + LEASE_TTL_MS),
+        renewLease(
+          fakeRemote,
+          "app",
+          { machine: "fake-remote", address: "t1fn" },
+          now + LEASE_TTL_MS,
+        ),
       ),
     ).toEqual({
       renewed: false,

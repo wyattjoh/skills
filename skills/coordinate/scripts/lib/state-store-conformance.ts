@@ -253,7 +253,7 @@ export const storeConformance = (
     describe("coordinator leases", () => {
       const NOW = Date.parse("2026-11-23T12:00:00.000Z");
       const here = { machine: "finbar", address: "t1" };
-      const strix = { machine: "strix", address: "t7" };
+      const fakeRemote = { machine: "fake-remote", address: "t7" };
       const withBacklog = async () => {
         const backend = await make();
         const key = keys.backlog("app");
@@ -279,7 +279,7 @@ export const storeConformance = (
 
       test("a live lease of another holder refuses a take, naming its machine and terminal", async () => {
         const { store } = await withBacklog();
-        await run(takeLease(store, "app", strix, NOW));
+        await run(takeLease(store, "app", fakeRemote, NOW));
         const refused = await Promise.all(
           [here, { machine: "finbar", address: "t7" }, { machine: "other", address: "t7" }].map(
             (holder) => fail(takeLease(store, "app", holder, NOW + LEASE_TTL_MS - 1)),
@@ -288,13 +288,13 @@ export const storeConformance = (
         expect(refused.map((error) => [error._tag, error.message])).toEqual(
           Array.from({ length: 3 }, () => [
             "Refused",
-            "app already has a coordinator: strix/t7 holds its lease until 2026-11-23T12:03:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)",
+            "app already has a coordinator: fake-remote/t7 holds its lease until 2026-11-23T12:03:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)",
           ]),
         );
         expect(
           ((await run(store.read(keys.backlog("app")))).value as { lease: unknown }).lease,
         ).toEqual({
-          machine: "strix",
+          machine: "fake-remote",
           address: "t7",
           expiry: "2026-11-23T12:03:00.000Z",
         });
@@ -312,7 +312,7 @@ export const storeConformance = (
 
       test("a lease not renewed for three minutes lets another holder take it", async () => {
         const { store } = await withBacklog();
-        await run(takeLease(store, "app", strix, NOW));
+        await run(takeLease(store, "app", fakeRemote, NOW));
         expect(await run(takeLease(store, "app", here, NOW + LEASE_TTL_MS))).toEqual({
           machine: "finbar",
           address: "t1",
@@ -324,7 +324,7 @@ export const storeConformance = (
         const { store } = await withBacklog();
         await run(takeLease(store, "app", here, NOW));
         const renewed = await run(renewLease(store, "app", here, NOW + 60_000));
-        const refused = await run(renewLease(store, "app", strix, NOW + 60_000));
+        const refused = await run(renewLease(store, "app", fakeRemote, NOW + 60_000));
         expect([renewed, refused]).toEqual([
           {
             renewed: true,
@@ -370,10 +370,10 @@ export const storeConformance = (
       test("renew never takes back a lease another holder took after it expired", async () => {
         const { store } = await withBacklog();
         await run(takeLease(store, "app", here, NOW));
-        await run(takeLease(store, "app", strix, NOW + LEASE_TTL_MS));
+        await run(takeLease(store, "app", fakeRemote, NOW + LEASE_TTL_MS));
         expect(await run(renewLease(store, "app", here, NOW + LEASE_TTL_MS + 1))).toEqual({
           renewed: false,
-          lease: { machine: "strix", address: "t7", expiry: "2026-11-23T12:06:00.000Z" },
+          lease: { machine: "fake-remote", address: "t7", expiry: "2026-11-23T12:06:00.000Z" },
         });
       });
 
@@ -383,12 +383,12 @@ export const storeConformance = (
         await interfere(key, {
           domain: "app",
           items: [],
-          lease: { machine: "strix", address: "t7", expiry: "2026-11-23T12:03:00.000Z" },
+          lease: { machine: "fake-remote", address: "t7", expiry: "2026-11-23T12:03:00.000Z" },
         });
         const error = await fail(takeLease(store, "app", here, NOW));
         expect([error._tag, error.message]).toEqual([
           "Refused",
-          "app already has a coordinator: strix/t7 holds its lease until 2026-11-23T12:03:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)",
+          "app already has a coordinator: fake-remote/t7 holds its lease until 2026-11-23T12:03:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)",
         ]);
       });
     });

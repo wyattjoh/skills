@@ -1596,7 +1596,7 @@ describe("coordinator lease", () => {
         "lease.expiry must be an ISO time",
       ],
     });
-    backlog.lease = "strix";
+    backlog.lease = "fake-remote";
     expect(validateBacklog(backlog)).toEqual({ ok: false, errors: ["lease must be an object"] });
   });
 });

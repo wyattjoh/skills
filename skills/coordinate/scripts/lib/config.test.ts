@@ -90,19 +90,19 @@ describe("resolveConfig", () => {
   it("accepts per-machine fleet delegate budget overrides", async () => {
     const config = await resolve({
       max_fleet_delegates: 6,
-      max_fleet_delegates_by_machine: { local: 4, strix: 8 },
+      max_fleet_delegates_by_machine: { local: 4, "fake-remote": 8 },
     });
     expect(config.maxFleetDelegates).toBe(6);
-    expect(config.maxFleetDelegatesByMachine).toEqual({ local: 4, strix: 8 });
+    expect(config.maxFleetDelegatesByMachine).toEqual({ local: 4, "fake-remote": 8 });
   });
 
   it("rejects non-positive or fractional per-machine budgets", async () => {
     const invalid = await Promise.all([
-      fail({ max_fleet_delegates_by_machine: { strix: 0 } }),
+      fail({ max_fleet_delegates_by_machine: { "fake-remote": 0 } }),
       fail({ max_fleet_delegates_by_machine: { nigelsheldon: 1.5 } }),
     ]);
     expect(invalid.map((error) => error.message)).toEqual([
-      "max_fleet_delegates_by_machine.strix must be a positive integer",
+      "max_fleet_delegates_by_machine.fake-remote must be a positive integer",
       "max_fleet_delegates_by_machine.nigelsheldon must be a positive integer",
     ]);
   });

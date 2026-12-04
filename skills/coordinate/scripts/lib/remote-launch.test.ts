@@ -66,7 +66,7 @@ describe("remoteBrief", () => {
   it("instructs the delegate to create, validate, then append using the installed helper", () => {
     const brief = remoteBrief(
       "# Task\n",
-      "strix",
+      "fake-remote",
       "/w/.scratch/OUTBOX.jsonl",
       "/w/.scratch/outbox.ts",
     );
@@ -89,7 +89,7 @@ describe("remoteBrief", () => {
   it("adds the item's id to finding commands when the brief is filed under an item", () => {
     const brief = remoteBrief(
       "# Task\n",
-      "strix",
+      "fake-remote",
       "/w/.scratch/OUTBOX.jsonl",
       "/w/.scratch/outbox.ts",
       "i123",
@@ -100,7 +100,7 @@ describe("remoteBrief", () => {
   it("leaves the source option out when the brief has no item", () => {
     const brief = remoteBrief(
       "# Task\n",
-      "strix",
+      "fake-remote",
       "/w/.scratch/OUTBOX.jsonl",
       "/w/.scratch/outbox.ts",
     );
@@ -113,7 +113,7 @@ describe("remoteProc", () => {
     const dir = tempDir();
     try {
       const out = await Effect.runPromise(
-        remoteProc("strix", hereAsRemote).run(["sh", "-c", "pwd; exit 3"], {
+        remoteProc("fake-remote", hereAsRemote).run(["sh", "-c", "pwd; exit 3"], {
           cwd: dir,
           env: undefined,
           timeoutMs: 10_000,
@@ -130,13 +130,13 @@ describe("remoteProc", () => {
     try {
       const missing = join(dir, "gone");
       const failure = await Effect.runPromise(
-        remoteProc("strix", hereAsRemote)
+        remoteProc("fake-remote", hereAsRemote)
           .run(["git", "status"], { cwd: missing, env: undefined, timeoutMs: 10_000 })
           .pipe(Effect.flip),
       );
       expect([failure instanceof SpawnError, failure.message]).toEqual([
         true,
-        `working folder ${missing} does not exist on strix`,
+        `working folder ${missing} does not exist on fake-remote`,
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -234,7 +234,7 @@ const worktreeProc = () =>
 const makeRemoteWorktree = (checkout: string, base?: string, localSha?: string) => {
   const fake = worktreeProc();
   return Effect.runPromise(
-    remoteWorktree("strix", {
+    remoteWorktree("fake-remote", {
       checkout,
       name: "fix-a",
       branch: "wyattjoh/fix-a",
@@ -439,12 +439,12 @@ describe("preflightRemote", () => {
     try {
       const repo = initRepo();
       const fake = machineWith(dir, ["claude", "git", "readlink", ...BASE_TOOLS], { os: "Linux" });
-      const got = await failureOf(preflightRemote("strix", "claude", repo), fake.layer);
+      const got = await failureOf(preflightRemote("fake-remote", "claude", repo), fake.layer);
       rmSync(repo, { recursive: true, force: true });
       expect(got === "no failure" ? got : got.message).toBe(
         linuxRequirement === ""
           ? "no failure"
-          : `strix lacks Linux /proc, which the process scan reads; setting up strix belongs to strix's own domain, so file it there`,
+          : `fake-remote lacks Linux /proc, which the process scan reads; setting up fake-remote belongs to fake-remote's own domain, so file it there`,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -518,9 +518,9 @@ describe("preflightRemote", () => {
     const dir = tempDir();
     try {
       const fake = machineWith(dir, ["claude", "git", "uname"], { os: "Linux" });
-      const failure = await failureOf(preflightRemote("strix", "claude", dir), fake.layer);
+      const failure = await failureOf(preflightRemote("fake-remote", "claude", dir), fake.layer);
       expect(failure === "no failure" ? failure : failure.message).toBe(
-        `strix lacks base64, fold, split, mktemp, ps, bun, tr, sed, sleep, wc, cut, tail, dirname, mkdir, sha256sum or shasum, and readlink on its login PATH${linuxRequirement}; setting up strix belongs to strix's own domain, so file it there`,
+        `fake-remote lacks base64, fold, split, mktemp, ps, bun, tr, sed, sleep, wc, cut, tail, dirname, mkdir, sha256sum or shasum, and readlink on its login PATH${linuxRequirement}; setting up fake-remote belongs to fake-remote's own domain, so file it there`,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -35,7 +35,7 @@ describe("foldStatus", () => {
 describe("parseFleet", () => {
   it("reads machines and terminals and skips excluded addresses", async () => {
     const text = JSON.stringify({
-      machines: [{ name: "strix", state: "connected" }],
+      machines: [{ name: "fake-remote", state: "connected" }],
       terminals: [
         { address: "t1", status: "idle" },
         { address: "t2", status: "working" },
@@ -45,7 +45,7 @@ describe("parseFleet", () => {
     });
     const fleet = await Effect.runPromise(parseFleet(text, new Set(["me"])));
     expect([...fleet]).toEqual([
-      ["m:strix", "connected"],
+      ["m:fake-remote", "connected"],
       ["t:t1", "settled"],
       ["t:t2", "working"],
       ["t:t3", "unknown"],
@@ -62,14 +62,14 @@ describe("fleetEvents", () => {
       ["t:b", "settled"],
       ["t:c", "working"],
       ["t:gone", "settled"],
-      ["m:strix", "connected"],
+      ["m:fake-remote", "connected"],
     ]);
     const current = snapshot([
       ["t:a", "settled"],
       ["t:b", "working"],
       ["t:c", "blocked"],
-      ["t:strix/t4", "working"],
-      ["m:strix", "disconnected"],
+      ["t:fake-remote/t4", "working"],
+      ["m:fake-remote", "disconnected"],
     ]);
     const domains = new Map([
       ["a", "app"],
@@ -98,13 +98,18 @@ describe("fleetEvents", () => {
       },
       {
         kind: "fleet-arrived",
-        attrs: { source: "terminal", address: "strix/t4", machine: "strix", state: "working" },
+        attrs: {
+          source: "terminal",
+          address: "fake-remote/t4",
+          machine: "fake-remote",
+          state: "working",
+        },
         fields: {},
         text: "verify it with hc get (domain, tab, harness) before trusting it",
       },
       {
         kind: "fleet-state",
-        attrs: { source: "machine", machine: "strix", from: "connected", to: "disconnected" },
+        attrs: { source: "machine", machine: "fake-remote", from: "connected", to: "disconnected" },
         fields: {},
         text: "its coordinators may read as departed until it reconnects; rediscover the fleet",
       },
@@ -195,13 +200,13 @@ describe("joinFleet", () => {
 describe("fleetSummary", () => {
   it("lists terminals with their domain, leases and machines", () => {
     const fleet = snapshot([
-      ["m:strix", "connected"],
+      ["m:fake-remote", "connected"],
       ["t:t3", "settled"],
       ["t:t5", "working"],
       ["l:ops", "nigelsheldon/t4"],
     ]);
     expect(fleetSummary(fleet, new Map([["t3", "app"]]))).toEqual([
-      "machine strix [connected]",
+      "machine fake-remote [connected]",
       "app t3 [settled]",
       "? t5 [working]",
       "ops nigelsheldon/t4 [lease]",
@@ -235,14 +240,14 @@ const noRemote = () => Effect.die(new Error("no archive in this test"));
 
 describe("readLeaseFleet", () => {
   it("names every live coordinator by domain, on any machine, as the manager's machine does", async () => {
-    const cores = fakeDocCores("strix", { homebase: "up" });
+    const cores = fakeDocCores("fake-remote", { homebase: "up" });
     const store = herdrStore({
       home: "homebase",
       prefix: "ct.",
       appendRemote: noRemote,
       readRemote: noRemote,
       transport: memoryDocTransport(cores),
-      self: Effect.succeed("strix"),
+      self: Effect.succeed("fake-remote"),
       stateDir: tempDir("coordinate-fleet-leases-"),
     });
     const leased = async (
@@ -259,12 +264,12 @@ describe("readLeaseFleet", () => {
       if (machine !== undefined)
         await Effect.runPromise(takeLease(store, domain, { machine, address }, at));
     };
-    await leased("app", "strix", "t1");
+    await leased("app", "fake-remote", "t1");
     await leased("ops", "nigelsheldon", "t4");
     await leased("web", "homebase", "t7");
     await leased("lab", "homebase", "t2", T0 - 600_000);
     await leased("docs", undefined, "");
-    const fleet = await Effect.runPromise(readLeaseFleet(store, "strix", T0));
+    const fleet = await Effect.runPromise(readLeaseFleet(store, "fake-remote", T0));
     expect([...fleet]).toEqual([
       ["l:app", "t1"],
       ["l:ops", "nigelsheldon/t4"],
