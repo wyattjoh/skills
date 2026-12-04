@@ -237,15 +237,6 @@ const command =
     return { ok: ran.exitCode === 0, output: ran.output };
   };
 
-const install =
-  (cwd: string): Step["run"] =>
-  async () => {
-    if (existsSync(join(cwd, "node_modules"))) {
-      return { ok: true, skipped: "node_modules present", output: "" };
-    }
-    return command(["bun", "install", "--frozen-lockfile"], cwd)();
-  };
-
 const NO_BASE: Outcome = {
   ok: false,
   output: "No base ref: set VERIFY_BASE or fetch origin/main\n",
@@ -346,6 +337,19 @@ export const herdrPlan = (ci: boolean, declarations: boolean): PlannedCommand[] 
   ];
 };
 
+/**
+ * A frozen install in `cwd`. It runs even when node_modules exists, so a checkout whose
+ * install predates a dependency bump catches up instead of failing later steps; with
+ * nothing to change it takes well under a second.
+ * @param name The step's name in the table.
+ * @param cwd The folder whose bun.lock to install.
+ */
+export const installPlan = (name: string, cwd: string): PlannedCommand => ({
+  name,
+  argv: ["bun", "install", "--frozen-lockfile"],
+  cwd,
+});
+
 const plannedStep = (planned: PlannedCommand, env: Env): Step => {
   if ("skipped" in planned) {
     const outcome: Outcome = { ok: true, skipped: planned.skipped, output: "" };
@@ -395,8 +399,8 @@ const timed = async (step: Step): Promise<StepResult> => {
 const main = async (): Promise<number> => {
   // Installs run first and in order: every later step needs them.
   const results = [
-    await timed({ name: "install root", run: install(root) }),
-    await timed({ name: "install herdr", run: install(herdrRoot) }),
+    await timed(plannedStep(installPlan("install root", root), process.env)),
+    await timed(plannedStep(installPlan("install herdr", herdrRoot), process.env)),
   ];
   // The quick checks run together; the heavy suites then run one at a time so they do
   // not compete for cores under the test timeout.

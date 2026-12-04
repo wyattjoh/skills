@@ -22,7 +22,7 @@ extension. It is its own project with its own `package.json`, `bunfig.toml` and 
 tests need the renderer preload and its mod sources need Herdr's host `.d.ts` files); root
 `check` still type-checks its Bun `scripts/`, and root lint and format cover all of it. It depends on
 `@wyattjoh/herdr-ui`, which the root install does not provide. `bun run verify` (CI, pre-push) runs `bun install --frozen-lockfile`
-in that folder when it has no `node_modules`; run `bun install` there in every fresh worktree too before
+in that folder on every run; run `bun install` there in every fresh worktree too before
 `just check`. Its tests preload `src/test/switch-renderer.ts` ahead of herdr-dev's renderer: it adds the `Switch` that renderer's gpui-base mock lacks and herdr-ui's `switchControl` (the policy dialog's switches) imports; drop it once herdr-dev mocks one. Run `just check` there: tests, a typecheck against the installed declarations copied
 into `node_modules/.cache/`, and a build that stages each mod under `.scratch/` and runs
 `herdr-app check` with that stage as `HERDR_APP_HOME`. `just check` never writes the live Herdr

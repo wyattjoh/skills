@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,6 +8,7 @@ import {
   emDashLines,
   formatTable,
   herdrPlan,
+  installPlan,
   modPlan,
   type GitContext,
   newWarnings,
@@ -213,6 +214,19 @@ describe("git range", () => {
     ]);
     expect(emDashLines(addedLines(repo, "main"))).toEqual(["kept.ts:2", "new.md:2"]);
     expect(changedFiles(repo, "main")).toEqual(["kept.ts", "new.md"]);
+  });
+});
+
+describe("installPlan", () => {
+  it("runs the frozen install even when node_modules exists, so a stale install catches up", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "verify-install-"));
+    roots.push(cwd);
+    mkdirSync(join(cwd, "node_modules"));
+    expect(installPlan("install herdr", cwd)).toEqual({
+      name: "install herdr",
+      argv: ["bun", "install", "--frozen-lockfile"],
+      cwd,
+    });
   });
 });
 
