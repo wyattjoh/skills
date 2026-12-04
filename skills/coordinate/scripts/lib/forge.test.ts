@@ -150,7 +150,7 @@ describe("listPullRequests", () => {
       missing,
     );
     expect(error instanceof Error ? error.message : String(error)).toContain(
-      "GitHub PR discovery unavailable: gh: executable not found. Install gh and authenticate with 'gh auth login'",
+      "GitHub PR discovery unavailable: gh: executable not found. Install gh or put it on PATH, then retry.",
     );
   });
 
@@ -221,7 +221,7 @@ describe("listPullRequests", () => {
       fake.layer,
     );
     expect(error instanceof Error ? error.message : String(error)).toBe(
-      "GitHub PR discovery failed: HTTP 502: Bad Gateway (https://api.github.com/graphql). This is usually transient; the watcher retries on its next forge check.",
+      "GitHub PR discovery failed: HTTP 502: Bad Gateway (https://api.github.com/graphql). The watcher retries on its next forge check; if it persists, run the gh command by hand.",
     );
   });
 

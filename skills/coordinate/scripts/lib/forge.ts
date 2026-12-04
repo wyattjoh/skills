@@ -307,7 +307,7 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
           `GitHub PR discovery timed out: ${error.message}. This is usually transient (a slow network or GitHub); the watcher retries on its next forge check.`,
         );
       return fail(
-        `GitHub PR discovery unavailable: ${error.message}. Install gh and authenticate with 'gh auth login', then retry.`,
+        `GitHub PR discovery unavailable: ${error.message}. Install gh or put it on PATH, then retry.`,
       );
     }),
   );
@@ -315,7 +315,7 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
     const detail = (out.stderr || out.stdout).trim().slice(0, 300) || `gh exited ${out.exitCode}`;
     if (out.exitCode !== 4 && !GH_AUTH_FAILURE.test(detail))
       return yield* fail(
-        `GitHub PR discovery failed: ${detail}. This is usually transient; the watcher retries on its next forge check.`,
+        `GitHub PR discovery failed: ${detail}. The watcher retries on its next forge check; if it persists, run the gh command by hand.`,
       );
     return yield* fail(
       `GitHub PR discovery unavailable: ${detail}. Check 'gh auth status' and authenticate with 'gh auth login', then retry.`,
