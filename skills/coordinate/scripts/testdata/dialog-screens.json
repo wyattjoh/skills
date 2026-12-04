@@ -1,0 +1,297 @@
+[
+  {
+    "id": "event-pi-trust-1",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc direnv: using devenv ✓ Validating lock  ────────────────────────────────────────────────────────────  Trust project folder?  /path/to/project  This allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.  → Trust  Trust parent folder (/path/to)  Trust (this session only)  Do not trust  Do not trust (this session only)  ↑↓ navigate  enter select  escape/ctrl+c cancel  ────────────────────────────────────────────────────────────"
+  },
+  {
+    "id": "event-pi-trust-2",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc direnv: using devenv ✓ Validating lock  ────────────────────────────────────────────────────────────  Trust project folder?  /path/to/project  This allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.  → Trust  Trust parent folder (/path/to)  Trust (this session only)  Do not trust  Do not trust (this session only)  ↑↓ navigate  enter select  escape/ctrl+c cancel  ────────────────────────────────────────────────────────────"
+  },
+  {
+    "id": "event-pi-trust-3",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc direnv: using devenv ✓ Validating lock  ────────────────────────────────────────────────────────────  Trust project folder?  /path/to/project  This allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.  → Trust  Trust parent folder (/path/to)  Trust (this session only)  Do not trust  Do not trust (this session only)  ↑↓ navigate  enter select  escape/ctrl+c cancel  ────────────────────────────────────────────────────────────"
+  },
+  {
+    "id": "event-pi-trust-4",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc direnv: using devenv ✓ Validating lock  ────────────────────────────────────────────────────────────  Trust project folder?  /path/to/project  This allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.  → Trust  Trust parent folder (/path/to)  Trust (this session only)  Do not trust  Do not trust (this session only)  ↑↓ navigate  enter select  escape/ctrl+c cancel  ────────────────────────────────────────────────────────────"
+  },
+  {
+    "id": "event-pi-trust-5",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc direnv: using devenv ✓ Validating lock  ────────────────────────────────────────────────────────────  Trust project folder?  /path/to/project  This allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.  → Trust  Trust parent folder (/path/to)  Trust (this session only)  Do not trust  Do not trust (this session only)  ↑↓ navigate  enter select  escape/ctrl+c cancel  ────────────────────────────────────────────────────────────"
+  },
+  {
+    "id": "event-pi-trust-6",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc direnv: using devenv ✓ Validating lock  ────────────────────────────────────────────────────────────  Trust project folder?  /path/to/project  This allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.  → Trust  Trust parent folder (/path/to)  Trust (this session only)  Do not trust  Do not trust (this session only)  ↑↓ navigate  enter select  escape/ctrl+c cancel  ────────────────────────────────────────────────────────────"
+  },
+  {
+    "id": "event-pi-login-method",
+    "label": "login",
+    "screen": "Authentication/configuration was a possible explanation, not a verified cause.  Agent idle: 29s · idle alert: 2m 0s  ────────────────────────────────────────────────────────────  Select OpenAI Codex login method:  → Browser login (default)  Device code login (headless)  ↑↓ navigate  enter select  escape/ctrl+c cancel  ────────────────────────────────────────────────────────────  /path/to/project (feature-branch) • delegate  ↑2.8M ↓1.1M R383M CH99.9% $84.844 (sub) 54.2%/500k (auto)  model-a • high  2 hooks 42 rules  [hc] only its screen: it is blocked; history is not scrolled in this state"
+  },
+  {
+    "id": "event-pi-login-browser",
+    "label": "login",
+    "screen": "https://auth.example.com/authorize?client_id=placeholder  Ctrl+click to open • Copied URL to clipboard  Complete sign-in in your browser. If the callback does not complete, paste the final redirect URL here.  Complete login in your browser, or paste the final redirect URL here: >  (escape/ctrl+c to cancel)  ────────────────────────────────────────────────────────────  /path/to/project (feature-branch) • delegate  ↑2.8M ↓1.1M R383M CH99.9% $84.844 (sub) 54.2%/500k (auto)  model-a • high  2 hooks 42 rules  [hc] only its screen: it is blocked; history is not scrolled in this state"
+  },
+  {
+    "id": "event-pi-approve-model",
+    "label": "permission",
+    "screen": "That points to authentication or configuration not being usable in this runtime.  Agent idle: 9m 50s · idle alert: 2m 0s  ────────────────────────────────────────────────────────────  Approve new model?  Provider: provider-a  Model: model-b  This exact provider/model pair has not been approved before.  Approve it and remember this decision?  → Yes  No  ↑↓ navigate  enter select  escape/ctrl+c cancel  ────────────────────────────────────────────────────────────  /path/to/project (feature-branch) • delegate  ↑2.8M ↓1.1M R383M CH99.9% $84.844 (sub) 54.2%/500k (auto)  model-a • high  2 hooks 42 rules  [hc] only its screen: it is blocked; history is not scrolled in this state"
+  },
+  {
+    "id": "event-pi-question",
+    "label": "question",
+    "screen": "Which receiver sites should keep the optional field?  ❯ 1. Keep it everywhere (Recommended)    2. Drop it at reviewed sites    3. Type something.  ────────────────────────────────────────────────────────────  Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · Esc to cancel · Ctrl+] to collapse  /path/to/project (feature-branch) • delegate  ↑2.8M ↓1.1M R383M CH99.9% $84.844 (sub) 54.2%/500k (auto)  model-a • high  2 hooks 42 rules  [hc] only its screen: it is blocked; history is not scrolled in this state"
+  },
+  {
+    "id": "event-claude-trust-1",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc  ────────────────────────────────────────────────────────────  Accessing workspace:  /path/to/project  Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this  folder first.  Claude Code'll be able to read, edit, and execute files here.  Security guide  ❯ No, exit    Yes, I trust this folder  Enter to confirm · Esc to cancel"
+  },
+  {
+    "id": "event-claude-read-outside",
+    "label": "permission",
+    "screen": "Claude Code v2.1  Read(/path/to/project/.scratch/REPORT.md)  The file tools refuse reads outside the working directories.  Allow this read outside the working directories?  ❯ 1. Yes, and keep allowing any reads outside the working directories    2. No, and block reads outside the working directories from now on    3. No, and ask again next time    4. Yes, but ask again next time  Esc to cancel · Tab to amend  ────────────────────────────────────────────────────────────  delegate ─  [hc] only its screen: it is blocked; history is not scrolled in this state"
+  },
+  {
+    "id": "event-claude-trust-2",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc direnv: using devenv ✓ Validating lock  ────────────────────────────────────────────────────────────  Accessing workspace:  /path/to/project  Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this  folder first.  Claude Code'll be able to read, edit, and execute files here.  ⚠ This folder configures hooks that can run commands without asking, declared in .claude/settings.json  Trusting this folder loads .claude/settings.json (runs commands).  Security guide  ❯ No, exit    Yes, I trust this folder  Enter to confirm · Esc to cancel"
+  },
+  {
+    "id": "event-claude-trust-3",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc direnv: using devenv ✓ Validating lock  ────────────────────────────────────────────────────────────  Accessing workspace:  /path/to/project  Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this  folder first.  Claude Code'll be able to read, edit, and execute files here.  Security guide  ❯ No, exit    Yes, I trust this folder  Enter to confirm · Esc to cancel"
+  },
+  {
+    "id": "event-claude-trust-4",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc direnv: using devenv ✓ Validating lock  ────────────────────────────────────────────────────────────  Accessing workspace:  /path/to/project  Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this  folder first.  Claude Code'll be able to read, edit, and execute files here.  Security guide  ❯ No, exit    Yes, I trust this folder  Enter to confirm · Esc to cancel"
+  },
+  {
+    "id": "event-claude-bash-proceed",
+    "label": "permission",
+    "screen": "      Effect.provideService(FileSystem.FileSystem, fs),\n  Read 2 files, ran 6 shell commands\n● Write(.scratch/check.ts)\n  ⎿  Wrote 23 lines to .scratch/check.ts\n Bash command   Run shell command  ────────────────────────────────────────────────────────────   │ sh -c 'rm -rf .scratch/tmp && bun .scratch/check.ts'  ────────────────────────────────────────────────────────────  This shell -c script runs rm and could not be checked  ⚠ Claude Code will automatically block this request in 2:00, to avoid holding up an unattended session   Do you want to proceed?   ❯ 1. Yes     2. No   Esc to cancel · Tab to amend  ────────────────────────────────────────────────────────────  delegate ─  [hc] only its screen: it is blocked; history is not scrolled in this state"
+  },
+  {
+    "id": "event-claude-trust-5",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc direnv: using devenv ✓ Validating lock  ────────────────────────────────────────────────────────────  Accessing workspace:  /path/to/project  Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this  folder first.  Claude Code'll be able to read, edit, and execute files here.  Trusting this folder loads .claude/settings.json.  Security guide  ❯ No, exit    Yes, I trust this folder  Enter to confirm · Esc to cancel"
+  },
+  {
+    "id": "event-claude-trust-6",
+    "label": "trust",
+    "screen": "direnv: loading /path/to/.envrc  ────────────────────────────────────────────────────────────  Accessing workspace:  /path/to/project  Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this  folder first.  Claude Code'll be able to read, edit, and execute files here.  Security guide  ❯ No, exit    Yes, I trust this folder  Enter to confirm · Esc to cancel"
+  },
+  {
+    "id": "capture-claude-bash-1",
+    "label": "permission",
+    "screen": "  ⎿  $ cd /path/to/project && gh pr create --title 'fix: example' --body-file .git-pr-body.md\n Bash command\n Run shell command\n────────────────────────────────────────────────────────────\n │ cd /path/to/project && gh pr create --title 'fix: example' --body-file .git-pr-body.md\n────────────────────────────────────────────────────────────\n Rule Bash(gh pr create *) from user settings overrides auto mode.\n /permissions to let auto mode decide\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, allow reading from /path/to/project from this project\n   3. No\n Esc to cancel · Tab to amend\nmanager: 0 live delegates, 0 ended"
+  },
+  {
+    "id": "capture-claude-bash-2",
+    "label": "permission",
+    "screen": " Bash command\n Run shell command\n────────────────────────────────────────────────────────────\n │ sh -c 'rm -rf $D $H'\n────────────────────────────────────────────────────────────\n This shell -c script runs rm and could not be checked\n ⚠ Claude Code will automatically block this request in 1:47, to avoid holding up an unattended session\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel · Tab to amend"
+  },
+  {
+    "id": "capture-claude-read-outside",
+    "label": "permission",
+    "screen": "● Read(/path/to/other/file.ts)\n Read outside the working directories\n The file tools refuse reads outside the working directories.\n Allow this read outside the working directories?\n ❯ 1. Yes, and keep allowing any reads outside the working directories\n   2. No, and block reads outside the working directories from now on\n   3. No, and ask again next time\n   4. Yes, but ask again next time\n Esc to cancel · Tab to amend"
+  },
+  {
+    "id": "capture-claude-bash-3",
+    "label": "permission",
+    "screen": "● Committed abc1234, running 17 shell commands · 6s…\n Bash command\n Run shell command\n────────────────────────────────────────────────────────────\n │ rm -rf /tmp/verify-abc1234\n────────────────────────────────────────────────────────────\n │ Dangerous rm operation on working directory or its ancestor: /tmp/verify-abc1234\n ⚠ Claude Code will automatically block this request in 1:53, to avoid holding up an unattended session\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel · Tab to amend\n── delegate ─"
+  },
+  {
+    "id": "capture-claude-bash-4",
+    "label": "permission",
+    "screen": " Bash command\n Tip: auto mode handles these prompts for you, choose \"switch to auto mode\" below\n Look for a design branch in local checkouts\n────────────────────────────────────────────────────────────\n │ cd /path/to/project && git branch -a --list '*design*'\n────────────────────────────────────────────────────────────\n │ This command changes directory before running a version-control command, which can pick up untrusted hooks or repository configuration from the target directory. Approve only if you trust it.\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and switch to auto mode · auto mode handles these prompts for you\n   3. No\n Esc to cancel · Tab to amend"
+  },
+  {
+    "id": "capture-claude-bash-5",
+    "label": "permission",
+    "screen": " Bash command\n Run shell command\n────────────────────────────────────────────────────────────\n │ ls '/path/to/project/app/[id]/../_content'\n────────────────────────────────────────────────────────────\n │ A glob before the '..' is expanded by the shell before the path is opened, so the target cannot be checked against the read block.\n │ Spell the path without the glob.\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents\n── delegate ─"
+  },
+  {
+    "id": "capture-claude-bash-6",
+    "label": "permission",
+    "screen": " Bash command\n Run shell command\n────────────────────────────────────────────────────────────\n │ cd /path/to/project && sh -c 'rm -rf .scratch/state; date'\n────────────────────────────────────────────────────────────\n This shell -c script runs rm and could not be checked\n ⚠ Claude Code will automatically block this request in 1:55, to avoid holding up an unattended session\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel · Tab to amend\n── delegate ─"
+  },
+  {
+    "id": "capture-claude-bash-7",
+    "label": "permission",
+    "screen": " │ **Blast Radius:** local-dev\n │ Production deploys are not expected to change.\n────────────────────────────────────────────────────────────\n │ Newline followed by # inside a quoted argument can hide arguments from path validation\n Rule Bash(gh pr create *) from user settings overrides auto mode.\n /permissions to let auto mode decide\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel · Tab to amend"
+  },
+  {
+    "id": "capture-claude-bash-8",
+    "label": "permission",
+    "screen": "  Running cd /path/to/project…\n Bash command\n Run shell command\n────────────────────────────────────────────────────────────\n │ cd /path/to/project && gh pr create --draft --head feature-branch --base main --body-file .scratch/pr.md\n────────────────────────────────────────────────────────────\n Rule Bash(gh pr create *) from user settings overrides auto mode.\n /permissions to let auto mode decide\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel · Tab to amend"
+  },
+  {
+    "id": "capture-claude-question-1",
+    "label": "question",
+    "screen": "←  ☒ Name  ☒ Effort  ☒ Placement  ☐ Live review  ✔ Submit  →\n│ A review is running in another pane. What should happen to it at handoff?\n❯ 1. Receiver takes it over (Recommended)\n  Hand off now and tell the receiver where the review runs.\n  2. Wait for it first\n  I wait for the review to finish, then hand off.\n  3. Type something.\n  4. Chat about this\nEnter to select · Tab/Arrow keys to navigate · Esc to cancel\n── delegate ─"
+  },
+  {
+    "id": "capture-pi-question-1",
+    "label": "question",
+    "screen": "  1. Minimal service first (Recommended)\n     Expose status without polling model servers.\n  2. Full parity first\n     Design and test a backend path before exposing routes.\n     Notes: press n to add notes\n  3. Park the service\n     Keep the audit and make no changes.\n  4. Type something.\n Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel · Ctrl+] to collapse\n/path/to/project (feature-branch) • delegate\n↑2.8M ↓1.1M R383M CH99.9% $84.844 (sub) 54.2%/500k (auto)  model-a • high\n2 hooks 42 rules"
+  },
+  {
+    "id": "capture-claude-question-2",
+    "label": "question",
+    "screen": "│ How should a date without a zone be read?\n❯ 1. As UTC (Recommended)\n  2. As local time\n  3. Leave as gap\n                                  │ Zoned input: unchanged │\n                                  │ Tests: TZ=UTC and a DST crossing │\n                                  Notes: press n to add notes\n  Chat about this\nEnter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+  },
+  {
+    "id": "capture-claude-question-3",
+    "label": "question",
+    "screen": "│ The regression test can't run because the local test stack is down. Can you start it?\n❯ 1. I'll start it now (Recommended)\n  2. Stop and report\n                                  Notes: press n to add notes\n  Chat about this\nEnter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+  },
+  {
+    "id": "capture-claude-question-4",
+    "label": "question",
+    "screen": "│ Should spawn take the same flags as delegate?\n❯ 1. Mirror delegate (Recommended)\n  2. Policy default only\n                                  │ spawn --model x  -> passed through │\n                                  Notes: press n to add notes\n  Chat about this\nEnter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · Esc to cancel"
+  },
+  {
+    "id": "capture-claude-question-5",
+    "label": "question",
+    "screen": "│ Which rows should animate?\n❯ 1. Folds only (Recommended)\n  2. All row motion\n                                  │ fold toggle  → instant │\n                                  │ section move → unchanged │\n                                  Notes: press n to add notes\n  Chat about this\nEnter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+  },
+  {
+    "id": "capture-claude-question-6",
+    "label": "question",
+    "screen": "│ Where should the new space open?\n  1. Same tab\n  2. Split right\n  3. New tab\n                                  │ select -> focus an existing space or create one │\n                                  Notes: press n to add notes\n  Chat about this\nEnter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"
+  },
+  {
+    "id": "capture-claude-question-7",
+    "label": "question",
+    "screen": "│ How should scope challenges be reported?\n  1. Emit a denied event (Recommended)\n  2. Log only\n  3. Out of scope for v1\n                                  │ emitDenied(server, { tool, status: 403 }) │\n                                  Notes: press n to add notes\n  Chat about this\nEnter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · Esc to cancel"
+  },
+  {
+    "id": "capture-claude-question-8",
+    "label": "question",
+    "screen": "│ Preview hostname scheme for a labelled PR?\n❯ 1. app-pr-<n>.example.dev (Recommended)\n  2. pr-<n>.app.example.dev\n  3. workers.dev URL\n                                  │ PR #12 -> https://app-pr-12.example.dev │\n                                  Notes: press n to add notes\n  Chat about this\nEnter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · Esc to cancel"
+  },
+  {
+    "id": "capture-pi-question-2",
+    "label": "question",
+    "screen": " Would you like me to install the validated release?\n❯ 1. Keep staged only (Recommended)\n  Leave the live app unchanged.\n  2. Install with replace\n  Replace the existing mods.\n  3. Type something.\n  Notes: press n to add notes\n Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel · Ctrl+] to collapse\n/path/to/project (feature-branch) • delegate\n↑2.8M ↓1.1M R383M CH99.9% $84.844 (sub) 54.2%/500k (auto)  model-a • high\n2 hooks 42 rules"
+  },
+  {
+    "id": "capture-claude-trust-1",
+    "label": "trust",
+    "screen": " Accessing workspace:\n /path/to/project\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this\n folder first.\n Claude Code'll be able to read, edit, and execute files here.\n Trusting this folder loads .claude/settings.json.\n Security guide\n ❯ No, exit\n   Yes, I trust this folder\n Enter to confirm · Esc to cancel"
+  },
+  {
+    "id": "capture-claude-trust-2",
+    "label": "trust",
+    "screen": " Accessing workspace:\n /path/to/project\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this\n folder first.\n Claude Code'll be able to read, edit, and execute files here.\n Security guide\n ❯ No, exit\n   Yes, I trust this folder\n Enter to confirm · Esc to cancel"
+  },
+  {
+    "id": "capture-claude-trust-3",
+    "label": "trust",
+    "screen": " Accessing workspace:\n /path/to/project\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this\n folder first.\n Claude Code'll be able to read, edit, and execute files here.\n Security guide\n ❯ No, exit\n   Yes, I trust this folder\n Enter to confirm · Esc to cancel"
+  },
+  {
+    "id": "capture-pi-trust",
+    "label": "trust",
+    "screen": "screen:\n Trust project folder?\n /path/to/project\n This allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.\n → Trust\n Trust parent folder (/path/to)\n Trust (this session only)\n Do not trust\n Do not trust (this session only)\n ↑↓ navigate  enter select  escape/ctrl+c cancel"
+  },
+  {
+    "id": "capture-claude-limit-auto-1",
+    "label": "limit",
+    "screen": "  - Run install, typecheck, lint, test and build.\n  ⎿  You've hit your 5-hour limit · resets 2:20am\n● Usage limit reached · continuing automatically at 2:20am · esc to cancel\n── delegate ─\n❯\n  ⚠ Usage limit reached · limit resets 2:20am\n  Continuing automatically at 2:20am · Esc to cancel · /usage-credits to continue now\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 17% (-14%, hit in 8h 23m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-limit-auto-2",
+    "label": "limit",
+    "screen": "  ⎿  4 actions not run · permission denied\n  ⎿  You've hit your 5-hour limit · resets 2:20am\n● Usage limit reached · continuing automatically at 2:20am · esc to cancel\n── delegate ─\n❯\n  ⚠ Usage limit reached · limit resets 2:20am\n  Continuing automatically at 2:20am · Esc to cancel · /usage-credits to continue now\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 17% (-14%, hit in 8h 23m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-limit-menu-1",
+    "label": "limit",
+    "screen": "  Searched for 1 pattern, read 1 file, ran 5 shell commands\n  You've hit your 5-hour limit · resets 2:20am\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  What do you want to do?\n  ❯ 1. Stop and wait for limit to reset\n    2. Wait here, then continue automatically at 2:20am\n    3. Switch to usage credits\n    4. Upgrade your plan\n  Enter to confirm · Esc to cancel"
+  },
+  {
+    "id": "capture-claude-limit-footer",
+    "label": "limit",
+    "screen": "❯ retry now\n✽ Working… (running Stop hooks… 3/4 · 6s)\n── delegate ─\n❯ Message @general-purpose…\n  ⚠ cache-timer: ⏱ cache 59:53\n  ⚠ Usage limit reached · limit resets 2:20am\n  Continuing automatically at 2:20am · Esc to cancel · /usage-credits to continue now\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 0% (-31%) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)\n  ↑/↓ to select · enter to view\n❯ ◯ main"
+  },
+  {
+    "id": "capture-claude-limit-upgrade",
+    "label": "limit",
+    "screen": "● Teammate failed: You've hit your 5-hour limit · resets 5:30am\n❯ continue\n✦ Heads up · The main agent kept the branch's version of every conflicted file.\n  1: Learn more  2: Knew this already  0: Dismiss\n── delegate ─\n❯\n  ⚠ Usage limit reached · limit resets 5:30am · /upgrade to keep using Claude Code\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 33% (-1%, hit in 5h 51m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-limit-menu-2",
+    "label": "limit",
+    "screen": "  Ran 3 shell commands\n  You've hit your 5-hour limit · resets 2:20am\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  What do you want to do?\n  ❯ 1. Stop and wait for limit to reset\n    2. Wait here, then continue automatically at Nov 24, 8pm\n    3. Switch to usage credits\n  Enter to confirm · Esc to cancel"
+  },
+  {
+    "id": "capture-claude-idle-1",
+    "label": "none",
+    "screen": "⏺ Round 2: ready. Writing the report.\n✻ Working… (17m 34s · ↓ 42.8k tokens)\n  Now using usage credits\n── delegate ─\n❯\n  ⚠ cache-timer: ⏱ cache 59:44\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 100% (+35%, hit in 0s) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-idle-2",
+    "label": "none",
+    "screen": "  ⎿  /path/to/project\n✻ Composing… (26s · ↓ 831 tokens)\n── delegate ─\n❯\n  ⚠ cache-timer: ⏱ cache 59:44\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 16% (-17%, hit in 51h 1m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-idle-3",
+    "label": "none",
+    "screen": "  Two dependency update PRs are open with checks pending. Tell me if you want them on the backlog.\n✻ Crunched for 25m 34s · done 4:29 AM\n❯\n  ⚠ cache-timer: ⏱ cache 59:44\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 16% (+4%, hit in 24h 58m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-idle-4",
+    "label": "none",
+    "screen": "✻ Crunched for 16s · done 12:18 PM\n❯\n  ⚠ cache-timer: ⏱ cache 59:44\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 59% (+28%, hit in 56h 34m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-idle-5",
+    "label": "none",
+    "screen": " The remaining choices are the production cron alone, or not now.\n✻ Cooked for 1m 2s · done 1:25 AM\n❯\n  ⚠ cache-timer: ⏱ cache 59:44\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 6% (-4%, hit in 44h 53m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-idle-6",
+    "label": "none",
+    "screen": "  repeating, add git push origin main to your permission allowlist.\n✻ Brewed for 1m 2s · done 12:22 PM\n  The push is still waiting on your /permissions grant.\n✽ Drizzling…\n❯\n  ⚠ cache-timer: ⏱ cache 59:44\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 31% (+14%, hit in 32h 30m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-idle-7",
+    "label": "none",
+    "screen": "     Waiting on reviews for two PRs (rescan after deploy).\n✢ Working… (1m 25s · ↓ 3.6k tokens)\n❯\n  ⚠ cache-timer: ⏱ cache 59:44\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 38% (+20%, hit in 25h 24m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-idle-8",
+    "label": "none",
+    "screen": "✻ Churned for 7s · done 4:57 PM\n❯ promote f220 and f221\n  ⚠ cache-timer: ⏱ cache 59:44\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 45% (+25%, hit in 6h 34m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-idle-9",
+    "label": "none",
+    "screen": "✻ Worked for 22s · done 7:28 PM\n❯\n  ⚠ cache-timer: ⏱ cache 59:44\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 53% (+32%, hit in 14h 32m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-idle-10",
+    "label": "none",
+    "screen": "✻ Baked for 24s · done 8:18 PM\n❯\n  ⚠ cache-timer: ⏱ cache 59:44\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 76% (+26%, hit in 29h 10m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  },
+  {
+    "id": "capture-claude-welcome",
+    "label": "none",
+    "screen": " ▐▛███▛█  Claude Code v2.1\n▝▜██████▀  Model · Plan\n ▝▝  ▝▝  /path/to/project\n  A new model is here for your longest coding tasks. It draws down usage faster. Switch with\n  /model.\n  ◐ medium · /effort\n❯ Try \"how does <filepath> work?\"\n  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+  },
+  {
+    "id": "capture-claude-idle-11",
+    "label": "none",
+    "screen": "✻ Worked for 7m 42s · done 6:52 a.m.\n❯ run git worktree remove /tmp/project-control\n  🤖 Model (medium) | 💰 $5.47 | 🧠 14% (140K/1.0M) | 7d 16% (-19%, hit in 12h 21m) (Sun 7:00 AM) | 📂 project | 🌿 feature-branch\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+  }
+]

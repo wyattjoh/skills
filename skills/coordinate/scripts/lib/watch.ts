@@ -113,19 +113,43 @@ const escapeText = (value: string): string =>
   oneLine(value).replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
 const escapeAttr = (value: string): string => escapeText(value).replace(/"/gu, "&quot;");
 
+/**
+ * Fixed dialog texts of Pi and Claude Code, by kind, checked in order. Each is UI chrome the
+ * harness prints itself, not prose an agent writes, so a match is the dialog and not a mention.
+ */
+const dialogTexts: ReadonlyArray<readonly [kind: string, text: RegExp]> = [
+  // Pi's folder trust, Claude Code's folder trust and its project MCP server approval.
+  ["trust", /Trust project folder\?|Yes, I trust this folder|Use this MCP server/u],
+  // Claude Code's usage limit banner, and its menu for what to do while the limit holds.
+  ["limit", /Usage limit reached|What do you want to do\?[\s\S]*Stop and wait for limit to reset/u],
+  // Pi's and Claude Code's login method pickers, Pi's browser login, Claude Code's expired login.
+  ["login", /Select [\w ]*login method:|Complete login in your browser|Please run \/login/u],
+  // Claude Code's tool approval (its footer too), Pi's new model approval.
+  [
+    "permission",
+    /Do you want to (?:proceed|make this edit to)|Allow this \w+[^?\n]*\?|Approve new model\?|Tab to amend/u,
+  ],
+  // The question tools' options and footers.
+  ["question", /n to add notes|Chat about this|Type something\.|Tab to switch questions/u],
+];
+
+/**
+ * Classify the dialog a blocked terminal shows by the harness's fixed dialog text in the last 15
+ * non-blank lines, after dropping separator lines and `[hc]` notes. Scrollback above them is
+ * ignored, so a word like "login" in earlier output does not decide the kind.
+ * @param screen Terminal screen.
+ * @returns `trust`, `limit`, `login`, `permission`, `question` or `unknown`.
+ */
 export const dialogKind = (screen: string): string => {
-  const text = screen.toLowerCase();
-  if (/trust this folder|folder trust|trust folder/u.test(text)) return "trust";
-  if (/usage limit|rate limit|spend limit/u.test(text)) return "limit";
-  if (/sign in|log in|authentication|credentials/u.test(text)) return "login";
-  if (/permission|allow .*? to|approve .*? command/u.test(text)) return "permission";
-  const hasNumberedOptions = /(?:^|\n)\s*[1-9][.)]\s+\S/u.test(screen);
-  const hasQuestionUi =
-    /askuserquestion|question tool|awaiting your answer|select an option|choose an option|what would you like to do/iu.test(
-      screen,
-    );
-  if (hasQuestionUi && hasNumberedOptions) return "question";
-  return "unknown";
+  const text = screen
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter(
+      (line) => line.trim() !== "" && !/^[\s─━╌▔-]+$/u.test(line) && !/^\s*\[hc\]/u.test(line),
+    )
+    .slice(-15)
+    .join("\n");
+  return dialogTexts.find(([, pattern]) => pattern.test(text))?.[0] ?? "unknown";
 };
 
 /**

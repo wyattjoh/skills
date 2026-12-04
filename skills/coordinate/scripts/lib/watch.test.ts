@@ -144,14 +144,52 @@ describe("eventSummary", () => {
 });
 
 describe("dialogKind", () => {
-  it("classifies recognizable terminal prompts", () => {
-    expect(dialogKind("Do you trust this folder? 1. Yes")).toBe("trust");
-    expect(dialogKind("Permission to run command? Allow once")).toBe("permission");
-    expect(dialogKind(`Choose an option:\n1. Keep\n2. Stop`)).toBe("question");
-    expect(dialogKind("Usage limit reached")).toBe("limit");
-    expect(dialogKind("Sign in to continue")).toBe("login");
-    expect(dialogKind("first run screen")).toBe("unknown");
-    expect(dialogKind("Recent commands:\\n1. grep\\n2. ls")).toBe("unknown");
+  // Sanitized Pi and Claude Code screens: watcher blocked events (stored on one line) and
+  // transcript captures, hand-labelled. The matcher was written against them, so they are a
+  // regression fixture rather than a measure of accuracy.
+  const fixtures = JSON.parse(
+    readFileSync(join(import.meta.dir, "..", "testdata", "dialog-screens.json"), "utf8"),
+  ) as { id: string; label: string; screen: string }[];
+  const idle = ["✻ Worked for 22s · done 7:28 PM", "❯", "  ⏵⏵ auto mode on (shift+tab to cycle)"];
+  const filler = Array.from({ length: 15 }, (_, index) => `  ⎿  step ${index + 1} done`);
+
+  it("classifies every labelled harness screen", () => {
+    expect(fixtures.length).toBe(59);
+    expect(fixtures.map(({ id, screen }) => ({ id, kind: dialogKind(screen) }))).toEqual(
+      fixtures.map(({ id, label }) => ({ id, kind: label === "none" ? "unknown" : label })),
+    );
+  });
+
+  it("ignores sign-in, authentication and login words in scrollback above the last 15 lines", () => {
+    const screen = [
+      "Sign in to continue",
+      "  ⎿  authentication failed: expired credentials",
+      "Select login method:",
+      "Complete login in your browser, or paste the final redirect URL here:",
+      ...filler,
+      ...idle,
+    ].join("\n");
+    expect(dialogKind(screen)).toBe("unknown");
+  });
+
+  it("ignores sign-in, authentication and login words in ordinary output", () => {
+    const screen = [
+      "⏺ The login page now redirects to sign in after authentication fails.",
+      "  Changed the default login method: browser, with device code as the fallback.",
+      "  Run bun run login to log in with your credentials.",
+      ...idle,
+    ].join("\n");
+    expect(dialogKind(screen)).toBe("unknown");
+  });
+
+  it("reads only the last 15 non-blank lines, not counting separators or [hc] notes", () => {
+    const prompt = ["Do you want to proceed?", "❯ 1. Yes", "  2. No"];
+    expect(dialogKind([...prompt, ...filler].join("\n"))).toBe("unknown");
+    expect(
+      dialogKind(
+        [...prompt, "", "─".repeat(40), ...filler.slice(3), "[hc] only its screen"].join("\n"),
+      ),
+    ).toBe("permission");
   });
 });
 

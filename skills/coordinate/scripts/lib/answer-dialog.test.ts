@@ -3,10 +3,16 @@ import { Effect } from "effect";
 import { answerDialog, chooseQuestionOption, questionOptions } from "./answer-dialog.ts";
 
 const screen = [
-  "AskUserQuestion",
-  "Which should I use?",
+  "│ Which should I use?",
   "❯ 1. Keep current",
   "  2. Replace it",
+  "Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel",
+].join("\n");
+const permissionScreen = [
+  "Do you want to proceed?",
+  "❯ 1. Yes",
+  "  2. No",
+  "Esc to cancel · Tab to amend",
 ].join("\n");
 
 it("parses exact numbered labels and the highlighted choice", () => {
@@ -28,7 +34,7 @@ it("refuses non-question dialogs without sending keys or recording", async () =>
       choice: "1",
       item: "i1",
       source: "brief",
-      read: () => Effect.succeed("Permission required: allow this command?\n1. Yes"),
+      read: () => Effect.succeed(permissionScreen),
       keys: () => Effect.sync(() => calls.push("keys")),
       record: () => Effect.sync(() => calls.push("record")),
     }),
@@ -100,8 +106,7 @@ it("does not record while a question or another recognized dialog remains open",
       choice: "2",
       item: "i3",
       source: "brief",
-      read: () =>
-        Effect.sync(() => (++reads === 1 ? screen : "Permission required: allow this command?")),
+      read: () => Effect.sync(() => (++reads === 1 ? screen : permissionScreen)),
       keys: (_target, keys) => Effect.sync(() => calls.push(keys.join(","))),
       record: () => Effect.sync(() => calls.push("record")),
     }),
