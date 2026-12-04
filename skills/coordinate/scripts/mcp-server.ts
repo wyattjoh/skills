@@ -16,6 +16,8 @@ import {
   itemClose,
   itemUpdate,
   policyLs,
+  retroClose,
+  retroList,
 } from "./lib/backlog-doc.ts";
 import { recordKindFromId } from "./lib/backlog-store/ops.ts";
 import { policyView } from "./lib/backlog-view.ts";
@@ -37,6 +39,7 @@ import { renameCoordinatorTab } from "./lib/tab-title.ts";
 import { updateWaitingIndicatorBestEffort } from "./lib/waiting-indicator.ts";
 import { Proc } from "./lib/proc.ts";
 import { useStateBackend } from "./lib/state.ts";
+import { citedPage } from "./lib/wiki.ts";
 
 // Every tool's domain is optional and defaults as the matching CLI command does: the calling
 // terminal's fleet.domain label (HC_TERMINAL_ID). When that cannot be resolved the CLI's own
@@ -212,6 +215,22 @@ const backlogFocusInput = z.object({
       "One line of inline Markdown on what the domain is doing now. Pass exactly one of focusMarkdown or clear.",
     ),
   clear: z.boolean().optional().describe("Clear the focus line."),
+});
+
+const retroListInput = z.object({
+  domain: domainInput,
+  done: z.boolean().optional().describe("Include closed retros. Default false: running ones only."),
+});
+const retroCloseInput = z.object({
+  domain: domainInput,
+  id: z.string().min(1).describe("The retro's id, such as r2."),
+  outcomeMarkdown: markdownLine("What the retro found and what was done, as Markdown."),
+  dismissed: z.boolean().optional().describe("Close as dismissed instead of done. Default false."),
+  wiki: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("The type: retro wiki page written from its report, by name; it must exist."),
 });
 
 type JsonObject = Record<string, unknown>;
@@ -621,6 +640,58 @@ const createCoordinateMcpServer = (): McpServer => {
           Effect.flatMap(answerDomain(domain), (checkedDomain) =>
             findingPromote(config, checkedDomain, { id, title, json: true, now: now() }),
           ),
+        ),
+      ),
+  );
+
+  server.registerTool(
+    "retro_list",
+    {
+      title: "List retros",
+      description:
+        "Return the domain's retros (records of retro delegates, kept apart from items): running ones, or every retro with done.",
+      inputSchema: retroListInput,
+      annotations: read,
+    },
+    async ({ domain, done }) =>
+      jsonResult(
+        await runJsonLines((config) =>
+          Effect.flatMap(resolveDomain(domain), (resolved) =>
+            Effect.map(
+              retroList(config, resolved, { done: done ?? false, json: true }),
+              (lines) => [
+                JSON.stringify({ domain: resolved, retros: JSON.parse(lines[0] ?? "[]") }),
+              ],
+            ),
+          ),
+        ),
+      ),
+  );
+
+  server.registerTool(
+    "retro_close",
+    {
+      title: "Close a retro",
+      description:
+        "Close a running retro as done (or dismissed) with an outcome (Markdown) and, when written, its wiki page.",
+      inputSchema: retroCloseInput,
+      annotations: write,
+    },
+    async ({ domain, id, outcomeMarkdown, dismissed, wiki }) =>
+      jsonResult(
+        await runJsonLines((config) =>
+          Effect.gen(function* () {
+            const checkedDomain = yield* answerDomain(domain);
+            if (wiki !== undefined) yield* citedPage(config, checkedDomain, wiki);
+            return yield* retroClose(config, checkedDomain, {
+              id,
+              outcomeMarkdown,
+              dismissed: dismissed ?? false,
+              wiki,
+              json: true,
+              now: now(),
+            });
+          }),
         ),
       ),
   );

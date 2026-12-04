@@ -13,6 +13,7 @@ import {
   itemUpdate,
   policyAdd,
   readDocument,
+  recordRetro,
   showBacklog,
 } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
@@ -1441,6 +1442,100 @@ eachBackend("backlog policies (CLI)", () => {
   }, 30_000);
 });
 
+eachBackend("retros (CLI)", () => {
+  it("lists, shows and closes a retro, links its findings and shows it in backlog show", async () => {
+    const { state, cfg } = await started((made) => cliState(made));
+    await runWith(itemAdd(cfg, "app", { title: "fix-a", json: false, now: NOW }));
+    await runWith(
+      recordRetro(cfg, "app", {
+        item: "i1",
+        session: "s-impl",
+        reason: "problem",
+        ref: {
+          name: "retro-fix-a",
+          session: "s-retro",
+          branch: null,
+          worktree: "/wiki",
+          brief: "",
+          report: "",
+        },
+        now: NOW,
+      }),
+    );
+    const env = cliEnv(state, COORDINATOR);
+    const script = join(import.meta.dir, "..", "coordinate.ts");
+    const run = (args: string[]) => {
+      const result = Bun.spawnSync(["bun", script, ...args], {
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 10_000,
+      });
+      return [result.exitCode, result.stdout.toString(), result.stderr.toString()];
+    };
+    const line = "- r1 [running] retro-fix-a · reviews i1, session s-impl · reason problem";
+
+    expect(
+      run([
+        "finding",
+        "add",
+        "brief the stop point",
+        "--kind",
+        "opportunity",
+        "--source",
+        "retro:retro-fix-a",
+        "--detail-md",
+        FINDING_DETAIL,
+        "--domain",
+        "app",
+      ]),
+    ).toEqual([0, "added f2: brief the stop point\n", ""]);
+    expect(run(["retro", "list", "--domain", "app"])).toEqual([0, `${line} · findings f2\n`, ""]);
+    const shown = String(run(["backlog", "show", "--domain", "app"])[1]).split("\n");
+    expect(shown.slice(shown.indexOf("## Retros"), shown.indexOf("## Done"))).toEqual([
+      "## Retros",
+      "",
+      `${line} · findings f2`,
+      "",
+    ]);
+    expect(run(["retro", "close", "r1", "--outcome-md", "one finding", "--domain", "app"])).toEqual(
+      [0, "done r1: one finding\n", ""],
+    );
+    expect(run(["retro", "list", "--domain", "app"])).toEqual([0, "(none)\n", ""]);
+    const listed = run(["retro", "list", "--done", "--domain", "app", "--json"]);
+    expect([listed[0], JSON.parse(String(listed[1])), listed[2]]).toEqual([
+      0,
+      [
+        {
+          id: "r1",
+          item: "i1",
+          session: "s-impl",
+          reason: "problem",
+          status: "done",
+          delegate: { name: "retro-fix-a", session: "s-retro" },
+          createdAt: NOW,
+          closedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+          wiki: null,
+          findings: ["f2"],
+          outcome: "one finding",
+        },
+      ],
+      "",
+    ]);
+    expect(run(["retro", "show", "r1", "--domain", "app"])[1]).toStartWith("- r1 [done 20");
+    expect(run(["retro", "close", "r1", "--outcome-md", "again", "--domain", "app"])).toEqual([
+      1,
+      "",
+      "refused: r1 is already done\n",
+    ]);
+    expect(run(["retro", "show", "r9", "--domain", "app"])).toEqual([
+      1,
+      "",
+      "refused: no retro r9 in app\n",
+    ]);
+  }, 30_000);
+});
+
 describe("coordinator lease", () => {
   it("is kept by every later command on the document", async () => {
     const { cfg, path } = await started();
@@ -1793,14 +1888,14 @@ eachBackend("backlog reader version", () => {
     const { state, cfg } = await started((made) => cliState(made));
     writeState(state, APP, {
       ...readState(state, APP),
-      minimumReaderVersion: 2,
+      minimumReaderVersion: 3,
       schemaVersion: 2,
     });
     const error = await failureOf(readDocument(cfg, "app"));
     const expected =
-      "this backlog requires coordinate reader version 2; update coordinate using the installation's update method, then re-arm the watcher with `coordinate watch --arm` (for Agent Toolkit installs, run `atk sources update skills`)";
+      "this backlog requires coordinate reader version 3; update coordinate using the installation's update method, then re-arm the watcher with `coordinate watch --arm` (for Agent Toolkit installs, run `atk sources update skills`)";
     expect(error instanceof BacklogError).toBe(true);
-    expect(error instanceof BacklogError ? error.minimumReaderVersion : undefined).toBe(2);
+    expect(error instanceof BacklogError ? error.minimumReaderVersion : undefined).toBe(3);
     expect(error instanceof BacklogError ? error.message.endsWith(expected) : false).toBe(true);
   });
 });

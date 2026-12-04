@@ -12,7 +12,10 @@ import {
   normalizeBoundary,
   readDocument,
   recordDelegate,
+  recordRetro,
   refSessions,
+  retroEnded,
+  retroSubject,
   seedDocument,
   documentExists,
 } from "./backlog-doc.ts";
@@ -27,8 +30,14 @@ import {
 import { startOwner, withCoordinatorClaim } from "./coordinator-owner.ts";
 import { stateStore } from "./state.ts";
 import { keys, optionUnlessOffline } from "./state-store.ts";
-import { filedUnder, idleDelegated, updateItem, type ItemUpdate } from "./backlog-store/ops.ts";
-import type { ItemStatus } from "./backlog-store/schema.ts";
+import {
+  filedUnder,
+  idleDelegated,
+  retroOf,
+  updateItem,
+  type ItemUpdate,
+} from "./backlog-store/ops.ts";
+import type { DelegateRef, ItemStatus, RetroReason } from "./backlog-store/schema.ts";
 import { absolutePath, type Config } from "./config.ts";
 import {
   backlogPath,
@@ -276,6 +285,15 @@ export type DelegateOptions = {
    * Item to file the delegate under: required from a coordinator, refused from a delegate.
    */
   item: string | undefined;
+  /**
+   * `--retro`: the retro launch's subject (an item id or a delegate session id); files the
+   * delegate as a new retro record instead of under an item. Only for a coordinator's retro launch.
+   */
+  retro?: string | undefined;
+  /**
+   * `--retro-reason`: why the retro runs; `manual` when omitted.
+   */
+  retroReason?: RetroReason | undefined;
   overBudget: boolean;
   queueIfFull: boolean;
   retryQueued: boolean;
@@ -835,17 +853,41 @@ export const delegate = Effect.fn("delegate")(function* (
   if (options.worktree !== undefined && options.base !== undefined)
     return yield* new Refused({ message: "--base applies only to a new worktree, not --worktree" });
   if (options.harness !== undefined) yield* checkEffort(options.harness, options.effort);
+  const retroLaunch =
+    options.role === "retro" ||
+    (options.message.kind === "skill" && options.message.skill === "retro");
+  if (options.retro !== undefined && options.item !== undefined)
+    return yield* new Refused({
+      message:
+        "pass --retro <subject> or --item <id>, not both: a retro is filed as its own record",
+    });
+  if (options.retro !== undefined && !retroLaunch)
+    return yield* new Refused({
+      message: "--retro is for a retro launch: pass --role retro or --skill retro",
+    });
+  if (options.retroReason !== undefined && options.retro === undefined)
+    return yield* new Refused({ message: "--retro-reason needs --retro <subject>" });
+  if (options.retro !== undefined && (options.queueIfFull || options.retryQueued))
+    return yield* new Refused({
+      message:
+        "the capacity queue holds items, not retros: drop --queue-if-full and --retry-queued",
+    });
   // Fails closed: a caller whose role cannot be checked is neither filed nor exempt.
   const caller = yield* callerRole();
   const coordinator = caller.kind === "coordinator" ? caller : undefined;
-  if (coordinator !== undefined && options.item === undefined)
+  if (coordinator !== undefined && options.item === undefined && options.retro === undefined)
     return yield* new Refused({
       message:
-        "a coordinator files every delegate under an item: pass --item <id> (coordinate item add prints one)",
+        "a coordinator files every delegate under an item: pass --item <id> (coordinate item add prints one), or --retro <subject> for a retro",
     });
   if (coordinator === undefined && options.item !== undefined)
     return yield* new Refused({
       message: "--item is for the coordinator; a delegate starting a child review passes no --item",
+    });
+  if (coordinator === undefined && options.retro !== undefined)
+    return yield* new Refused({
+      message:
+        "--retro is for the coordinator; a delegate starting a child retro passes no --retro",
     });
   const domain =
     options.domain ??
@@ -854,6 +896,8 @@ export const delegate = Effect.fn("delegate")(function* (
   yield* checkDomainName(domain);
   const allowClosed = options.role === "retro";
   if (options.item !== undefined) yield* checkFileable(config, domain, options.item, allowClosed);
+  const subject =
+    options.retro === undefined ? undefined : yield* retroSubject(config, domain, options.retro);
   if (options.retryQueued && coordinator === undefined)
     return yield* new Refused({ message: "--retry-queued is for the coordinator" });
   if (options.queueIfFull && coordinator === undefined)
@@ -1336,6 +1380,41 @@ export const delegate = Effect.fn("delegate")(function* (
       yield* removeCapacityWait(config, domain, options.item);
     const unfiled = (why: string): string =>
       `started ${options.name} (${launched.address}, session ${session}) but could not file it under ${options.item}: ${why}`;
+    const ref: DelegateRef = {
+      name: options.name,
+      session,
+      branch: branch ?? null,
+      worktree: cwd,
+      brief: brief ?? "",
+      report: report ?? "",
+      ...(away !== undefined ? { machine: away.machine } : {}),
+    };
+    // Filed before the status wait, so a slow start is still on its retro.
+    const retro =
+      subject === undefined
+        ? undefined
+        : yield* recordRetro(config, domain, {
+            ...subject,
+            reason: options.retroReason ?? "manual",
+            ref,
+            now: new Date().toISOString(),
+          }).pipe(
+            Effect.catchTags({
+              Refused: (error) =>
+                Effect.fail(
+                  new Refused({
+                    message: `started ${options.name} (${launched.address}, session ${session}) but could not record its retro: ${error.message}`,
+                  }),
+                ),
+              BacklogError: (error) =>
+                Effect.fail(
+                  new BacklogError({
+                    path: error.path,
+                    message: `started ${options.name} (${launched.address}, session ${session}) but could not record its retro: ${error.message}`,
+                  }),
+                ),
+            }),
+          );
     // Filed before the status wait, so a slow start is still on the item.
     const filed =
       options.item === undefined
@@ -1343,15 +1422,7 @@ export const delegate = Effect.fn("delegate")(function* (
         : yield* recordDelegate(config, domain, {
             id: options.item,
             allowClosed,
-            ref: {
-              name: options.name,
-              session,
-              branch: branch ?? null,
-              worktree: cwd,
-              brief: brief ?? "",
-              report: report ?? "",
-              ...(away !== undefined ? { machine: away.machine } : {}),
-            },
+            ref,
           }).pipe(
             Effect.catchTags({
               Refused: (error) =>
@@ -1377,9 +1448,11 @@ export const delegate = Effect.fn("delegate")(function* (
     }
     lines.push(
       `started ${options.name} (${launched.address})${launched.space ? ` in its own space ${launched.space}` : ""}`,
-      filed
-        ? `filed ${options.name} under ${filed.id} [${filed.status}]`
-        : `session ${session}${report ? ` report ${report}` : ""}`,
+      retro
+        ? `filed ${options.name} as retro ${retro.id} on ${[retro.item, retro.session].filter((part) => part !== undefined).join(", ")} [${retro.reason}]`
+        : filed
+          ? `filed ${options.name} under ${filed.id} [${filed.status}]`
+          : `session ${session}${report ? ` report ${report}` : ""}`,
     );
     return lines;
   });
@@ -1643,6 +1716,17 @@ export const endDelegate = Effect.fn("endDelegate")(function* (
     `worktree, branch and session stay; resume with: coordinate resume ${record.name}`,
     ...stopped,
   ];
+  // A retro delegate's end closes its running retro record, never an item.
+  const retro = Option.isSome(read) ? retroOf(read.value.backlog, session) : undefined;
+  if (retro?.status === "running")
+    lines.push(
+      yield* retroEnded(config, domain, { session, now: new Date().toISOString() }).pipe(
+        Effect.map((closed) => `retro ${closed.id} done`),
+        Effect.catch((error) =>
+          Effect.succeed(`could not mark retro ${retro.id} done: ${error.message}`),
+        ),
+      ),
+    );
   if (orphan === undefined) {
     if (
       itemStatus !== undefined &&

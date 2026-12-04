@@ -63,6 +63,8 @@ import type {
   Item,
   ItemStatus,
   Prose,
+  Retro,
+  RetroStatus,
 } from "../../lib/store.ts";
 
 // The coordinate CLI's own domain rule, so a label can never steer a read outside backlogs/.
@@ -337,7 +339,8 @@ export type DomainPage =
   | { kind: "findings"; domain: string }
   | { kind: "boundary"; domain: string }
   | { kind: "outbox"; domain: string }
-  | { kind: "wiki"; domain: string };
+  | { kind: "wiki"; domain: string }
+  | { kind: "retros"; domain: string };
 
 /**
  * A screen of the panel: the all-domains listing, one domain's main list or page, or a record's
@@ -443,6 +446,7 @@ export const trailOf = (screen: Screen): Crumb[] => {
     if (screen.kind === "boundary") steps.push({ id: "crumb-boundary", label: "Boundary", screen });
     if (screen.kind === "outbox") steps.push({ id: "crumb-outbox", label: OUTBOX_LABEL, screen });
     if (screen.kind === "wiki") steps.push({ id: "crumb-wiki", label: WIKI_LABEL, screen });
+    if (screen.kind === "retros") steps.push({ id: "crumb-retros", label: RETROS_LABEL, screen });
     if (screen.kind === "wiki-page")
       steps.push(
         {
@@ -2644,6 +2648,42 @@ export const OUTBOX_LABEL = "Outbox";
  * The Lists row and page name for the domain wiki's pages.
  */
 export const WIKI_LABEL = "Wiki";
+
+/**
+ * The Lists row and page name for the domain's retros.
+ */
+export const RETROS_LABEL = "Retros";
+
+/**
+ * Each retro status's name on the Retros page.
+ */
+export const RETRO_STATUS_LABELS: Readonly<Record<RetroStatus, string>> = {
+  running: "Running",
+  done: "Done",
+  dismissed: "Dismissed",
+};
+
+/**
+ * The retros the Retros page lists, newest first, and how many are still running (the Lists
+ * row's count). A document from before retros has none.
+ * @param backlog The shown domain's backlog.
+ * @returns The retros and the running count.
+ */
+export const retroList = (backlog: Backlog): { retros: Retro[]; running: number } => {
+  const retros = [...(backlog.retros ?? [])].reverse();
+  return { retros, running: retros.filter((retro) => retro.status === "running").length };
+};
+
+/**
+ * A retro's subject as prose whose ids the panel links: the item it reviews and the delegate
+ * session it reviews, whichever it names.
+ * @param retro The retro.
+ * @returns Such as `Reviews i3, session s-1`.
+ */
+export const retroSubjectText = (retro: Retro): string =>
+  `Reviews ${[retro.item, retro.session === undefined ? undefined : `session ${retro.session}`]
+    .filter((part) => part !== undefined)
+    .join(", ")}`;
 
 /**
  * One domain wiki page as `coordinate wiki list --json` reports it: its frontmatter, with each

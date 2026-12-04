@@ -1,6 +1,5 @@
 import {
   blockerRefText,
-  CURRENT_READER_VERSION,
   canStartItem,
   parseBlockerRef,
   decisionKey,
@@ -16,6 +15,9 @@ import {
   type ItemStatus,
   type Policy,
   type RecordEdit,
+  RETRO_READER_VERSION,
+  type Retro,
+  type RetroReason,
 } from "./schema.ts";
 
 /**
@@ -31,7 +33,9 @@ export type OpResult<A> = { ok: true; backlog: Backlog; value: A } | { ok: false
  */
 export const emptyBacklog = (domain: string, legacy: string | null): Backlog => ({
   schemaVersion: 1,
-  minimumReaderVersion: CURRENT_READER_VERSION,
+  // The oldest reader that knows every field an empty document has; a document raises it only
+  // when it takes a field that needs more, such as its first retro (RETRO_READER_VERSION).
+  minimumReaderVersion: 1,
   domain,
   focus: null,
   legacy,
@@ -270,6 +274,7 @@ export const addFinding = (
       ok: false,
       reason: `no item ${input.from} in ${backlog.domain} to file a finding from`,
     };
+  const source = input.source?.trim();
   const finding: Finding = {
     id: `f${backlog.nextId}`,
     kind: input.kind,
@@ -278,7 +283,7 @@ export const addFinding = (
     ...(detail?.markdown === undefined ? {} : { detailMarkdown: detail.markdown }),
     path: input.path?.trim() ?? null,
     from: input.from ?? null,
-    ...(input.source === undefined ? {} : { source: input.source.trim() }),
+    ...(source === undefined ? {} : { source }),
     ...(input.now === undefined ? {} : { createdAt: input.now }),
     status: "open",
     closedAt: null,
@@ -286,12 +291,31 @@ export const addFinding = (
   };
   return {
     ok: true,
-    backlog: {
-      ...backlog,
-      findings: [...backlog.findings, finding],
-      nextId: backlog.nextId + 1,
-    },
+    backlog: linkRetroFinding(
+      { ...backlog, findings: [...backlog.findings, finding], nextId: backlog.nextId + 1 },
+      finding.id,
+      source,
+    ),
     value: finding,
+  };
+};
+
+/**
+ * Record a finding on the retro that filed it: a `retro:<name>` source names the retro delegate,
+ * and the newest running retro under that name (else the newest under it) takes the finding id.
+ */
+const linkRetroFinding = (backlog: Backlog, id: string, source: string | undefined): Backlog => {
+  const name = source?.startsWith("retro:") ? source.slice("retro:".length) : undefined;
+  if (name === undefined || backlog.retros === undefined) return backlog;
+  const named = backlog.retros.filter((retro) => retro.delegate.name === name);
+  const running = named.filter((retro) => retro.status === "running");
+  const target = running[running.length - 1] ?? named[named.length - 1];
+  if (target === undefined) return backlog;
+  return {
+    ...backlog,
+    retros: backlog.retros.map((retro) =>
+      retro === target ? { ...retro, findings: [...retro.findings, id] } : retro,
+    ),
   };
 };
 
@@ -1656,4 +1680,123 @@ export const unfileDelegate = (
     },
     value: { item, ref },
   };
+};
+
+const noRetro = (reason: string): OpResult<Retro> => ({ ok: false, reason });
+
+/**
+ * The retro whose delegate is a session.
+ * @param backlog Current document.
+ * @param session Session id.
+ * @returns The retro, or undefined when none files it.
+ */
+export const retroOf = (backlog: Backlog, session: string): Retro | undefined =>
+  backlog.retros?.find((retro) => retro.delegate.session === session);
+
+/**
+ * File a retro delegate as a new running retro, with the next `r<n>` id, and mark the document as
+ * needing a reader that knows retros. No item changes: the subject is only named.
+ * @param backlog Current document.
+ * @param input The subject (item id, session, or both), why it runs, its delegate's ref and the
+ * time as an ISO string.
+ * @returns The next document and the new retro.
+ */
+export const addRetro = (
+  backlog: Backlog,
+  input: {
+    item: string | undefined;
+    session: string | undefined;
+    reason: RetroReason;
+    ref: DelegateRef;
+    now: string;
+  },
+): OpResult<Retro> => {
+  if (input.item === undefined && input.session === undefined)
+    return noRetro("a retro needs a subject: an item id, a session, or both");
+  if (input.item !== undefined && !/^i[1-9]\d*$/.test(input.item))
+    return noRetro(`${input.item} is not an item id`);
+  if (input.session !== undefined && (input.session.trim() === "" || /\s/.test(input.session)))
+    return noRetro(`${JSON.stringify(input.session)} is not a session id`);
+  const holder = filedUnder(backlog, input.ref.session);
+  if (holder) return noRetro(`${input.ref.name} is already filed under ${holder.id}`);
+  const held = retroOf(backlog, input.ref.session);
+  if (held) return noRetro(`${input.ref.name} is already filed under ${held.id}`);
+  const next = backlog.nextRetroId ?? 1;
+  const retro: Retro = {
+    id: `r${next}`,
+    ...(input.item === undefined ? {} : { item: input.item }),
+    ...(input.session === undefined ? {} : { session: input.session }),
+    reason: input.reason,
+    status: "running",
+    delegate: input.ref,
+    createdAt: input.now,
+    closedAt: null,
+    findings: [],
+  };
+  return {
+    ok: true,
+    backlog: {
+      ...backlog,
+      minimumReaderVersion: Math.max(backlog.minimumReaderVersion, RETRO_READER_VERSION),
+      retros: [...(backlog.retros ?? []), retro],
+      nextRetroId: next + 1,
+    },
+    value: retro,
+  };
+};
+
+const replaceRetro = (backlog: Backlog, retro: Retro): Backlog => ({
+  ...backlog,
+  retros: (backlog.retros ?? []).map((entry) => (entry.id === retro.id ? retro : entry)),
+});
+
+/**
+ * Close a running retro as done, or dismissed, with a Markdown outcome and, when written, the
+ * wiki page that carries its report.
+ * @param backlog Current document.
+ * @param input Retro id, outcome Markdown, whether it was dismissed, the wiki page, and the time.
+ * @returns The next document and the closed retro.
+ */
+export const closeRetro = (
+  backlog: Backlog,
+  input: {
+    id: string;
+    outcomeMarkdown: string;
+    dismissed: boolean;
+    wiki: string | undefined;
+    now: string;
+  },
+): OpResult<Retro> => {
+  const found = backlog.retros?.find((retro) => retro.id === input.id);
+  if (!found) return noRetro(`no retro ${input.id} in ${backlog.domain}`);
+  if (found.status !== "running") return noRetro(`${input.id} is already ${found.status}`);
+  if (input.outcomeMarkdown.trim() === "") return noRetro("--outcome-md is empty");
+  const problem = input.wiki === undefined ? undefined : oneLine("--wiki", input.wiki);
+  if (problem) return noRetro(problem);
+  const retro: Retro = {
+    ...found,
+    status: input.dismissed ? "dismissed" : "done",
+    closedAt: input.now,
+    ...(input.wiki === undefined ? {} : { wiki: input.wiki.trim() }),
+    outcomeMarkdown: trimMarkdown(input.outcomeMarkdown),
+  };
+  return { ok: true, backlog: replaceRetro(backlog, retro), value: retro };
+};
+
+/**
+ * Mark the running retro a session files as done, because its delegate ended. Never touches an
+ * item.
+ * @param backlog Current document.
+ * @param input The ended delegate's session and the time as an ISO string.
+ * @returns The next document and the retro.
+ */
+export const endRetro = (
+  backlog: Backlog,
+  input: { session: string; now: string },
+): OpResult<Retro> => {
+  const found = retroOf(backlog, input.session);
+  if (!found) return noRetro(`no retro files session ${input.session} in ${backlog.domain}`);
+  if (found.status !== "running") return noRetro(`${found.id} is already ${found.status}`);
+  const retro: Retro = { ...found, status: "done", closedAt: input.now };
+  return { ok: true, backlog: replaceRetro(backlog, retro), value: retro };
 };

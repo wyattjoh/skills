@@ -1014,6 +1014,131 @@ describe("delegate", () => {
     });
   });
 
+  it("files a --retro delegate as a retro record, leaving the reviewed item alone", async () => {
+    const wiki = dir();
+    const state = dir();
+    const cfg = await config(state);
+    const now = new Date(START_NOW).toISOString();
+    await runWith(createDocument(cfg, "app"));
+    await runWith(itemAdd(cfg, "app", { title: "fix-a", json: false, now }));
+    await runWith(
+      itemClose(cfg, "app", { id: "i1", outcome: "shipped", dismissed: false, json: false, now }),
+    );
+    const before = (await runWith(readDocument(cfg, "app"))).backlog.items;
+    const fake = fakeProc((argv) => {
+      if (argv[1] === "ls") return ok('{"terminals":[]}');
+      if (argv[1] === "run") return ok('{"address":"t2"}');
+      if (argv[1] === "get" && argv[2] === "t1")
+        return ok(
+          terminal({
+            address: "t1",
+            labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
+          }),
+        );
+      if (argv[1] === "get" && argv[2] === "t2")
+        return ok(terminal({ status: { state: "working" } }));
+      return ok("{}");
+    });
+    const saved = process.env.HC_TERMINAL_ID;
+    process.env.HC_TERMINAL_ID = "t1";
+    let lines: readonly string[] = [];
+    try {
+      lines = await runWith(
+        delegate(cfg, {
+          name: "retro-fix-a",
+          task: "retro fix-a",
+          repo: undefined,
+          cwd: wiki,
+          base: undefined,
+          harness: "pi",
+          model: undefined,
+          effort: undefined,
+          message: { kind: "skill", skill: "retro", args: "session s-1 cwd /w/fix-a" },
+          role: "retro",
+          space: false,
+          domain: "app",
+          item: undefined,
+          retro: "i1",
+          retroReason: "problem",
+          overBudget: false,
+          queueIfFull: false,
+          retryQueued: false,
+          machine: undefined,
+        }),
+        fake.layer,
+      );
+    } finally {
+      if (saved === undefined) delete process.env.HC_TERMINAL_ID;
+      else process.env.HC_TERMINAL_ID = saved;
+    }
+    expect(lines.at(-1)).toBe("filed retro-fix-a as retro r1 on i1 [problem]");
+    const { backlog } = await runWith(readDocument(cfg, "app"));
+    expect(backlog.items).toEqual(before);
+    expect([backlog.minimumReaderVersion, backlog.nextRetroId]).toEqual([2, 2]);
+    expect(backlog.retros).toEqual([
+      {
+        id: "r1",
+        item: "i1",
+        reason: "problem",
+        status: "running",
+        delegate: {
+          name: "retro-fix-a",
+          session: expect.any(String),
+          branch: null,
+          worktree: wiki,
+          brief: "",
+          report: "",
+        },
+        createdAt: expect.any(String),
+        closedAt: null,
+        findings: [],
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      { item: "i1", retro: "i1", role: "retro" },
+      "pass --retro <subject> or --item <id>, not both: a retro is filed as its own record",
+    ],
+    [
+      { item: undefined, retro: "i1", role: "implementer" },
+      "--retro is for a retro launch: pass --role retro or --skill retro",
+    ],
+    [
+      { item: undefined, retro: "i1", role: "retro", queueIfFull: true },
+      "the capacity queue holds items, not retros: drop --queue-if-full and --retry-queued",
+    ],
+    [
+      { item: "i1", retro: undefined, role: "retro", retroReason: "manual" as const },
+      "--retro-reason needs --retro <subject>",
+    ],
+  ])("refuses %o before anything starts", async (flags, message) => {
+    const fake = fakeProc(() => ok());
+    const error = await failureOf(
+      delegate(await config(dir()), {
+        name: "retro-a",
+        task: "t",
+        repo: undefined,
+        cwd: "/w",
+        base: undefined,
+        harness: "pi",
+        model: undefined,
+        effort: undefined,
+        message: { kind: "brief", path: "/b" },
+        space: false,
+        domain: "app",
+        overBudget: false,
+        queueIfFull: false,
+        retryQueued: false,
+        machine: undefined,
+        ...flags,
+      }),
+      fake.layer,
+    );
+    expect([messageOf(error), fake.calls.length]).toEqual([message, 0]);
+  });
+
   it("refuses an unknown effort for the harness", async () => {
     const fake = fakeProc(() => ok());
     const error = await failureOf(

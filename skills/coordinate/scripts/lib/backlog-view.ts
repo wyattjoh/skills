@@ -6,6 +6,7 @@ import {
   type Finding,
   type Policy,
   type Item,
+  type Retro,
 } from "./backlog-store/schema.ts";
 
 /** What a backlog read returns: closed records, one record, policies and full detail are opt-in. */
@@ -92,6 +93,21 @@ const findingView = (finding: Finding, full: boolean) => ({
   ...(full ? { detail: proseSource(finding.detail, finding.detailMarkdown) } : {}),
 });
 
+/** A retro as an agent reads it. */
+export const retroView = (retro: Retro) => ({
+  id: retro.id,
+  item: retro.item ?? null,
+  session: retro.session ?? null,
+  reason: retro.reason,
+  status: retro.status,
+  delegate: { name: retro.delegate.name, session: retro.delegate.session },
+  createdAt: retro.createdAt,
+  closedAt: retro.closedAt,
+  wiki: retro.wiki ?? null,
+  findings: retro.findings,
+  outcome: retro.outcomeMarkdown ?? null,
+});
+
 /** Find one item or finding by id in the loaded document. */
 export const findBacklogRecord = (backlog: Backlog, id: string): Item | Finding | undefined =>
   backlog.items.find((item) => item.id === id) ??
@@ -127,6 +143,15 @@ export const shapeBacklog = (
   }
   const items = backlog.items.filter((item) => options.done || !isClosedItem(item));
   const findings = backlog.findings.filter((finding) => options.done || finding.status === "open");
+  // Only a document that has retros lists them: running ones, or all with done.
+  const retros =
+    backlog.retros === undefined || backlog.retros.length === 0
+      ? {}
+      : {
+          retros: backlog.retros
+            .filter((retro) => options.done || retro.status === "running")
+            .map(retroView),
+        };
   return {
     domain: backlog.domain,
     focus,
@@ -136,6 +161,7 @@ export const shapeBacklog = (
       ...items.flatMap((item) => opensOf(item).map((ask) => askView(item.id, ask))),
       ...findings.flatMap((finding) => opensOf(finding).map((ask) => askView(finding.id, ask))),
     ],
+    ...retros,
     ...policies,
   };
 };

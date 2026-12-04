@@ -10,7 +10,11 @@ import {
   addFinding,
   addItem,
   addPolicy,
+  addRetro,
   type BoundaryList,
+  closeRetro,
+  endRetro,
+  filedUnder,
   closeFinding,
   promoteFinding,
   closeItem,
@@ -38,8 +42,19 @@ import {
   updateItem,
 } from "./backlog-store/ops.ts";
 import { archivePath } from "./backlog-store/paths.ts";
-import { policyCitation, renderBacklog, renderBacklogRecord } from "./backlog-store/render.ts";
-import { type BacklogViewOptions, findBacklogRecord, shapeBacklog } from "./backlog-view.ts";
+import {
+  policyCitation,
+  renderBacklog,
+  renderBacklogRecord,
+  renderRetro,
+  retroLine,
+} from "./backlog-store/render.ts";
+import {
+  type BacklogViewOptions,
+  findBacklogRecord,
+  retroView,
+  shapeBacklog,
+} from "./backlog-view.ts";
 import {
   type Ask,
   type Backlog,
@@ -54,6 +69,7 @@ import {
   proseSource,
   readerVersionMessage,
   type RecordEdit,
+  type RetroReason,
   unsupportedReaderVersion,
   validateBacklog,
 } from "./backlog-store/schema.ts";
@@ -1267,7 +1283,144 @@ export const releaseDelegate = Effect.fn("releaseDelegate")(function* (
 export const refSessions = Effect.fn("refSessions")(function* (config: Config, domain: string) {
   const read = yield* readDocument(config, domain).pipe(optionUnlessOffline);
   if (Option.isNone(read)) return new Set<string>();
-  return new Set(
-    read.value.backlog.items.flatMap((item) => item.delegates.map((ref) => ref.session)),
+  return new Set([
+    ...read.value.backlog.items.flatMap((item) => item.delegates.map((ref) => ref.session)),
+    ...(read.value.backlog.retros ?? []).map((retro) => retro.delegate.session),
+  ]);
+});
+
+/**
+ * A retro launch's subject, checked before anything is created: an item id (closed and archived
+ * items included), or a delegate session, with the item that session is filed under when there is
+ * one.
+ * @param config Config.
+ * @param domain Domain.
+ * @param subject `--retro`'s value.
+ * @returns The item id, the session, or both.
+ */
+export const retroSubject = Effect.fn("retroSubject")(function* (
+  config: Config,
+  domain: string,
+  subject: string,
+) {
+  const value = subject.trim();
+  if (value === "" || /\s/.test(value))
+    return yield* new Refused({
+      message: `--retro takes an item id or a delegate session id, not ${JSON.stringify(subject)}`,
+    });
+  const { backlog } = yield* readDocument(config, domain);
+  if (/^i[1-9]\d*$/.test(value)) {
+    const full = yield* withArchivedItems(config, backlog);
+    if (!full.items.some((item) => item.id === value))
+      return yield* new Refused({ message: `no item ${value} in ${domain}` });
+    return { item: value, session: undefined };
+  }
+  return { item: filedUnder(backlog, value)?.id, session: value };
+});
+
+/**
+ * File a retro delegate as a running retro; no item changes.
+ * @param config Config.
+ * @param domain Domain.
+ * @param input The checked subject, why it runs, the delegate's ref and the time.
+ * @returns The new retro.
+ */
+export const recordRetro = Effect.fn("recordRetro")(function* (
+  config: Config,
+  domain: string,
+  input: {
+    item: string | undefined;
+    session: string | undefined;
+    reason: RetroReason;
+    ref: DelegateRef;
+    now: string;
+  },
+) {
+  return yield* change(config, domain, (backlog) => addRetro(backlog, input));
+});
+
+/**
+ * Mark the running retro an ended delegate files as done.
+ * @param config Config.
+ * @param domain Domain.
+ * @param input The delegate's session and the time.
+ * @returns The retro.
+ */
+export const retroEnded = Effect.fn("retroEnded")(function* (
+  config: Config,
+  domain: string,
+  input: { session: string; now: string },
+) {
+  return yield* change(config, domain, (backlog) => endRetro(backlog, input));
+});
+
+/**
+ * `coordinate retro list`: running retros, or every retro with `--done`.
+ * @param config Config.
+ * @param domain Domain.
+ * @param input `--done` and `--json`.
+ * @returns Lines to print.
+ */
+export const retroList = Effect.fn("retroList")(function* (
+  config: Config,
+  domain: string,
+  input: { done: boolean; json: boolean },
+) {
+  const { backlog } = yield* readDocument(config, domain);
+  const retros = (backlog.retros ?? []).filter((retro) => input.done || retro.status === "running");
+  if (input.json) return json(retros.map(retroView));
+  return retros.length === 0 ? ["(none)"] : retros.map(retroLine);
+});
+
+/**
+ * `coordinate retro show`: one retro by id, open or closed.
+ * @param config Config.
+ * @param domain Domain.
+ * @param input Retro id and `--json`.
+ * @returns Lines to print.
+ */
+export const retroShow = Effect.fn("retroShow")(function* (
+  config: Config,
+  domain: string,
+  input: { id: string; json: boolean },
+) {
+  const { backlog } = yield* readDocument(config, domain);
+  const retro = backlog.retros?.find((entry) => entry.id === input.id);
+  if (retro === undefined)
+    return yield* new Refused({ message: `no retro ${input.id} in ${domain}` });
+  return input.json ? json(retroView(retro)) : [renderRetro(retro)];
+});
+
+/**
+ * `coordinate retro close`: close a running retro as done (or dismissed) with an outcome and,
+ * with `--wiki`, the page written from its report. The caller checks the page exists first.
+ * @param config Config.
+ * @param domain Domain.
+ * @param input Retro id, outcome Markdown, `--dismissed`, `--wiki`, `--json`, and the time.
+ * @returns Lines to print.
+ */
+export const retroClose = Effect.fn("retroClose")(function* (
+  config: Config,
+  domain: string,
+  input: {
+    id: string;
+    outcomeMarkdown: string;
+    dismissed: boolean;
+    wiki: string | undefined;
+    json: boolean;
+    now: string;
+  },
+) {
+  const retro = yield* change(config, domain, (backlog) =>
+    closeRetro(backlog, {
+      id: input.id,
+      outcomeMarkdown: input.outcomeMarkdown,
+      dismissed: input.dismissed,
+      wiki: input.wiki,
+      now: input.now,
+    }),
   );
+  return input.json
+    ? json(retroView(retro))
+    : [`${retro.status} ${retro.id}: ${retro.outcomeMarkdown ?? ""}`];
 });

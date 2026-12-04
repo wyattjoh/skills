@@ -2798,12 +2798,25 @@ test("shows page buttons on the main list and lists only open findings on the Fi
     "page-boundary",
     "page-outbox",
     "page-wiki",
+    "page-retros",
   ]);
   expect(
-    ["page-policies", "page-findings", "page-boundary", "page-outbox", "page-wiki"].map((id) =>
-      text(get(root, id)),
-    ),
-  ).toEqual(["Policies 0", "Findings 1 issue · 1 opportunity", "Boundary 0", "Outbox 0", "Wiki 0"]);
+    [
+      "page-policies",
+      "page-findings",
+      "page-boundary",
+      "page-outbox",
+      "page-wiki",
+      "page-retros",
+    ].map((id) => text(get(root, id))),
+  ).toEqual([
+    "Policies 0",
+    "Findings 1 issue · 1 opportunity",
+    "Boundary 0",
+    "Outbox 0",
+    "Wiki 0",
+    "Retros 0",
+  ]);
   expect(ids(root, "finding-")).toEqual([]);
 
   openPage(root, "findings", ctx.cx);
@@ -7182,6 +7195,102 @@ test("links a policy's wiki citation to the page the domain wiki lists, else lea
   root = render();
   expect(trail(root)).toBe("⌂ › alpha › Wiki › poll-interval");
   expect(get(root, "wiki-page-markdown-poll-interval").styles.markdown).toBe("Why.\n");
+});
+
+const retroRef = (name: string, session: string) => ({
+  name,
+  session,
+  branch: null,
+  worktree: "/wiki",
+  brief: "",
+  report: "",
+});
+const withRetros = (): Backlog => ({
+  ...withQueue(),
+  minimumReaderVersion: 2,
+  findings: [
+    {
+      id: "f5",
+      kind: "opportunity",
+      title: "Brief the stop point",
+      detail: "Say when to stop.",
+      path: null,
+      from: null,
+      source: "retro:retro-fix-a",
+      status: "open",
+      closedAt: null,
+      outcome: null,
+    },
+  ],
+  nextId: 6,
+  retros: [
+    {
+      id: "r1",
+      item: "i1",
+      session: "s-impl",
+      reason: "problem",
+      status: "done",
+      delegate: retroRef("retro-fix-a", "s-retro-1"),
+      createdAt: "2026-12-01T10:00:00.000Z",
+      closedAt: "2026-12-01T12:00:00.000Z",
+      wiki: "poll-interval",
+      findings: ["f5"],
+      outcomeMarkdown: "One finding.",
+    },
+    {
+      id: "r2",
+      session: "s-other",
+      reason: "every-5th",
+      status: "running",
+      delegate: retroRef("retro-other", "s-retro-2"),
+      createdAt: "2026-12-02T10:00:00.000Z",
+      closedAt: null,
+      findings: [],
+    },
+  ],
+  nextRetroId: 3,
+});
+
+test("opens the Retros page from the Lists card, newest first, with linked subjects, wiki and findings", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withRetros()));
+  watchData.set("wiki:alpha", WIKI);
+  watchData.set("wiki-show:alpha:poll-interval", wikiShow("poll-interval", "Why.\n"));
+  const { ctx, render } = await mount();
+  expect(text(get(render(), "page-retros"))).toBe("Retros 1");
+  openPage(render(), "retros", ctx.cx);
+  let root = render();
+  expect(trail(root)).toBe("⌂ › alpha › Retros");
+  expect(text(get(root, "retros-header"))).toBe("Retros");
+  expect(ids(root, "retro-").filter((id) => /^retro-r\d+$/.test(id))).toEqual([
+    "retro-r2",
+    "retro-r1",
+  ]);
+  expect(text(get(root, "retro-r2"))).toBe(
+    "r2 retro-other Running Reviews session s-other Reason: every-5th",
+  );
+  expect(markdownOf(root, "retro-subject-r1")).toBe(
+    "Reviews [i1](coordinate-panel:i1)\\, session s\\-impl",
+  );
+  expect(markdownOf(root, "retro-findings-r1")).toBe("Findings\\: [f5](coordinate-panel:f5)");
+  expect([text(get(root, "retro-reason-r1")), text(get(root, "retro-wiki-r1"))]).toEqual([
+    "Reason: problem",
+    "wiki: [[poll-interval]]",
+  ]);
+  expect(ids(root, "retro-wiki-r2")).toEqual([]);
+  press(root, "retro-wiki-r1", ctx.cx);
+  await settle();
+  root = render();
+  expect(trail(root)).toBe("⌂ › alpha › Wiki › poll-interval");
+});
+
+test("shows None on the Retros page of a backlog from before retros", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withQueue()));
+  const { ctx, render } = await mount();
+  expect(text(get(render(), "page-retros"))).toBe("Retros 0");
+  openPage(render(), "retros", ctx.cx);
+  expect(text(get(render(), "retros-empty"))).toBe("None");
 });
 
 // The renderer's herdr mock reports /Users/test as the home folder.

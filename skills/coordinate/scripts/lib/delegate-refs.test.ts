@@ -136,7 +136,7 @@ describe("delegate --item", () => {
     const fake = gitAndFake(herdrAnswers(COORDINATOR));
     const error = await failureOf(delegate(cfg, options({ repo })), fake.layer);
     expect(messageOf(error)).toBe(
-      "a coordinator files every delegate under an item: pass --item <id> (coordinate item add prints one)",
+      "a coordinator files every delegate under an item: pass --item <id> (coordinate item add prints one), or --retro <subject> for a retro",
     );
     expect(existsSync(join(repo, ".claude", "worktrees", "fix-a"))).toBe(false);
     expect(g(repo, "branch", "--format=%(refname:short)")).toBe("main");

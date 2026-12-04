@@ -11,10 +11,11 @@ One JSON document per domain, written only by the `coordinate` CLI through `back
 | `policies` | Reusable rules in the user's words, with stable ids (`p1`, `p2`, ..., never reused) and an optional `wiki` page citing the why |
 | `items`    | The work (below), ids `iN`                                                                                                     |
 | `findings` | Issues and opportunities noticed outside an item's scope (below), ids `fN` from the same counter                               |
+| `retros`   | Retros of delegate work (below), ids `rN` from their own counter; absent until the first one                                   |
 | `lease`    | The coordinator holding the domain ([leases](#coordinator-leases))                                                             |
 | `edits`    | The user's edits from outside a terminal not yet delivered (see Edits)                                                         |
 
-**Reader version**: `minimumReaderVersion` (missing reads as 1) is checked before anything else; an older CLI refuses with instructions to update coordinate using the installation's own method, then run `coordinate watch --arm`. For Agent Toolkit installs, `atk sources update skills` is an example. The old watcher's process exits. Raise `CURRENT_READER_VERSION` only for an incompatible change such as a new status or required field.
+**Reader version**: `minimumReaderVersion` (missing reads as 1) is checked before anything else; an older CLI refuses with instructions to update coordinate using the installation's own method, then run `coordinate watch --arm`. For Agent Toolkit installs, `atk sources update skills` is an example. The old watcher's process exits. Raise `CURRENT_READER_VERSION` only for an incompatible change such as a new status or required field, and mark only the documents that use it: a new document still says 1, and the first retro raises it to 2 (an older reader would leave the retro running when its delegate ends, and its panel would not list it). `schemaVersion` stays 1.
 
 **Policies**: `backlog policy add --md "<policy>" [--wiki <page>]` prints the new id. `--wiki` names a page in the domain wiki or the shared wiki and is refused (nothing written) when neither has it, so write the page first. `policy replace <id>` keeps the id, and the citation unless `--wiki` names another page.
 
@@ -73,6 +74,10 @@ The CLI refuses a change that would break these invariants:
 ## Findings
 
 A finding has `kind` (`issue` or `opportunity`), `title`, `detail`, `path`, `from` (the item it was noticed under), `source` (such as `retro:<delegate>`), `createdAt`, `status` (`open`, `acted` or `dismissed`) and an `outcome` once closed. `finding add` refuses a new finding without detail, and a `--detail-md` or `--detail-file` detail that lacks any of the sections **What**, **Where**, **Why it matters** and **Suggested fix** (see [brief.md's Boundary](brief.md#boundary)); the deprecated plain `--detail` is not checked. The MCP `finding_add` tool and the remote outbox apply the same check. `coordinate wiki lint` flags an open finding older than 14 days. `finding promote <id> [--title ...]` turns an open finding into an open item and closes the finding as `acted` with `promoted to <item id>`, in one write.
+
+## Retros
+
+A retro records a retro delegate apart from the items: its subject (`item`, `session`, or both), `reason` (`problem`, `resumes`, `every-5th` or `manual`), the delegate's ref, `status` (`running`, `done` or `dismissed`), `createdAt` and `closedAt`, the `wiki` page written from it, its `findings` and an `outcomeMarkdown` once closed. `delegate --retro <subject>` creates it ([retro.md](retro.md)); a finding added with source `retro:<delegate name>` is linked to that delegate's running retro. `retro close <id> --outcome-md ... [--wiki <page>] [--dismissed]` closes it, and ending its delegate marks a running one done. `backlog show` lists running retros under Retros (every retro with `--done`) once a document has any; `retro list`, `retro show` and the MCP `retro_list` and `retro_close` tools read and close them. Retros are never archived.
 
 ## Storage backends
 

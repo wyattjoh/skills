@@ -26,6 +26,9 @@ import {
   policyReplace,
   policyRm,
   readDocument,
+  retroClose,
+  retroList,
+  retroShow,
   backlogView,
   showBacklog,
 } from "./lib/backlog-doc.ts";
@@ -35,6 +38,8 @@ import {
   openAskQuestions,
   ITEM_STATUSES,
   type ItemStatus,
+  RETRO_REASONS,
+  type RetroReason,
 } from "./lib/backlog-store/schema.ts";
 import { filedUnder, recordKindFromId } from "./lib/backlog-store/ops.ts";
 import { answerDialog, answerDialogHerdr } from "./lib/answer-dialog.ts";
@@ -781,7 +786,16 @@ const delegateCommand = Command.make(
     ),
     item: optionalStringFlag(
       "item",
-      "item to file the delegate under (required from a coordinator, refused from a delegate)",
+      "item to file the delegate under (required from a coordinator unless --retro, refused from a delegate)",
+    ),
+    retro: optionalStringFlag(
+      "retro",
+      "for a --role retro or --skill retro launch: the item id or delegate session it reviews; files the delegate as a new retro record (r1, r2, ...) instead of under an item",
+    ),
+    retroReason: optionalChoiceFlag(
+      "retro-reason",
+      RETRO_REASONS,
+      "why the retro runs, from the settled event's reason (default: manual)",
     ),
     machine: optionalStringFlag(
       "machine",
@@ -835,6 +849,8 @@ const delegateCommand = Command.make(
         space: !options.noSpace,
         domain: Option.getOrUndefined(options.domain),
         item: Option.getOrUndefined(options.item),
+        retro: Option.getOrUndefined(options.retro),
+        retroReason: Option.getOrUndefined(options.retroReason) as RetroReason | undefined,
         overBudget: options.overBudget,
         queueIfFull: options.queueIfFull,
         retryQueued: options.retryQueued,
@@ -846,7 +862,7 @@ const delegateCommand = Command.make(
   },
 ).pipe(
   Command.withDescription(
-    "start an authorized pi or Claude Code delegate in a new or existing worktree, recording it on the item",
+    "start an authorized pi or Claude Code delegate in a new or existing worktree, recording it on the item (or, with --retro, as a new retro)",
   ),
 );
 
@@ -2551,6 +2567,81 @@ const findingCommand = Command.make("finding").pipe(
   ]),
 );
 
+const retroListCommand = Command.make(
+  "list",
+  {
+    domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
+    done: booleanFlag("done", "include closed retros"),
+    json: booleanFlag("json", "print the retros as JSON"),
+  },
+  (options) =>
+    execute((config) =>
+      Effect.flatMap(resolveDomain(Option.getOrUndefined(options.domain)), (domain) =>
+        retroList(config, domain, { done: options.done, json: options.json }),
+      ),
+    ),
+).pipe(Command.withDescription("list running retros, or every retro with --done"));
+
+const retroShowCommand = Command.make(
+  "show",
+  {
+    id: argument("id", "retro id, such as r2"),
+    domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
+    json: booleanFlag("json", "print JSON instead of Markdown"),
+  },
+  (options) =>
+    execute((config) =>
+      Effect.flatMap(resolveDomain(Option.getOrUndefined(options.domain)), (domain) =>
+        retroShow(config, domain, { id: options.id, json: options.json }),
+      ),
+    ),
+).pipe(Command.withDescription("render one retro by id, including closed ones"));
+
+const retroCloseCommand = Command.make(
+  "close",
+  {
+    id: argument("id", "retro id, such as r2"),
+    outcomeMd: stringFlag("outcome-md", "what the retro found and what was done, as Markdown"),
+    dismissed: booleanFlag("dismissed", "close as dismissed instead of done"),
+    wiki: optionalStringFlag(
+      "wiki",
+      "the type: retro wiki page written from its report, by name; refused when no such page exists",
+    ),
+    domain: optionalStringFlag(
+      "domain",
+      "domain (default: this coordinator's label; required outside a terminal)",
+    ),
+    json: booleanFlag("json", "print the closed retro as JSON"),
+  },
+  (options) =>
+    execute((config) =>
+      Effect.gen(function* () {
+        const domain = yield* answerDomain(Option.getOrUndefined(options.domain));
+        const wiki = Option.getOrUndefined(options.wiki);
+        if (wiki !== undefined) yield* citedPage(config, domain, wiki);
+        return yield* retroClose(config, domain, {
+          id: options.id,
+          outcomeMarkdown: options.outcomeMd,
+          dismissed: options.dismissed,
+          wiki,
+          json: options.json,
+          now: new Date().toISOString(),
+        });
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "close a running retro as done (or dismissed) with an outcome and, with --wiki, its wiki page; ending its delegate marks a still-running retro done without either",
+  ),
+);
+
+const retroCommand = Command.make("retro").pipe(
+  Command.withDescription(
+    "read and close retros: records of retro delegates, kept apart from items (launch one with coordinate delegate --retro)",
+  ),
+  Command.withSubcommands([retroListCommand, retroShowCommand, retroCloseCommand]),
+);
+
 const sharedFlag = booleanFlag(
   "shared",
   "the shared wiki instead of this domain's (only the manager coordinator writes it)",
@@ -3203,6 +3294,7 @@ const program = Command.make("coordinate")
       hookCommand,
       itemCommand,
       findingCommand,
+      retroCommand,
       wikiCommand,
       watchCommand,
       queueCommand,

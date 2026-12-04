@@ -29,6 +29,8 @@ import {
   groupItems,
   waitingAsks,
   promotedItemId,
+  retroList,
+  retroSubjectText,
   mergeEnded,
   outboxOutput,
   unreachableOutput,
@@ -257,6 +259,49 @@ test("trailOf links the home icon and domain, then leaves the current page or re
     },
     { id: "crumb-finding-f5", label: "f5", to: undefined, icon: undefined },
   ]);
+});
+
+test("retroList lists retros newest first and counts the running ones", () => {
+  const ref = (session: string) => ({
+    name: `retro-${session}`,
+    session,
+    branch: null,
+    worktree: null,
+    brief: "",
+    report: "",
+  });
+  const backlog: Backlog = {
+    ...emptyBacklog("skills", null),
+    minimumReaderVersion: 2,
+    retros: [
+      {
+        id: "r1",
+        item: "i3",
+        reason: "manual",
+        status: "done",
+        delegate: ref("a"),
+        createdAt: "2026-12-01T00:00:00.000Z",
+        closedAt: "2026-12-01T01:00:00.000Z",
+        findings: [],
+      },
+      {
+        id: "r2",
+        item: "i4",
+        session: "s-4",
+        reason: "resumes",
+        status: "running",
+        delegate: ref("b"),
+        createdAt: "2026-12-02T00:00:00.000Z",
+        closedAt: null,
+        findings: [],
+      },
+    ],
+    nextRetroId: 3,
+  };
+  const listed = retroList(backlog);
+  expect([listed.retros.map((retro) => retro.id), listed.running]).toEqual([["r2", "r1"], 1]);
+  expect(listed.retros.map(retroSubjectText)).toEqual(["Reviews i4, session s-4", "Reviews i3"]);
+  expect(retroList(emptyBacklog("skills", null))).toEqual({ retros: [], running: 0 });
 });
 
 test("collects pending asks from items and findings in record order", () => {

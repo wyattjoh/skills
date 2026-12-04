@@ -62,6 +62,7 @@ import type {
   Item,
   ItemStatus,
   Prose,
+  Retro,
 } from "../../lib/store.ts";
 import {
   ANSWER,
@@ -94,6 +95,10 @@ import {
   blockerMarkdown,
   refLink,
   OUTBOX_LABEL,
+  RETRO_STATUS_LABELS,
+  RETROS_LABEL,
+  retroList,
+  retroSubjectText,
   WIKI_LABEL,
   canDeleteField,
   canDismissItem,
@@ -2733,12 +2738,15 @@ const policiesPage = (t: Theme, backlog: Backlog, model: PanelModel): Element =>
 
 // A policy's wiki citation: a link to the page while the domain wiki lists it, else plain text
 // (a shared-wiki page, or a failed read).
-const policyWiki = (t: Theme, id: string, name: string, model: PanelModel): Element => {
+const policyWiki = (t: Theme, id: string, name: string, model: PanelModel): Element =>
+  wikiCitation(t, `policy-wiki-${id}`, name, model);
+
+// A wiki citation, `wiki: [[name]]`, linked as policyWiki describes.
+const wikiCitation = (t: Theme, elementId: string, name: string, model: PanelModel): Element => {
   const label = `wiki: [[${name}]]`;
-  if (!model.wiki.some((page) => page.name === name))
-    return small(t, t.dim, label).id(`policy-wiki-${id}`);
+  if (!model.wiki.some((page) => page.name === name)) return small(t, t.dim, label).id(elementId);
   return div()
-    .id(`policy-wiki-${id}`)
+    .id(elementId)
     .text_size(TEXT.label)
     .cursor_pointer()
     .text_color(t.accent)
@@ -2884,6 +2892,59 @@ const outboxPage = (t: Theme, model: PanelModel): Element =>
     ),
   );
 
+// One retro: its id, delegate and status, then what it reviews and why, its wiki page and the
+// findings it filed, each id linked as prose ids are.
+const retroRow = (t: Theme, retro: Retro, model: PanelModel, first: boolean): Element =>
+  detailRow(t, `retro-${retro.id}`)
+    .when(first, (row) => row.border_t(0))
+    .child(
+      h_flex()
+        .gap(CARD.rowGap)
+        .child(div().flex_none().child(`${retro.id} ${retro.delegate.name}`))
+        .child(rowNote(t, RETRO_STATUS_LABELS[retro.status])),
+    )
+    .child(
+      div().child(
+        proseChild(
+          t,
+          `retro-subject-${retro.id}`,
+          { markdown: false, value: retroSubjectText(retro) },
+          model.links,
+        ),
+      ),
+    )
+    .child(small(t, t.dim, `Reason: ${retro.reason}`).id(`retro-reason-${retro.id}`))
+    .when(retro.wiki !== undefined, (row) =>
+      row.child(wikiCitation(t, `retro-wiki-${retro.id}`, retro.wiki!, model)),
+    )
+    .when(retro.findings.length > 0, (row) =>
+      row.child(
+        div().child(
+          proseChild(
+            t,
+            `retro-findings-${retro.id}`,
+            { markdown: false, value: `Findings: ${retro.findings.join(", ")}` },
+            model.links,
+          ),
+        ),
+      ),
+    );
+
+// The domain's retros, newest first, running and closed alike.
+const retrosPage = (t: Theme, backlog: Backlog, model: PanelModel): Element => {
+  const { retros } = retroList(backlog);
+  return cardSection(
+    cardHeader(t, "retros-header", RETROS_LABEL),
+    card(t, "retros").children(
+      retros.length === 0
+        ? [emptyRow(t, "retros-empty", "None")]
+        : pagedRows(t, "retros", retros, model, ROW.list, (retro, index) =>
+            retroRow(t, retro, model, index === 0),
+          ),
+    ),
+  );
+};
+
 // The paths the domain owns and those next to it, in separate editable cards.
 const boundaryCard = (
   t: Theme,
@@ -3022,6 +3083,14 @@ const sectionLinks = (t: Theme, domain: string, backlog: Backlog, model: PanelMo
         model,
       ),
       sectionRow(t, "page-wiki", WIKI_LABEL, model.wiki.length, { kind: "wiki", domain }, model),
+      sectionRow(
+        t,
+        "page-retros",
+        RETROS_LABEL,
+        retroList(backlog).running,
+        { kind: "retros", domain },
+        model,
+      ),
     ]),
   );
 
@@ -3044,6 +3113,9 @@ const domainPage = (t: Theme, backlog: Backlog, model: PanelModel): Element => {
       break;
     case "wiki":
       content = wikiListPage(t, model);
+      break;
+    case "retros":
+      content = retrosPage(t, backlog, model);
       break;
     default:
       content = message(t, "page-unavailable", "Page unavailable", "Return to the domain list.");

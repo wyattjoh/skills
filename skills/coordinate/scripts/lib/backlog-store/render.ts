@@ -13,6 +13,7 @@ import {
   type Finding,
   type Item,
   type Policy,
+  type Retro,
 } from "./schema.ts";
 
 /**
@@ -205,6 +206,61 @@ const findingOrigin = (finding: Finding): string => {
   return parts.length > 0 ? ` (${parts.join(", ")})` : "";
 };
 
+const retroSubject = (retro: Retro): string =>
+  [
+    ...(retro.item === undefined ? [] : [retro.item]),
+    ...(retro.session === undefined ? [] : [`session ${retro.session}`]),
+  ].join(", ");
+
+/**
+ * A retro's list line: id, status (with its close date), delegate, subject and reason, then its
+ * wiki page and findings once it has them.
+ * @param retro The retro.
+ * @returns The line, without a trailing newline.
+ */
+export const retroLine = (retro: Retro): string => {
+  const status =
+    retro.closedAt === null ? retro.status : `${retro.status} ${retro.closedAt.slice(0, 10)}`;
+  const facts = [
+    `reviews ${retroSubject(retro)}`,
+    `reason ${retro.reason}`,
+    ...(retro.wiki === undefined ? [] : [`wiki [[${retro.wiki}]]`]),
+    ...(retro.findings.length === 0 ? [] : [`findings ${retro.findings.join(", ")}`]),
+  ];
+  return `- ${retro.id} [${status}] ${retro.delegate.name}${facts.map((fact) => ` · ${fact}`).join("")}`;
+};
+
+/**
+ * One retro in full: its list line, then its delegate, start time and outcome.
+ * @param retro The retro.
+ * @returns Markdown, without a trailing newline.
+ */
+export const renderRetro = (retro: Retro): string =>
+  [
+    retroLine(retro),
+    `  - delegate ${retro.delegate.name} session ${retro.delegate.session}${retro.delegate.worktree ? ` worktree ${retro.delegate.worktree}` : ""}${retro.delegate.brief ? ` brief ${retro.delegate.brief}` : ""}${retro.delegate.report ? ` report ${retro.delegate.report}` : ""}`,
+    `  - started: ${retro.createdAt}`,
+    ...(retro.outcomeMarkdown === undefined
+      ? []
+      : bullet("  - outcome:", { markdown: true, value: retro.outcomeMarkdown }, 4)),
+    ...(retro.closedAt === null ? [] : [`  - closed: ${retro.closedAt}`]),
+  ].join("\n");
+
+// A Retros section only for a document that has retros: running ones, or all with --done.
+const retroSection = (backlog: Backlog, showDone: boolean): string[] => {
+  const retros = backlog.retros ?? [];
+  if (retros.length === 0) return [];
+  const shown = showDone ? retros : retros.filter((retro) => retro.status === "running");
+  const hidden = retros.length - shown.length;
+  return [
+    "## Retros",
+    "",
+    ...shown.map(retroLine),
+    ...(hidden > 0 ? [`${hidden} closed retros hidden (coordinate backlog show --done)`] : []),
+    "",
+  ];
+};
+
 // Each owned path's checkouts on other machines, by machine name, under the Owned line.
 const checkoutLines = (backlog: Backlog): string[] =>
   backlog.boundary.owned.flatMap((path) =>
@@ -276,6 +332,7 @@ export const renderBacklog = (
       ? findings.flatMap((finding) => findingLines(finding, verbose))
       : ["(none)"]),
     "",
+    ...retroSection(backlog, showDone),
     "## Done",
     "",
     ...(showDone

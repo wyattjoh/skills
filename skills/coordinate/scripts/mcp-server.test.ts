@@ -179,6 +179,8 @@ describe("coordinate MCP stdio server", () => {
       "item_close",
       "item_update",
       "policy_list",
+      "retro_close",
+      "retro_list",
       "status",
     ]);
     for (const tool of listed.tools) {
@@ -590,6 +592,17 @@ describe("coordinate MCP stdio server", () => {
       "f2",
       second.id as string,
     ]);
+  });
+
+  it("lists retros through retro_list and refuses closing an unknown one", async () => {
+    expect(structured(await call("retro_list", {}))).toEqual({ domain: DOMAIN, retros: [] });
+    expect(structured(await call("retro_list", { done: true }))).toEqual({
+      domain: DOMAIN,
+      retros: [],
+    });
+    expect(await failure("retro_close", { id: "r1", outcomeMarkdown: "done" })).toBe(
+      "no retro r1 in mcp-spike",
+    );
   });
 
   it("lists policies through policy_list and the policies flag", async () => {

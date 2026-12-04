@@ -2,7 +2,15 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { createDocument, itemAdd, itemUpdate, recordDelegate, showBacklog } from "./backlog-doc.ts";
+import {
+  createDocument,
+  itemAdd,
+  itemUpdate,
+  readDocument,
+  recordDelegate,
+  recordRetro,
+  showBacklog,
+} from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
 import { failureOf, runWith, tempDir } from "./fixture.ts";
 import { endDelegate } from "./lifecycle.ts";
@@ -109,6 +117,33 @@ const ENDED = [
   "no processes of fix-a were left running",
 ];
 const endedLines = (state: string): string[] => ENDED.map((line) => line.replace("STATE", state));
+
+describe("end of a retro delegate", () => {
+  it("marks its running retro done and leaves every item alone", async () => {
+    const { state, cfg } = await setup([]);
+    await runWith(
+      recordRetro(cfg, "app", {
+        item: "i1",
+        session: undefined,
+        reason: "manual",
+        ref: ref("fix-a", "s-1"),
+        now: NOW,
+      }),
+    );
+    const before = (await runWith(readDocument(cfg, "app"))).backlog.items;
+    const fake = fakeProc(answers({ t2: "s-1" }));
+    expect(await runWith(endDelegate(cfg, "fix-a", false, "parked"), fake.layer)).toEqual([
+      ...endedLines(state),
+      "retro r1 done",
+      "--item-status ignored: fix-a is not filed under a delegated item",
+    ]);
+    const { backlog } = await runWith(readDocument(cfg, "app"));
+    expect(backlog.items).toEqual(before);
+    expect(
+      backlog.retros?.map((retro) => [retro.id, retro.status, retro.closedAt === null]),
+    ).toEqual([["r1", "done", false]]);
+  });
+});
 
 describe("end of an item's last delegate", () => {
   it("prints the next-status hint when no --item-status is given", async () => {

@@ -8,7 +8,13 @@
  * document using the incompatible change with the new value, only when adding a status or required
  * field an older reader cannot handle. Compatible changes keep existing minimums unchanged.
  */
-export const CURRENT_READER_VERSION = 1;
+export const CURRENT_READER_VERSION = 2;
+
+/**
+ * The reader version a document holding retros requires: an older reader would leave a retro
+ * delegate's record running when it ends, and its panel would not show retros at all.
+ */
+export const RETRO_READER_VERSION = 2;
 
 const LEGACY_READER_VERSION = 1;
 
@@ -506,6 +512,50 @@ export type Finding = {
 };
 
 /**
+ * Why a retro runs: a problem verdict, two or more resumes, every fifth settled delegate, or the
+ * coordinator's own choice.
+ */
+export const RETRO_REASONS = ["problem", "resumes", "every-5th", "manual"] as const;
+
+/**
+ * A retro's reason.
+ */
+export type RetroReason = (typeof RETRO_REASONS)[number];
+
+/**
+ * Where a retro stands: `running` until it is closed, or its delegate ends.
+ */
+export const RETRO_STATUSES = ["running", "done", "dismissed"] as const;
+
+/**
+ * A retro's status.
+ */
+export type RetroStatus = (typeof RETRO_STATUSES)[number];
+
+/**
+ * A retrospective on delegate work, kept apart from items so filing one never turns an item
+ * delegated. Its subject is the item it reviews, the delegate session it reviews, or both. The
+ * retro delegate's ref is `delegate`; `wiki` names the page written from its report, and
+ * `findings` the findings it filed (each with source `retro:<delegate name>`).
+ */
+export type Retro = {
+  id: string;
+  item?: string;
+  session?: string;
+  reason: RetroReason;
+  status: RetroStatus;
+  delegate: DelegateRef;
+  createdAt: string;
+  closedAt: string | null;
+  wiki?: string;
+  findings: string[];
+  /**
+   * How it ended, as Markdown; absent while running and when its delegate's end closed it.
+   */
+  outcomeMarkdown?: string;
+};
+
+/**
  * Where an owned path's repo is checked out on each remote machine: owned path, then Herdr machine
  * name, to the absolute path on that machine.
  */
@@ -537,6 +587,15 @@ export type Backlog = {
   nextId: number;
   nextPolicyId: number;
   nextAskId?: number;
+  /**
+   * The domain's retros (ids `r<n>`, from their own counter); absent until the first one. A
+   * document holding any requires reader version {@link RETRO_READER_VERSION}.
+   */
+  retros?: Retro[];
+  /**
+   * The next retro's number; absent until the first retro.
+   */
+  nextRetroId?: number;
   /**
    * The user's edits not yet delivered to the coordinator; absent when there are none. Older
    * documents never have it.
@@ -703,6 +762,14 @@ export const validateBacklog = (value: unknown): Validated => {
     candidate.nextPolicyId = candidate.policies.reduce((next: number, entry: unknown) => {
       if (!isRecord(entry) || typeof entry.id !== "string") return next;
       const match = /^p([1-9]\d*)$/.exec(entry.id);
+      const number = match?.[1] === undefined ? 0 : Number(match[1]);
+      return Number.isSafeInteger(number) ? Math.max(next, number + 1) : next;
+    }, 1);
+  }
+  if (!("nextRetroId" in candidate) && Array.isArray(candidate.retros)) {
+    candidate.nextRetroId = candidate.retros.reduce((next: number, entry: unknown) => {
+      if (!isRecord(entry) || typeof entry.id !== "string") return next;
+      const match = /^r([1-9]\d*)$/.exec(entry.id);
       const number = match?.[1] === undefined ? 0 : Number(match[1]);
       return Number.isSafeInteger(number) ? Math.max(next, number + 1) : next;
     }, 1);
@@ -882,6 +949,76 @@ export const validateBacklog = (value: unknown): Validated => {
       errors.push("nextEditId must be a positive integer");
   }
 
+  const delegateRef = (where: string, ref: unknown): void => {
+    if (!isRecord(ref)) {
+      errors.push(`${where} must be an object`);
+      return;
+    }
+    nonEmpty(`${where}.name`, ref.name);
+    nonEmpty(`${where}.session`, ref.session);
+    textOrNull(`${where}.branch`, ref.branch);
+    textOrNull(`${where}.worktree`, ref.worktree);
+    text(`${where}.brief`, ref.brief);
+    text(`${where}.report`, ref.report);
+    if (ref.machine !== undefined) nonEmpty(`${where}.machine`, ref.machine);
+  };
+
+  if ("retros" in candidate) {
+    const retros = list("retros", candidate.retros);
+    const nextRetroId = candidate.nextRetroId;
+    if (typeof nextRetroId !== "number" || !Number.isInteger(nextRetroId) || nextRetroId < 1)
+      errors.push("nextRetroId must be a positive integer when there are retros");
+    if (
+      retros.length > 0 &&
+      isReaderVersion(minimumReaderVersion) &&
+      minimumReaderVersion < RETRO_READER_VERSION
+    )
+      errors.push(`a document with retros needs minimumReaderVersion ${RETRO_READER_VERSION}`);
+    const retroIds = new Set<string>();
+    retros.forEach((retro: unknown, index) => {
+      const where = `retros[${index}]`;
+      if (!isRecord(retro)) {
+        errors.push(`${where} must be an object`);
+        return;
+      }
+      const match = typeof retro.id === "string" ? /^r([1-9]\d*)$/.exec(retro.id) : null;
+      if (match === null) errors.push(`${where}.id must look like r1`);
+      else if (retroIds.has(String(retro.id)))
+        errors.push(`${where}.id ${String(retro.id)} is not unique`);
+      else if (typeof nextRetroId === "number" && Number(match[1]) >= nextRetroId)
+        errors.push(`${where}.id ${String(retro.id)} is not below nextRetroId ${nextRetroId}`);
+      if (typeof retro.id === "string") retroIds.add(retro.id);
+      if (retro.item === undefined && retro.session === undefined)
+        errors.push(`${where} must name an item, a session, or both`);
+      if (
+        retro.item !== undefined &&
+        !(typeof retro.item === "string" && /^i[1-9]\d*$/.test(retro.item))
+      )
+        errors.push(`${where}.item must look like i1`);
+      if (retro.session !== undefined) nonEmpty(`${where}.session`, retro.session);
+      if (!RETRO_REASONS.some((reason) => reason === retro.reason))
+        errors.push(`${where}.reason must be one of ${RETRO_REASONS.join(", ")}`);
+      if (!RETRO_STATUSES.some((status) => status === retro.status))
+        errors.push(`${where}.status must be one of ${RETRO_STATUSES.join(", ")}`);
+      delegateRef(`${where}.delegate`, retro.delegate);
+      nonEmpty(`${where}.createdAt`, retro.createdAt);
+      if (retro.status === "running") {
+        if (retro.closedAt !== null) errors.push(`${where}.closedAt must be null while running`);
+      } else nonEmpty(`${where}.closedAt`, retro.closedAt);
+      if ("wiki" in retro) nonEmpty(`${where}.wiki`, retro.wiki);
+      if (
+        !Array.isArray(retro.findings) ||
+        retro.findings.some((id) => typeof id !== "string" || !/^f[1-9]\d*$/.test(id))
+      )
+        errors.push(`${where}.findings must be a list of finding ids`);
+      if ("outcomeMarkdown" in retro) nonEmpty(`${where}.outcomeMarkdown`, retro.outcomeMarkdown);
+    });
+  } else if ("nextRetroId" in candidate) {
+    const nextRetroId = candidate.nextRetroId;
+    if (typeof nextRetroId !== "number" || !Number.isInteger(nextRetroId) || nextRetroId < 1)
+      errors.push("nextRetroId must be a positive integer");
+  }
+
   const ids = new Set<string>();
   const checkId = (where: string, id: unknown, prefix: "i" | "f" | "p"): void => {
     if (typeof id !== "string" || !new RegExp(`^${prefix}[1-9]\\d*$`).test(id)) {
@@ -1028,20 +1165,7 @@ export const validateBacklog = (value: unknown): Validated => {
     if (item.due !== null && !(typeof item.due === "string" && DATE.test(item.due)))
       errors.push(`${where}.due must be YYYY-MM-DD or null`);
     const delegates = list(`${where}.delegates`, item.delegates);
-    delegates.forEach((ref: unknown, at) => {
-      const refWhere = `${where}.delegates[${at}]`;
-      if (!isRecord(ref)) {
-        errors.push(`${refWhere} must be an object`);
-        return;
-      }
-      nonEmpty(`${refWhere}.name`, ref.name);
-      nonEmpty(`${refWhere}.session`, ref.session);
-      textOrNull(`${refWhere}.branch`, ref.branch);
-      textOrNull(`${refWhere}.worktree`, ref.worktree);
-      text(`${refWhere}.brief`, ref.brief);
-      text(`${refWhere}.report`, ref.report);
-      if (ref.machine !== undefined) nonEmpty(`${refWhere}.machine`, ref.machine);
-    });
+    delegates.forEach((ref: unknown, at) => delegateRef(`${where}.delegates[${at}]`, ref));
     nonEmpty(`${where}.createdAt`, item.createdAt);
     if ("blockedBy" in item) {
       const refs = item.blockedBy;

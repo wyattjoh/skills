@@ -1041,7 +1041,7 @@ describe("watch reader version", () => {
     const backlog = JSON.parse(readFileSync(documentFile, "utf8")) as Record<string, unknown>;
     writeFileSync(
       documentFile,
-      JSON.stringify({ ...backlog, minimumReaderVersion: 2, schemaVersion: 2 }),
+      JSON.stringify({ ...backlog, minimumReaderVersion: 3, schemaVersion: 2 }),
     );
     const error = await failureOf(
       watch(config, {
@@ -1059,7 +1059,7 @@ describe("watch reader version", () => {
       fakeProc(quietHc).layer,
     );
     const expected =
-      "this backlog requires coordinate reader version 2; update coordinate using the installation's update method, then re-arm the watcher with `coordinate watch --arm` (for Agent Toolkit installs, run `atk sources update skills`)";
+      "this backlog requires coordinate reader version 3; update coordinate using the installation's update method, then re-arm the watcher with `coordinate watch --arm` (for Agent Toolkit installs, run `atk sources update skills`)";
     expect(error instanceof Error ? error.message.endsWith(expected) : false).toBe(true);
   });
 });
