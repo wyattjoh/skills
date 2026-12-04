@@ -352,6 +352,65 @@ export type Screen =
   | { kind: "wiki-page"; domain: string; name: string };
 
 /**
+ * The most screens the panel's Back and Forward history each keep; the oldest drops first.
+ */
+export const SCREEN_HISTORY_LIMIT = 50;
+
+/**
+ * The screens behind and ahead of the one shown, nearest last, for the mouse's back and forward
+ * buttons.
+ */
+export type ScreenHistory = { back: Screen[]; forward: Screen[] };
+
+const screenKey = (screen: Screen): string =>
+  screen.kind === "domains"
+    ? screen.kind
+    : [
+        screen.kind,
+        screen.domain,
+        "id" in screen ? screen.id : "name" in screen ? screen.name : "",
+      ].join("\0");
+
+/**
+ * The history after opening a screen: the one left goes behind, and the screens ahead are
+ * dropped. Opening the screen already shown changes nothing.
+ * @param history The history before.
+ * @param from The screen shown.
+ * @param to The screen opened.
+ * @returns The history after.
+ */
+export const visitScreen = (history: ScreenHistory, from: Screen, to: Screen): ScreenHistory =>
+  screenKey(from) === screenKey(to)
+    ? history
+    : { back: [...history.back, from].slice(-SCREEN_HISTORY_LIMIT), forward: [] };
+
+/**
+ * One step back or forward: the screen to show and the history after, with the screen shown
+ * moved to the other side.
+ * @param history The history before.
+ * @param current The screen shown.
+ * @param direction Which way to step.
+ * @returns The step, or undefined when there is nothing that way.
+ */
+export const stepScreen = (
+  history: ScreenHistory,
+  current: Screen,
+  direction: "back" | "forward",
+): { screen: Screen; history: ScreenHistory } | undefined => {
+  const from = direction === "back" ? history.back : history.forward;
+  const screen = from.at(-1);
+  if (screen === undefined) return undefined;
+  const rest = from.slice(0, -1);
+  const to = [...(direction === "back" ? history.forward : history.back), current].slice(
+    -SCREEN_HISTORY_LIMIT,
+  );
+  return {
+    screen,
+    history: direction === "back" ? { back: rest, forward: to } : { back: to, forward: rest },
+  };
+};
+
+/**
  * One step of the breadcrumb trail: its element id, label, semantic icon marker, and target screen.
  * Only the last step (where the trail ends) has no target.
  */

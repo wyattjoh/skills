@@ -1,6 +1,6 @@
 // The panel's regions as element functions: everything it draws, from data the View hands in.
 import { div, svg } from "gpui-kit";
-import type { Color, Context, Element, FocusHandle } from "gpui-kit";
+import type { Color, Context, Element, FocusHandle, MouseButtonEvent } from "gpui-kit";
 import { Input, InputState, TextView, h_flex, v_flex } from "gpui-base";
 import { answerInputElement } from "./textarea.ts";
 import type { AnswerInputState } from "./textarea.ts";
@@ -169,6 +169,8 @@ export type PanelModel = {
   // The breadcrumb trail to the screen shown, and what opens a crumb's screen.
   trail: Crumb[];
   go: (screen: Screen, cx: Context) => void;
+  // The mouse's back and forward buttons, anywhere in the panel.
+  stepHistory: (direction: "back" | "forward", cx: Context) => void;
   groups: ItemGroup[];
   // Whether the shown domain has a live coordinator here.
   coordinatorLive: boolean;
@@ -3313,7 +3315,15 @@ const domainScreens = (t: Theme, model: PanelModel): Element =>
  */
 export const panel = (t: Theme, model: PanelModel): Element => {
   const attention = attentionStrip(t, model.attention);
+  // One handler for both side buttons, reading which from the press.
+  const sideButton = (event: MouseButtonEvent, cx: Context) => {
+    if (event.button !== "back" && event.button !== "forward") return;
+    cx.stop_propagation();
+    model.stepHistory(event.button, cx);
+  };
   return panelFrame(t, "coordinate-panel")
+    .on_mouse_down("back", sideButton)
+    .on_mouse_down("forward", sideButton)
     .text_color(t.foreground)
     .text_size(13)
     .child(toolbar(t, model))

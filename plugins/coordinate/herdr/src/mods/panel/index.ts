@@ -96,8 +96,10 @@ import {
   rebaseHarnessPolicyDraft,
   stateDirOf,
   summarize,
+  stepScreen,
   targetDomain,
   trailOf,
+  visitScreen,
 } from "./model.ts";
 import type {
   AnswerDraft,
@@ -127,6 +129,7 @@ import type {
   PanelSnapshot,
   QueuedEntry,
   Screen,
+  ScreenHistory,
   WikiPage,
 } from "./model.ts";
 import {
@@ -364,6 +367,9 @@ export default class Panel extends View {
   selected: { kind: "item" | "finding" | "wiki-page"; domain: string; id: string } | undefined;
   // A domain page remains mounted beneath a finding detail so its scroll position is retained.
   page: DomainPage | undefined;
+  // The screens opened before and after the one shown, for the mouse's back and forward buttons,
+  // across domains while the panel lives. Focus moving to another domain records no step.
+  history: ScreenHistory = { back: [], forward: [] };
   // The state folder the last load found, the ended records read for the delegate refs that had
   // no live terminal then, and which sessions those were, so a delegate that loses its terminal
   // between document changes is looked up again.
@@ -727,6 +733,11 @@ export default class Panel extends View {
   }
 
   openDomain(domain: string, cx: Context) {
+    this.history = visitScreen(this.history, this.shownScreen(), { kind: "domain", domain });
+    this.showDomain(domain, cx);
+  }
+
+  showDomain(domain: string, cx: Context) {
     this.invalidateAnswerFlowMotion();
     this.answerFlow = undefined;
     this.picked = domain;
@@ -736,9 +747,40 @@ export default class Panel extends View {
     this.load(cx);
   }
 
-  // Open a screen the trail or a link names. Details open over their list, pages open over the
-  // domain's main list, and Domains shows the listing.
+  // Open a screen the trail or a link names, as a step Back returns from.
   go(screen: Screen, cx: Context) {
+    this.history = visitScreen(this.history, this.shownScreen(), screen);
+    this.show(screen, cx);
+  }
+
+  // Step through the screens opened in this panel: another domain's screen opens that domain
+  // first, as a link to its item does.
+  stepHistory(direction: "back" | "forward", cx: Context) {
+    const step = stepScreen(this.history, this.shownScreen(), direction);
+    if (step === undefined) return;
+    this.history = step.history;
+    const { screen } = step;
+    if (screen.kind !== "domains" && screen.domain !== this.target()) {
+      this.showDomain(screen.domain, cx);
+      if (screen.kind === "domain") return;
+    }
+    this.show(screen, cx);
+  }
+
+  // The screen shown now, from what is picked rather than what has loaded.
+  shownScreen(): Screen {
+    const domain = this.target();
+    if (domain === undefined) return { kind: "domains" };
+    const selected = this.selected?.domain === domain ? this.selected : undefined;
+    if (selected?.kind === "wiki-page") return { kind: "wiki-page", domain, name: selected.id };
+    if (selected !== undefined) return { kind: selected.kind, domain, id: selected.id };
+    if (this.page?.domain === domain) return this.page;
+    return { kind: "domain", domain };
+  }
+
+  // Show a screen without recording it. Details open over their list, pages open over the
+  // domain's main list, and Domains shows the listing.
+  show(screen: Screen, cx: Context) {
     this.invalidateAnswerFlowMotion();
     this.answerFlow = undefined;
     this.startNoteInput?.set_value("");
@@ -774,7 +816,7 @@ export default class Panel extends View {
         cx.notify();
         return;
       }
-      this.openDomain(screen.domain, cx);
+      this.showDomain(screen.domain, cx);
       return;
     }
     this.page = screen;
@@ -3326,6 +3368,7 @@ export default class Panel extends View {
       cliFailure: this.cliFailure,
       trail,
       go: (screen, cx) => this.go(screen, cx),
+      stepHistory: (direction, cx) => this.stepHistory(direction, cx),
       groups:
         doc.kind === "loaded"
           ? groupItems(doc.backlog, this.queuedFor(domain), this.itemOrder, (name) =>

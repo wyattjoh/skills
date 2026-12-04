@@ -2490,6 +2490,104 @@ test("the home and domain crumbs return from an item to the listing and domain",
   expect([trail(root), ids(root, "domain-")]).toEqual(["⌂", ["domain-alpha"]]);
 });
 
+// Press the mouse's back or forward button over the panel, through the handler on its root.
+const sideButton = async (render: () => Node, button: "back" | "forward", cx: unknown) => {
+  const [, handler] = get(render(), "coordinate-panel").styles.on_mouse_down as [
+    string,
+    (event: unknown, cx: unknown) => void,
+  ];
+  handler({ button, click_count: 1, position: { x: 0, y: 0 }, modifiers: {} }, cx);
+  await settle();
+};
+
+test("the panel root takes the mouse's back and forward buttons", async () => {
+  focusPlain();
+  const { render } = await mount();
+  const root = get(render(), "coordinate-panel");
+  expect(root.calls.filter((call) => call === "on_mouse_down")).toEqual([
+    "on_mouse_down",
+    "on_mouse_down",
+  ]);
+  expect((root.styles.on_mouse_down as unknown[])[0]).toBe("forward");
+});
+
+test("back and forward step through screens across a domain switch", async () => {
+  focusPlain();
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  host.files.set(`${STATE}/backlogs/beta.json`, JSON.stringify(betaBacklog()));
+  const { ctx, view, render } = await mount();
+  focusPanel();
+  get(render(), "domain-alpha").click!({}, ctx.cx);
+  await settle();
+  openDetail(view, "i1", ctx.cx);
+  press(render(), "crumb-home", ctx.cx);
+  await settle();
+  get(render(), "domain-beta").click!({}, ctx.cx);
+  await settle();
+  const seen = [trail(render())];
+  for (let step = 0; step < 5; step++) {
+    await sideButton(render, "back", ctx.cx);
+    seen.push(trail(render()));
+  }
+  for (let step = 0; step < 5; step++) {
+    await sideButton(render, "forward", ctx.cx);
+    seen.push(trail(render()));
+  }
+  expect(seen).toEqual([
+    "⌂ › beta",
+    "⌂",
+    "⌂ › alpha › i1",
+    "⌂ › alpha",
+    "⌂",
+    "⌂",
+    "⌂ › alpha",
+    "⌂ › alpha › i1",
+    "⌂",
+    "⌂ › beta",
+    "⌂ › beta",
+  ]);
+  expect(text(get(render(), "focus"))).toBe("Beta focus");
+});
+
+test("opening a screen after stepping back drops the screens ahead", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  const { ctx, view, render } = await mount();
+  openDetail(view, "i1", ctx.cx);
+  await sideButton(render, "back", ctx.cx);
+  expect(trail(render())).toBe("⌂ › alpha");
+  openDetail(view, "i2", ctx.cx);
+  await sideButton(render, "forward", ctx.cx);
+  expect([trail(render()), view.history]).toEqual([
+    "⌂ › alpha › i2",
+    { back: [{ kind: "domain", domain: "alpha" }], forward: [] },
+  ]);
+  await sideButton(render, "back", ctx.cx);
+  expect(trail(render())).toBe("⌂ › alpha");
+});
+
+test("opening the screen already shown records no step", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  const { ctx, view } = await mount();
+  openDetail(view, "i1", ctx.cx);
+  openDetail(view, "i1", ctx.cx);
+  expect(view.history).toEqual({ back: [{ kind: "domain", domain: "alpha" }], forward: [] });
+});
+
+test("the history keeps the latest 50 screens each way", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  const { ctx, view, render } = await mount();
+  for (let step = 1; step <= 60; step++)
+    view.go({ kind: "item", domain: "alpha", id: `i${(step % 2) + 1}` }, ctx.cx as never);
+  expect(view.history.back).toHaveLength(50);
+  expect(view.history.back[0]).toEqual({ kind: "item", domain: "alpha", id: "i1" });
+  for (let step = 0; step < 55; step++) await sideButton(render, "back", ctx.cx);
+  expect([view.history.back.length, view.history.forward.length]).toEqual([0, 50]);
+  expect(trail(render())).toBe("⌂ › alpha › i1");
+});
+
 test("names an invalid or unreadable domain in the listing instead of failing it", async () => {
   focusPlain();
   host.files.set(DOC, JSON.stringify({ ...everyStatus(), items: "none" }));
