@@ -95,6 +95,69 @@ export type CliResult = {
 };
 
 /**
+ * A sandboxed CLI on one backend: the state dir, a runner, and (herdr-doc) the fake cores file.
+ * @param made The calling test file's `removeAfterAll` list, which gets each state dir.
+ * @returns A sandbox factory taking the backend, a temp dir prefix, extra terminals and lists.
+ */
+export const backendSandbox =
+  (made: string[]) =>
+  (
+    backend: StateBackend,
+    prefix: string,
+    terminals: Record<string, unknown> = {},
+    lists: Record<string, unknown[]> = {},
+  ) => {
+    const state = tempDir(prefix);
+    made.push(state);
+    const env = cliEnv(
+      state,
+      COORDINATOR,
+      undefined,
+      {
+        "t-web": {
+          address: "t-web",
+          state: "live",
+          labels: { ...COORDINATOR, "fleet.domain": "web" },
+        },
+        "t-ops": {
+          address: "t-ops",
+          state: "live",
+          labels: { ...COORDINATOR, "fleet.domain": "ops" },
+        },
+        ...terminals,
+      },
+      lists,
+      backend,
+    );
+    const outside = { ...env };
+    delete outside.HC_TERMINAL_ID;
+    const run = (args: string[], commandEnv = env): CliResult => {
+      const done = Bun.spawnSync([process.execPath, coordinateCli, ...args], {
+        env: commandEnv,
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 20_000,
+      });
+      return {
+        args,
+        exit: done.exitCode ?? 1,
+        stdout: done.stdout.toString(),
+        stderr: done.stderr.toString(),
+      };
+    };
+    const coresFile = join(state, "herdr-docs.json");
+    const cores = (): FakeDocCores => JSON.parse(readFileSync(coresFile, "utf8")) as FakeDocCores;
+    const setCores = (change: (cores: FakeDocCores) => void) => {
+      const next = cores();
+      change(next);
+      writeFileSync(coresFile, JSON.stringify(next));
+    };
+    const startOtherDomain = (domain: "web" | "ops") =>
+      run(["start", domain], { ...env, HC_TERMINAL_ID: `t-${domain}` });
+    return { state, run, outside, cores, setCores, startOtherDomain };
+  };
+
+/**
  * Run git in a fixture through the sanitized spawn; throws on failure.
  * @param cwd Directory.
  * @param args Git arguments.

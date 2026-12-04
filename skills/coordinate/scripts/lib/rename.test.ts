@@ -297,7 +297,7 @@ describe("backlog rename", () => {
   });
 });
 
-// On herdr-doc the home is this machine: rename refuses anywhere else (state-backend.test.ts).
+// On herdr-doc the home is this machine: rename refuses anywhere else (state-backend-rename.test.ts).
 eachBackend("coordinate backlog rename (CLI)", (backend) => {
   const cli = join(import.meta.dir, "..", "coordinate.ts");
   const spawn = (env: Record<string, string>, args: string[]) => {
