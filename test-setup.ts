@@ -29,7 +29,8 @@ const isAlive = (pid: number): boolean => {
 };
 
 // A run killed by SIGKILL (or a worker its parent killed) gets no chance to clean up, so each run
-// first removes earlier runs' dirs whose owner is gone. A dir whose owner is alive is never touched.
+// first removes earlier runs' dirs whose owner is gone. A dir whose owner is alive is never touched;
+// if a dead run's pid is reused, its dir waits for that process to end rather than risk a live run's.
 const isStale = (base: string, name: string): boolean => {
   const owner = /^skills-test-(\d+)-/.exec(name)?.[1];
   if (owner !== undefined) return !isAlive(Number(owner));
