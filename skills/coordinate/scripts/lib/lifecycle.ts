@@ -1120,7 +1120,14 @@ export const delegate = Effect.fn("delegate")(function* (
     }
 
     // Before the budget gate, so a machine that cannot host the delegate never queues one.
-    let away: { machine: string; checkout: string; shell: string; repo: string } | undefined;
+    let away:
+      | {
+          machine: string;
+          checkout: string;
+          shell: string;
+          local: { base: string | undefined; sha: string };
+        }
+      | undefined;
     if (remote !== undefined) {
       const repo = yield* mainCheckout(absolutePath(options.repo ?? "."));
       if (!repo) return yield* new Refused({ message: `${options.repo} is not a Git checkout` });
@@ -1131,7 +1138,22 @@ export const delegate = Effect.fn("delegate")(function* (
         ) ?? repo;
       const checkoutThere = yield* remoteCheckout(backlog.boundary, key, remote);
       const shell = yield* preflightRemote(remote, harness, checkoutThere);
-      away = { machine: remote, checkout: checkoutThere, shell, repo };
+      // The base this machine would start from, so the machine never starts silently from another;
+      // without one here there is nothing to compare, so refuse before anything exists there.
+      const local = yield* localBase(repo, options.base);
+      if (local.sha === undefined)
+        return yield* new Refused({
+          message:
+            local.base === undefined
+              ? `cannot determine the default branch in ${repo}, so ${remote}'s base cannot be checked against a local commit; create or fetch the default branch in ${repo}, or pass a --base this checkout has`
+              : `${local.base} is not a commit in ${repo}, so ${remote}'s base cannot be checked against a local commit; fetch or create ${local.base} in ${repo}, or pass a --base this checkout has`,
+        });
+      away = {
+        machine: remote,
+        checkout: checkoutThere,
+        shell,
+        local: { base: local.base, sha: local.sha },
+      };
     }
 
     const liveDelegates = yield* liveDelegateCount(targetMachine, listing, core).pipe(
@@ -1201,8 +1223,7 @@ export const delegate = Effect.fn("delegate")(function* (
     let checkout: string | undefined;
     if (away !== undefined) {
       branch = `${config.branchPrefix}${options.name}`;
-      // The base this machine would start from, so the machine never starts silently from another.
-      const local = yield* localBase(away.repo, options.base);
+      const local = away.local;
       const made = yield* remoteWorktree(away.machine, {
         checkout: away.checkout,
         name: options.name,
@@ -1214,10 +1235,6 @@ export const delegate = Effect.fn("delegate")(function* (
       cwd = made.cwd;
       baseSha = made.baseSha;
       lines.push(`worktree ${cwd} on ${branch} from ${made.base} on ${away.machine}`);
-      if (local.sha === undefined)
-        lines.push(
-          `warning: ${options.base ?? "the default branch"} is not a commit in ${away.repo}, so ${away.machine}'s ${made.base} at ${made.baseSha} could not be compared with a local base`,
-        );
       if (made.remoteSha !== undefined)
         lines.push(
           `${away.machine}'s ${made.base} is at ${made.remoteSha}; started from the local ${local.base} at ${made.baseSha} instead`,

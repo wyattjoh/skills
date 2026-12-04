@@ -573,6 +573,85 @@ describe("delegate", () => {
     },
   );
 
+  it.each([
+    ["a --base this checkout lacks", "missing"],
+    ["no default branch here", undefined],
+  ] as const)(
+    "refuses a remote launch whose base is not a commit here, before creating anything there: %s",
+    async (_scenario, base) => {
+      const repo = initRepo();
+      dirs.push(repo);
+      if (base === undefined) g(repo, "branch", "-m", "main", "trunk");
+      const cfg = await config(dir());
+      const machines = [{ name: "fake-remote", state: "connected" }];
+      const fake = gitAndFake((argv) => {
+        if (argv[1] === "machine") return ok(JSON.stringify({ machines }));
+        if (argv[1] === "ls") return ok(JSON.stringify({ machines, terminals: [] }));
+        if (argv[1] === "get")
+          return ok(
+            terminal({
+              address: argv[2],
+              labels: { "fleet.domain": "app", "fleet.role": "coordinator" },
+            }),
+          );
+        if (argv[1] === "exec" && argv[3] === "fake-remote" && argv[5] === "30")
+          return ok("repo\nshell /bin/sh\n");
+        if (argv[1] === "exec" && argv[3] === "fake-remote" && argv[5] === "5") return ok("8\n");
+        throw new Error(`unexpected call: ${argv.join(" ")}`);
+      });
+      await ownedBy(cfg, "app", [repo]);
+      await runWith(itemAdd(cfg, "app", { title: "fix a", json: false, now: "x" }));
+      await runWith(
+        checkoutAdd(cfg, "app", {
+          path: repo,
+          machine: "fake-remote",
+          checkout: "/repo",
+          json: false,
+          outsideTerminal: false,
+        }),
+        fake.layer,
+      );
+      const saved = process.env.HC_TERMINAL_ID;
+      process.env.HC_TERMINAL_ID = "t1";
+      try {
+        const error = await failureOf(
+          delegate(cfg, {
+            name: "fix-a",
+            task: "fix a",
+            repo,
+            cwd: undefined,
+            base,
+            harness: "pi",
+            model: undefined,
+            role: "implementer",
+            effort: undefined,
+            message: { kind: "skill", skill: "implement", args: "" },
+            space: true,
+            domain: "app",
+            item: "i1",
+            overBudget: false,
+            queueIfFull: false,
+            retryQueued: false,
+            machine: "fake-remote",
+          }),
+          fake.layer,
+        );
+        expect(messageOf(error)).toBe(
+          base === undefined
+            ? `cannot determine the default branch in ${repo}, so fake-remote's base cannot be checked against a local commit; create or fetch the default branch in ${repo}, or pass a --base this checkout has`
+            : `missing is not a commit in ${repo}, so fake-remote's base cannot be checked against a local commit; fetch or create missing in ${repo}, or pass a --base this checkout has`,
+        );
+        expect(
+          fake.calls.filter((argv) => argv[1] === "exec").map((argv) => argv.slice(2, 6)),
+        ).toEqual([["--on", "fake-remote", "--timeout", "30"]]);
+        expect(fake.calls.filter((argv) => argv[1] === "run")).toEqual([]);
+      } finally {
+        if (saved === undefined) delete process.env.HC_TERMINAL_ID;
+        else process.env.HC_TERMINAL_ID = saved;
+      }
+    },
+  );
+
   it("refuses a bad name before touching anything", async () => {
     const fake = fakeProc(() => ok());
     const error = await failureOf(
