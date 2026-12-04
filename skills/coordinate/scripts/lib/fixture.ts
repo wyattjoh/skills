@@ -62,6 +62,39 @@ export const tempDir = (prefix = "coordinate-"): string => {
 };
 
 /**
+ * A list of paths to remove once the calling test file's tests finish.
+ * @returns The list: push each path to remove.
+ */
+export const removeAfterAll = (): string[] => {
+  const made: string[] = [];
+  afterAll(() => {
+    for (const path of made) rmSync(path, { recursive: true, force: true });
+  });
+  return made;
+};
+
+/**
+ * The coordinate CLI the CLI tests spawn: `COORDINATE_CLI` when set, else this checkout's.
+ */
+export const coordinateCli =
+  process.env.COORDINATE_CLI ?? join(import.meta.dir, "..", "coordinate.ts");
+
+/**
+ * The labels of the `app` domain's coordinator terminal.
+ */
+export const COORDINATOR = { "fleet.role": "coordinator", "fleet.domain": "app" };
+
+/**
+ * One CLI run as the CLI tests record it.
+ */
+export type CliResult = {
+  args: string[];
+  exit: number;
+  stdout: string;
+  stderr: string;
+};
+
+/**
  * Run git in a fixture through the sanitized spawn; throws on failure.
  * @param cwd Directory.
  * @param args Git arguments.
