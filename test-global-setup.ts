@@ -33,7 +33,13 @@ const isStale = (base: string, name: string): boolean => {
 export default function setup(): void {
   const hostTmp = tmpdir();
   for (const name of readdirSync(hostTmp)) {
-    if (name.startsWith(RUN_PREFIX) && isStale(hostTmp, name))
-      rmSync(join(hostTmp, name), { recursive: true, force: true });
+    if (!name.startsWith(RUN_PREFIX) || !isStale(hostTmp, name)) continue;
+    // Best effort: an orphaned child of a killed run can still be writing into the dir, which
+    // makes rm fail with ENOTEMPTY. A dir left behind is retried on the next run.
+    try {
+      rmSync(join(hostTmp, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {
+      // Leave it for the next run.
+    }
   }
 }
