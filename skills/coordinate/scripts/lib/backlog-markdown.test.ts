@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "@effect/vitest";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -15,6 +15,7 @@ import {
 } from "./backlog-store/ops.ts";
 import { renderBacklog } from "./backlog-store/render.ts";
 import { prose, validateBacklog, type Backlog, type Item } from "./backlog-store/schema.ts";
+import { cli } from "./cli-fixture.ts";
 import { resolveConfig } from "./config.ts";
 import {
   cliEnv,
@@ -22,7 +23,7 @@ import {
   eachBackend,
   FINDING_DETAIL,
   readState,
-  runWith,
+  withProc,
   tempDir,
 } from "./fixture.ts";
 import { keys } from "./state-store.ts";
@@ -556,191 +557,212 @@ describe("renderBacklog with Markdown", () => {
 });
 
 eachBackend("coordinate CLI Markdown flags", () => {
-  it("writes each -md flag to its sibling and refuses a flag beside its text form", async () => {
-    const state = tempDir();
-    dirs.push(state);
-    cliState(state);
-    const cfg = await Effect.runPromise(
-      resolveConfig({ backlog_dir: join(state, "md"), state_dir: state }, "/c"),
-    );
-    await runWith(
-      start(cfg, "app", { HC_TERMINAL_ID: "t9" }),
-      fakeProc((argv) => {
-        if (argv[1] === "ls") return ok('{"terminals":[]}');
-        if (argv[1] === "get")
-          return ok(
-            JSON.stringify({
-              address: "t9",
-              state: "live",
-              labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
-            }),
-          );
-        if (argv[1] === "run") return ok('{"address":"t-watch","state":"live"}');
-        return ok("{}");
-      }).layer,
-    );
-    const env = cliEnv(state, { "fleet.role": "coordinator", "fleet.domain": "app" });
-    const script = join(import.meta.dirname, "..", "coordinate.ts");
-    const run = (...args: string[]) => {
-      const done = Bun.spawnSync(["bun", script, ...args, "--domain", "app"], {
-        env,
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: 10_000,
-      });
-      return [done.exitCode, done.stdout.toString() + done.stderr.toString()];
-    };
-    const read = (): Backlog => readState(state, keys.backlog("app"));
+  it.effect("writes each -md flag to its sibling and refuses a flag beside its text form", () =>
+    Effect.gen(function* () {
+      const state = tempDir();
+      dirs.push(state);
+      cliState(state);
+      const cfg = yield* resolveConfig({ backlog_dir: join(state, "md"), state_dir: state }, "/c");
+      yield* withProc(
+        start(cfg, "app", { HC_TERMINAL_ID: "t9" }),
+        fakeProc((argv) => {
+          if (argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[1] === "get")
+            return ok(
+              JSON.stringify({
+                address: "t9",
+                state: "live",
+                labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
+              }),
+            );
+          if (argv[1] === "run") return ok('{"address":"t-watch","state":"live"}');
+          return ok("{}");
+        }).layer,
+      );
+      const env = cliEnv(state, { "fleet.role": "coordinator", "fleet.domain": "app" });
+      const run = (...args: string[]) =>
+        Effect.map(cli([...args, "--domain", "app"], env), (done) => [
+          done.exit,
+          done.stdout + done.stderr,
+        ]);
+      const read = (): Backlog => readState(state, keys.backlog("app"));
 
-    expect(run("item", "add", "pick a store")).toEqual([0, "added i1: pick a store\n"]);
-    expect(
-      run(
-        "item",
-        "update",
-        "i1",
-        "--status",
-        "waiting-user",
-        "--ask-md",
-        "Which `store`?",
-        "--context-md",
-        "- fast\n- local",
-        "--option-md",
-        "json :: - no deps",
-        "--option-md",
-        "sqlite",
-        "--rec",
-        "json",
-        "--why-md",
-        "**simple**",
-        "--decided-md",
-        "- one\n- two",
-      ),
-    ).toEqual([0, "updated i1 [waiting-user] pick a store\n"]);
-    expect(read().items[0]?.ask).toEqual({
-      id: "a1",
-      questionMarkdown: "Which `store`?",
-      context: null,
-      contextMarkdown: "- fast\n- local",
-      options: ["json", "sqlite"],
-      optionDetailsMarkdown: ["- no deps", ""],
-      rec: "json",
-      recReason: null,
-      recReasonMarkdown: "**simple**",
-      discuss: null,
-    });
-    expect(read().items[0]?.decided.map(({ markdown }) => markdown)).toEqual(["- one\n- two"]);
-    expect(run("item", "answer", "i1", "json", "--md", "x")).toEqual([
-      1,
-      "refused: pass exactly one of <answer> or --md\n",
-    ]);
-    expect(run("item", "answer", "i1", "--md", "use `json`", "--note-md", "- safe")).toEqual([
-      0,
-      "updated i1 [answered] pick a store\n",
-    ]);
-    const answered = read().items[0]?.answered[0];
-    expect([answered?.answerMarkdown, answered?.note, answered?.noteMarkdown]).toEqual([
-      "use `json`",
-      null,
-      "- safe",
-    ]);
-    expect(run("item", "close", "i1", "--outcome", "a", "--outcome-md", "b")).toEqual([
-      1,
-      "refused: --outcome and --outcome-md cannot be combined\n",
-    ]);
-    expect(run("item", "close", "i1", "--outcome-md", "- shipped")).toEqual([
-      0,
-      "done i1: - shipped\n",
-    ]);
-    const closed = read().items[0]!;
-    expect([closed.outcome, closed.outcomeMarkdown]).toEqual([null, "- shipped"]);
-    expect(run("item", "update", "i1", "--touch", "github.com/acme/app")).toEqual([
-      0,
-      "updated i1 [done] pick a store\n",
-    ]);
-    expect(read().items[0]).toEqual({ ...closed, touches: ["github.com/acme/app"] });
-    expect(run("finding", "add", "slow", "--kind", "issue", "--detail-md", FINDING_DETAIL)).toEqual(
-      [0, "added f2: slow\n"],
-    );
-    const detailFile = join(state, "finding-detail.md");
-    const fileDetail = `${FINDING_DETAIL}\n\nUses \`code\`, it's literal $(echo hi).`;
-    writeFileSync(detailFile, fileDetail);
-    expect(
-      run("finding", "add", "file detail", "--kind", "issue", "--detail-file", detailFile),
-    ).toEqual([0, "added f3: file detail\n"]);
-    expect(read().findings.find(({ id }) => id === "f3")?.detailMarkdown).toBe(fileDetail);
-    expect(
-      run(
-        "finding",
-        "add",
-        "both forms",
-        "--kind",
-        "issue",
-        "--detail-md",
-        "short",
-        "--detail-file",
-        detailFile,
-      ),
-    ).toEqual([1, "refused: --detail-file and --detail-md cannot be combined\n"]);
-    expect(
-      run(
-        "finding",
-        "add",
-        "missing file",
-        "--kind",
-        "issue",
-        "--detail-file",
-        join(state, "missing.md"),
-      ),
-    ).toEqual([1, `refused: cannot read detail file: ${join(state, "missing.md")}\n`]);
-    const emptyDetailFile = join(state, "empty-detail.md");
-    writeFileSync(emptyDetailFile, "\n  ");
-    expect(
-      run("finding", "add", "empty file", "--kind", "issue", "--detail-file", emptyDetailFile),
-    ).toEqual([1, "refused: --detail-md is empty\n"]);
-    expect(run("finding", "close", "f2", "--outcome-md", "**fixed**")).toEqual([
-      0,
-      "acted f2: **fixed**\n",
-    ]);
-    expect([read().findings[0]?.detailMarkdown, read().findings[0]?.outcomeMarkdown]).toEqual([
-      FINDING_DETAIL,
-      "**fixed**",
-    ]);
-    expect(run("backlog", "policy", "add", "--md", "- green only", "--at", "2026-11-01")).toEqual([
-      0,
-      "added policy p1: - green only\n",
-    ]);
-    expect(run("backlog", "policy", "add", "text", "--md", "md")).toEqual([
-      1,
-      "refused: pass the policy as text or --md, not both\n",
-    ]);
-    expect(
-      run("backlog", "policy", "replace", "p1", "--md", "**all** green", "--at", "2026-11-02"),
-    ).toEqual([0, "replaced policy p1: **all** green\n"]);
-    expect(read().policies).toEqual([{ id: "p1", markdown: "**all** green", at: "2026-11-02" }]);
-    expect(run("backlog", "focus", "--md", "Ship `v2`")).toEqual([0, "focus: Ship `v2`\n"]);
-    expect(run("backlog", "focus", "plain", "--md", "md")).toEqual([
-      1,
-      "refused: pass exactly one of --md, <text> or --clear\n",
-    ]);
-    expect([read().focus, read().focusMarkdown]).toEqual([null, "Ship `v2`"]);
-    expect(run("item", "add", "second")).toEqual([0, "added i4: second\n"]);
-    expect(
-      run("item", "update", "i4", "--status", "waiting-user", "--ask-md", "Q?", "--option-md", "A"),
-    ).toEqual([0, "updated i4 [waiting-user] second\n"]);
-    expect(run("item", "update", "i4", "--answer-md", "free `x`", "--note-md", "- n")).toEqual([
-      0,
-      "updated i4 [waiting-user] second\n",
-    ]);
-    expect(run("item", "update", "i4", "--status", "done", "--outcome-md", "- ok")).toEqual([
-      0,
-      "updated i4 [done] second\n",
-    ]);
-    const second = read().items.find((entry) => entry.id === "i4");
-    expect([
-      second?.answered[0]?.answerMarkdown,
-      second?.answered[0]?.noteMarkdown,
-      second?.outcome,
-      second?.outcomeMarkdown,
-    ]).toEqual(["free `x`", "- n", null, "- ok"]);
-  }, 240_000);
+      expect(yield* run("item", "add", "pick a store")).toEqual([0, "added i1: pick a store\n"]);
+      expect(
+        yield* run(
+          "item",
+          "update",
+          "i1",
+          "--status",
+          "waiting-user",
+          "--ask-md",
+          "Which `store`?",
+          "--context-md",
+          "- fast\n- local",
+          "--option-md",
+          "json :: - no deps",
+          "--option-md",
+          "sqlite",
+          "--rec",
+          "json",
+          "--why-md",
+          "**simple**",
+          "--decided-md",
+          "- one\n- two",
+        ),
+      ).toEqual([0, "updated i1 [waiting-user] pick a store\n"]);
+      expect(read().items[0]?.ask).toEqual({
+        id: "a1",
+        questionMarkdown: "Which `store`?",
+        context: null,
+        contextMarkdown: "- fast\n- local",
+        options: ["json", "sqlite"],
+        optionDetailsMarkdown: ["- no deps", ""],
+        rec: "json",
+        recReason: null,
+        recReasonMarkdown: "**simple**",
+        discuss: null,
+      });
+      expect(read().items[0]?.decided.map(({ markdown }) => markdown)).toEqual(["- one\n- two"]);
+      expect(yield* run("item", "answer", "i1", "json", "--md", "x")).toEqual([
+        1,
+        "refused: pass exactly one of <answer> or --md\n",
+      ]);
+      expect(
+        yield* run("item", "answer", "i1", "--md", "use `json`", "--note-md", "- safe"),
+      ).toEqual([0, "updated i1 [answered] pick a store\n"]);
+      const answered = read().items[0]?.answered[0];
+      expect([answered?.answerMarkdown, answered?.note, answered?.noteMarkdown]).toEqual([
+        "use `json`",
+        null,
+        "- safe",
+      ]);
+      expect(yield* run("item", "close", "i1", "--outcome", "a", "--outcome-md", "b")).toEqual([
+        1,
+        "refused: --outcome and --outcome-md cannot be combined\n",
+      ]);
+      expect(yield* run("item", "close", "i1", "--outcome-md", "- shipped")).toEqual([
+        0,
+        "done i1: - shipped\n",
+      ]);
+      const closed = read().items[0]!;
+      expect([closed.outcome, closed.outcomeMarkdown]).toEqual([null, "- shipped"]);
+      expect(yield* run("item", "update", "i1", "--touch", "github.com/acme/app")).toEqual([
+        0,
+        "updated i1 [done] pick a store\n",
+      ]);
+      expect(read().items[0]).toEqual({ ...closed, touches: ["github.com/acme/app"] });
+      expect(
+        yield* run("finding", "add", "slow", "--kind", "issue", "--detail-md", FINDING_DETAIL),
+      ).toEqual([0, "added f2: slow\n"]);
+      const detailFile = join(state, "finding-detail.md");
+      const fileDetail = `${FINDING_DETAIL}\n\nUses \`code\`, it's literal $(echo hi).`;
+      writeFileSync(detailFile, fileDetail);
+      expect(
+        yield* run("finding", "add", "file detail", "--kind", "issue", "--detail-file", detailFile),
+      ).toEqual([0, "added f3: file detail\n"]);
+      expect(read().findings.find(({ id }) => id === "f3")?.detailMarkdown).toBe(fileDetail);
+      expect(
+        yield* run(
+          "finding",
+          "add",
+          "both forms",
+          "--kind",
+          "issue",
+          "--detail-md",
+          "short",
+          "--detail-file",
+          detailFile,
+        ),
+      ).toEqual([1, "refused: --detail-file and --detail-md cannot be combined\n"]);
+      expect(
+        yield* run(
+          "finding",
+          "add",
+          "missing file",
+          "--kind",
+          "issue",
+          "--detail-file",
+          join(state, "missing.md"),
+        ),
+      ).toEqual([1, `refused: cannot read detail file: ${join(state, "missing.md")}\n`]);
+      const emptyDetailFile = join(state, "empty-detail.md");
+      writeFileSync(emptyDetailFile, "\n  ");
+      expect(
+        yield* run(
+          "finding",
+          "add",
+          "empty file",
+          "--kind",
+          "issue",
+          "--detail-file",
+          emptyDetailFile,
+        ),
+      ).toEqual([1, "refused: --detail-md is empty\n"]);
+      expect(yield* run("finding", "close", "f2", "--outcome-md", "**fixed**")).toEqual([
+        0,
+        "acted f2: **fixed**\n",
+      ]);
+      expect([read().findings[0]?.detailMarkdown, read().findings[0]?.outcomeMarkdown]).toEqual([
+        FINDING_DETAIL,
+        "**fixed**",
+      ]);
+      expect(
+        yield* run("backlog", "policy", "add", "--md", "- green only", "--at", "2026-11-01"),
+      ).toEqual([0, "added policy p1: - green only\n"]);
+      expect(yield* run("backlog", "policy", "add", "text", "--md", "md")).toEqual([
+        1,
+        "refused: pass the policy as text or --md, not both\n",
+      ]);
+      expect(
+        yield* run(
+          "backlog",
+          "policy",
+          "replace",
+          "p1",
+          "--md",
+          "**all** green",
+          "--at",
+          "2026-11-02",
+        ),
+      ).toEqual([0, "replaced policy p1: **all** green\n"]);
+      expect(read().policies).toEqual([{ id: "p1", markdown: "**all** green", at: "2026-11-02" }]);
+      expect(yield* run("backlog", "focus", "--md", "Ship `v2`")).toEqual([
+        0,
+        "focus: Ship `v2`\n",
+      ]);
+      expect(yield* run("backlog", "focus", "plain", "--md", "md")).toEqual([
+        1,
+        "refused: pass exactly one of --md, <text> or --clear\n",
+      ]);
+      expect([read().focus, read().focusMarkdown]).toEqual([null, "Ship `v2`"]);
+      expect(yield* run("item", "add", "second")).toEqual([0, "added i4: second\n"]);
+      expect(
+        yield* run(
+          "item",
+          "update",
+          "i4",
+          "--status",
+          "waiting-user",
+          "--ask-md",
+          "Q?",
+          "--option-md",
+          "A",
+        ),
+      ).toEqual([0, "updated i4 [waiting-user] second\n"]);
+      expect(
+        yield* run("item", "update", "i4", "--answer-md", "free `x`", "--note-md", "- n"),
+      ).toEqual([0, "updated i4 [waiting-user] second\n"]);
+      expect(
+        yield* run("item", "update", "i4", "--status", "done", "--outcome-md", "- ok"),
+      ).toEqual([0, "updated i4 [done] second\n"]);
+      const second = read().items.find((entry) => entry.id === "i4");
+      expect([
+        second?.answered[0]?.answerMarkdown,
+        second?.answered[0]?.noteMarkdown,
+        second?.outcome,
+        second?.outcomeMarkdown,
+      ]).toEqual(["free `x`", "- n", null, "- ok"]);
+    }),
+  );
 });

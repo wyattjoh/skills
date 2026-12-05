@@ -270,6 +270,37 @@ export const failureOf = <A, E>(
   ) as Promise<E | "no failure">;
 
 /**
+ * `effect` with `Proc` provided (the real layer, or a given one), reading the process environment
+ * as it is when it runs: `runWith` as an Effect, for `it.effect` tests.
+ * @param effect Effect.
+ * @param layer Proc layer.
+ * @returns The effect, needing nothing.
+ */
+export const withProc = <A, E>(
+  effect: Effect.Effect<A, E, Proc>,
+  layer: Layer.Layer<Proc> = Proc.layer,
+): Effect.Effect<A, E> => withProcessEnv(effect.pipe(Effect.provide(layer)));
+
+/**
+ * An effect's failure (or "no failure"), with `Proc` provided as `withProc` provides it:
+ * `failureOf` as an Effect, for `it.effect` tests.
+ * @param effect Effect.
+ * @param layer Proc layer.
+ * @returns The error value.
+ */
+export const failureIn = <A, E>(
+  effect: Effect.Effect<A, E, Proc>,
+  layer: Layer.Layer<Proc> = Proc.layer,
+): Effect.Effect<E | "no failure"> =>
+  withProc(
+    effect.pipe(
+      Effect.flip,
+      Effect.catch(() => Effect.succeed("no failure" as const)),
+    ),
+    layer,
+  );
+
+/**
  * A `Proc` that runs git for real and answers every other program with `answer`, with
  * `Platform` pinned to `"darwin"` so the process scan asks `answer` for lsof on any host.
  * @param answer Answers for hc, herdr-app, lsof, gh, forgejo, du. The core-name read

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "@effect/vitest";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -19,8 +19,9 @@ import {
   parseBlockerRef,
   validateBacklog,
 } from "./backlog-store/schema.ts";
+import { cli } from "./cli-fixture.ts";
 import { resolveConfig } from "./config.ts";
-import { cliEnv, cliState, eachBackend, readState, runWith, tempDir } from "./fixture.ts";
+import { cliEnv, cliState, eachBackend, readState, withProc, tempDir } from "./fixture.ts";
 import { start } from "./lifecycle.ts";
 import { fakeProc, ok } from "./proc.ts";
 import { keys } from "./state-store.ts";
@@ -251,63 +252,59 @@ afterAll(() => {
 });
 
 eachBackend("coordinate item update --blocked-by", () => {
-  it("checks refs across backlogs and shows blockers in both", async () => {
-    const state = tempDir();
-    dirs.push(state);
-    cliState(state);
-    const cfg = await Effect.runPromise(
-      resolveConfig({ backlog_dir: join(state, "md"), state_dir: state }, "/c"),
-    );
-    await runWith(
-      start(cfg, "app", { HC_TERMINAL_ID: "t9" }),
-      fakeProc((argv) => {
-        if (argv[1] === "ls") return ok('{"terminals":[]}');
-        if (argv[1] === "get")
-          return ok(
-            JSON.stringify({
-              address: "t9",
-              state: "live",
-              labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
-            }),
-          );
-        if (argv[1] === "run") return ok('{"address":"t-watch","state":"live"}');
-        return ok("{}");
-      }).layer,
-    );
-    await runWith(seedDocument(cfg, "app", { owned: state, titles: ["Ship login"], now: NOW }));
-    await runWith(seedDocument(cfg, "ops", { owned: state, titles: ["Migrate db"], now: NOW }));
-    const env = cliEnv(state, { "fleet.role": "coordinator", "fleet.domain": "app" });
-    const script = join(import.meta.dirname, "..", "coordinate.ts");
-    const run = (...args: string[]) => {
-      const done = Bun.spawnSync(["bun", script, ...args], {
-        env,
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: 10_000,
-      });
-      return [done.exitCode, done.stdout.toString() + done.stderr.toString()];
-    };
-    expect(run("item", "update", "i1", "--blocked-by", "web:i1")).toEqual([
-      1,
-      "refused: no backlog for domain web, so web:i1 names no item\n",
-    ]);
-    expect(run("item", "update", "i1", "--blocked-by", "ops:i9")).toEqual([
-      1,
-      "refused: no item i9 in ops\n",
-    ]);
-    expect(run("item", "update", "i1", "--blocked-by", "ops:i1")).toEqual([
-      0,
-      "updated i1 [open] Ship login\n",
-    ]);
-    expect(readState(state, keys.backlog("app")).items[0].blockedBy).toEqual(["ops:i1"]);
-    const open = (domain: string) => {
-      const [code, out] = run("backlog", "show", "--domain", domain);
-      return [code, String(out).split("## Open\n\n")[1]?.split("\n\n")[0]];
-    };
-    expect(open("app")).toEqual([
-      0,
-      ["- i1 [open, blocked] Ship login", "  - blocked by ops:i1 [open]"].join("\n"),
-    ]);
-    expect(open("ops")).toEqual([0, ["- i1 [open] Migrate db", "  - blocks app:i1"].join("\n")]);
-  }, 120_000);
+  it.effect("checks refs across backlogs and shows blockers in both", () =>
+    Effect.gen(function* () {
+      const state = tempDir();
+      dirs.push(state);
+      cliState(state);
+      const cfg = yield* resolveConfig({ backlog_dir: join(state, "md"), state_dir: state }, "/c");
+      yield* withProc(
+        start(cfg, "app", { HC_TERMINAL_ID: "t9" }),
+        fakeProc((argv) => {
+          if (argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[1] === "get")
+            return ok(
+              JSON.stringify({
+                address: "t9",
+                state: "live",
+                labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
+              }),
+            );
+          if (argv[1] === "run") return ok('{"address":"t-watch","state":"live"}');
+          return ok("{}");
+        }).layer,
+      );
+      yield* withProc(seedDocument(cfg, "app", { owned: state, titles: ["Ship login"], now: NOW }));
+      yield* withProc(seedDocument(cfg, "ops", { owned: state, titles: ["Migrate db"], now: NOW }));
+      const env = cliEnv(state, { "fleet.role": "coordinator", "fleet.domain": "app" });
+      const run = (...args: string[]) =>
+        Effect.map(cli([...args], env), (done) => [done.exit, done.stdout + done.stderr]);
+      expect(yield* run("item", "update", "i1", "--blocked-by", "web:i1")).toEqual([
+        1,
+        "refused: no backlog for domain web, so web:i1 names no item\n",
+      ]);
+      expect(yield* run("item", "update", "i1", "--blocked-by", "ops:i9")).toEqual([
+        1,
+        "refused: no item i9 in ops\n",
+      ]);
+      expect(yield* run("item", "update", "i1", "--blocked-by", "ops:i1")).toEqual([
+        0,
+        "updated i1 [open] Ship login\n",
+      ]);
+      expect(readState(state, keys.backlog("app")).items[0].blockedBy).toEqual(["ops:i1"]);
+      const open = (domain: string) =>
+        Effect.map(run("backlog", "show", "--domain", domain), ([code, out]) => [
+          code,
+          String(out).split("## Open\n\n")[1]?.split("\n\n")[0],
+        ]);
+      expect(yield* open("app")).toEqual([
+        0,
+        ["- i1 [open, blocked] Ship login", "  - blocked by ops:i1 [open]"].join("\n"),
+      ]);
+      expect(yield* open("ops")).toEqual([
+        0,
+        ["- i1 [open] Migrate db", "  - blocks app:i1"].join("\n"),
+      ]);
+    }),
+  );
 });

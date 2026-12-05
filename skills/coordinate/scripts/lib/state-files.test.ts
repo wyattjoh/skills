@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "@effect/vitest";
 import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -12,51 +12,58 @@ import { filesPath, filesStore } from "./state-files.ts";
 import { storeConformance } from "./state-store-conformance.ts";
 import { keys, type StateKey } from "./state-store.ts";
 
-storeConformance("files", async () => {
-  const stateDir = tempDir("coordinate-store-");
-  return {
-    store: filesStore(stateDir),
-    interfere: async (key, value) => {
-      const path = filesPath(stateDir, key);
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, JSON.stringify(value));
-    },
-    offline: undefined,
-    // Two coordinators on this host share the state directory; mkdir decides the race.
-    rivals: () => [filesStore(stateDir), filesStore(stateDir)],
-  };
-});
+storeConformance("files", () =>
+  Effect.sync(() => {
+    const stateDir = tempDir("coordinate-store-");
+    return {
+      store: filesStore(stateDir),
+      interfere: (key, value) =>
+        Effect.gen(function* () {
+          const path = filesPath(stateDir, key);
+          yield* Effect.promise(() => mkdir(dirname(path), { recursive: true }));
+          yield* Effect.promise(() => writeFile(path, JSON.stringify(value)));
+        }),
+      offline: undefined,
+      // Two coordinators on this host share the state directory; mkdir decides the race.
+      rivals: () => [filesStore(stateDir), filesStore(stateDir)],
+    };
+  }),
+);
 
 describe("files store", () => {
-  const written = async (key: StateKey, value: unknown) => {
-    const stateDir = tempDir("coordinate-store-");
-    const store = filesStore(stateDir);
-    await Effect.runPromise(
-      Effect.flatMap(store.read(key), (current) => store.write(key, value, current.version)),
-    );
-    return readFileSync(filesPath(stateDir, key), "utf8");
-  };
+  const written = (key: StateKey, value: unknown) =>
+    Effect.gen(function* () {
+      const stateDir = tempDir("coordinate-store-");
+      const store = filesStore(stateDir);
+      yield* Effect.flatMap(store.read(key), (current) => store.write(key, value, current.version));
+      return readFileSync(filesPath(stateDir, key), "utf8");
+    });
 
-  test("keeps each document's bytes on disk as they have always been", async () => {
-    const value = { a: [1] };
-    expect(
-      await Promise.all([
-        written(keys.backlog("app"), value),
-        written(keys.policy(), value),
-        written(keys.queue("app"), value),
-        written(keys.ended("s-1"), value),
-        written(keys.session("s-1"), value),
-        written(keys.lint("app"), value),
-      ]),
-    ).toEqual([
-      '{\n  "a": [\n    1\n  ]\n}\n',
-      '{\n  "a": [\n    1\n  ]\n}\n',
-      '{\n  "a": [\n    1\n  ]\n}\n',
-      '{\n "a": [\n  1\n ]\n}\n',
-      '{\n "a": [\n  1\n ]\n}\n',
-      '{"a":[1]}\n',
-    ]);
-  });
+  it.effect("keeps each document's bytes on disk as they have always been", () =>
+    Effect.gen(function* () {
+      const value = { a: [1] };
+      expect(
+        yield* Effect.all(
+          [
+            written(keys.backlog("app"), value),
+            written(keys.policy(), value),
+            written(keys.queue("app"), value),
+            written(keys.ended("s-1"), value),
+            written(keys.session("s-1"), value),
+            written(keys.lint("app"), value),
+          ],
+          { concurrency: "unbounded" },
+        ),
+      ).toEqual([
+        '{\n  "a": [\n    1\n  ]\n}\n',
+        '{\n  "a": [\n    1\n  ]\n}\n',
+        '{\n  "a": [\n    1\n  ]\n}\n',
+        '{\n "a": [\n  1\n ]\n}\n',
+        '{\n "a": [\n  1\n ]\n}\n',
+        '{"a":[1]}\n',
+      ]);
+    }),
+  );
 
   test("keeps every document at its path under the state directory", () => {
     expect(
@@ -106,35 +113,43 @@ describe("files store over a corrupt file", () => {
     verdict: null,
   };
 
-  test("an ended record is rewritten over a truncated one", async () => {
-    const { stateDir, path } = corrupt(keys.ended("s-1"));
-    await Effect.runPromise(writeEnded(stateDir, record));
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(record);
-  });
+  it.effect("an ended record is rewritten over a truncated one", () =>
+    Effect.gen(function* () {
+      const { stateDir, path } = corrupt(keys.ended("s-1"));
+      yield* writeEnded(stateDir, record);
+      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(record);
+    }),
+  );
 
-  test("a truncated ended record can be removed", async () => {
-    const { stateDir, path } = corrupt(keys.ended("s-1"));
-    expect((await Effect.runPromise(readEnded(stateDir))).skipped).toEqual(["s-1.json"]);
-    await Effect.runPromise(removeEnded(stateDir, "s-1"));
-    expect(existsSync(path)).toBe(false);
-  });
+  it.effect("a truncated ended record can be removed", () =>
+    Effect.gen(function* () {
+      const { stateDir, path } = corrupt(keys.ended("s-1"));
+      expect((yield* readEnded(stateDir)).skipped).toEqual(["s-1.json"]);
+      yield* removeEnded(stateDir, "s-1");
+      expect(existsSync(path)).toBe(false);
+    }),
+  );
 
-  test("a session state starts fresh over a truncated one", async () => {
-    const { stateDir, path } = corrupt(keys.session("s-1"));
-    await Effect.runPromise(countResume(stateDir, "s-1"));
-    await Effect.runPromise(markSettled(stateDir, "s-1", undefined));
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
-      session: "s-1",
-      resumes: 1,
-      verdict: null,
-      counted: true,
-    });
-  });
+  it.effect("a session state starts fresh over a truncated one", () =>
+    Effect.gen(function* () {
+      const { stateDir, path } = corrupt(keys.session("s-1"));
+      yield* countResume(stateDir, "s-1");
+      yield* markSettled(stateDir, "s-1", undefined);
+      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+        session: "s-1",
+        resumes: 1,
+        verdict: null,
+        counted: true,
+      });
+    }),
+  );
 
-  test("the lint clock is recorded over a truncated one", async () => {
-    const { stateDir } = corrupt(keys.lint("app"));
-    const config = await Effect.runPromise(resolveConfig({ state_dir: stateDir }, "config.json"));
-    await Effect.runPromise(markLint(config, "app", "2026-11-23"));
-    expect(await Effect.runPromise(lastLint(config, "app"))).toBe("2026-11-23");
-  });
+  it.effect("the lint clock is recorded over a truncated one", () =>
+    Effect.gen(function* () {
+      const { stateDir } = corrupt(keys.lint("app"));
+      const config = yield* resolveConfig({ state_dir: stateDir }, "config.json");
+      yield* markLint(config, "app", "2026-11-23");
+      expect(yield* lastLint(config, "app")).toBe("2026-11-23");
+    }),
+  );
 });
