@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@effect/vitest";
 import {
   existsSync,
   mkdirSync,
@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect, Result } from "effect";
+import { Effect } from "effect";
 import {
   LocalLinkError,
   syncLocalLinks,
@@ -33,16 +33,18 @@ afterEach(() => {
 });
 
 describe("local-link Effect pipeline", () => {
-  it("defers filesystem work until the effect runs and can rerun safely", () => {
-    const root = fixture();
-    const program = syncLocalLinksEffect(root);
-    expect(existsSync(join(root, ".claude"))).toBe(false);
-    expect(Effect.runSync(program)).toEqual([
-      "Created .claude/agents/example.md -> ../../agents/example.md",
-      "Created .agents/skills -> ../.claude/skills",
-    ]);
-    expect(Effect.runSync(program)).toEqual([]);
-  });
+  it.effect("defers filesystem work until the effect runs and can rerun safely", () =>
+    Effect.gen(function* () {
+      const root = fixture();
+      const program = syncLocalLinksEffect(root);
+      expect(existsSync(join(root, ".claude"))).toBe(false);
+      expect(yield* program).toEqual([
+        "Created .claude/agents/example.md -> ../../agents/example.md",
+        "Created .agents/skills -> ../.claude/skills",
+      ]);
+      expect(yield* program).toEqual([]);
+    }),
+  );
 
   it("preserves the synchronous compatibility API", () => {
     const root = fixture();
@@ -50,20 +52,18 @@ describe("local-link Effect pipeline", () => {
     expect(syncLocalLinks(root)).toEqual([]);
   });
 
-  it("returns typed ownership failures without modifying conflicting paths", () => {
-    const root = fixture();
-    const path = join(root, ".claude", "agents", "example.md");
-    mkdirSync(path, { recursive: true });
-    writeFileSync(join(path, "keep.md"), "Keep this file.\n");
-    const result = Effect.runSync(Effect.result(syncLocalLinksEffect(root)));
-    expect(Result.isFailure(result)).toBe(true);
-    if (!Result.isFailure(result)) throw new Error("Expected an ownership failure");
-    expect(result.failure instanceof LocalLinkError).toBe(true);
-    expect(result.failure.message).toBe(
-      "Refusing to replace existing path: .claude/agents/example.md",
-    );
-    expect(existsSync(join(path, "keep.md"))).toBe(true);
-  });
+  it.effect("returns typed ownership failures without modifying conflicting paths", () =>
+    Effect.gen(function* () {
+      const root = fixture();
+      const path = join(root, ".claude", "agents", "example.md");
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, "keep.md"), "Keep this file.\n");
+      const failure = yield* Effect.flip(syncLocalLinksEffect(root));
+      expect(failure instanceof LocalLinkError).toBe(true);
+      expect(failure.message).toBe("Refusing to replace existing path: .claude/agents/example.md");
+      expect(existsSync(join(path, "keep.md"))).toBe(true);
+    }),
+  );
 
   it("preserves unmanaged skill links", () => {
     const root = fixture();
@@ -76,14 +76,14 @@ describe("local-link Effect pipeline", () => {
     expect(readlinkSync(path)).toBe("manual-target");
   });
 
-  it("normalizes missing-source failures with the original filesystem cause", () => {
-    const root = fixture();
-    rmSync(join(root, "agents"), { recursive: true });
-    const result = Effect.runSync(Effect.result(syncLocalLinksEffect(root)));
-    expect(Result.isFailure(result)).toBe(true);
-    if (!Result.isFailure(result)) throw new Error("Expected a missing-source failure");
-    expect(result.failure instanceof LocalLinkError).toBe(true);
-    expect(result.failure.cause instanceof Error).toBe(true);
-    expect(existsSync(join(root, ".claude"))).toBe(false);
-  });
+  it.effect("normalizes missing-source failures with the original filesystem cause", () =>
+    Effect.gen(function* () {
+      const root = fixture();
+      rmSync(join(root, "agents"), { recursive: true });
+      const failure = yield* Effect.flip(syncLocalLinksEffect(root));
+      expect(failure instanceof LocalLinkError).toBe(true);
+      expect(failure.cause instanceof Error).toBe(true);
+      expect(existsSync(join(root, ".claude"))).toBe(false);
+    }),
+  );
 });

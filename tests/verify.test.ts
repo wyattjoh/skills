@@ -41,6 +41,30 @@ const cleanEnv = (): Record<string, string> =>
     ),
   );
 
+/**
+ * Runs git in `cwd` with the sanitized environment, as fixture commits never reach the
+ * caller's repository.
+ */
+const spawnGit = (cwd: string, args: string[]): string => {
+  const ran = Bun.spawnSync(
+    [
+      "git",
+      "-c",
+      "commit.gpgsign=false",
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "-C",
+      cwd,
+      ...args,
+    ],
+    { env: cleanEnv(), stdout: "pipe", stderr: "pipe" },
+  );
+  expect(ran.exitCode).toBe(0);
+  return ran.stdout.toString().trim();
+};
+
 const roots: string[] = [];
 
 afterEach(() => {
@@ -52,22 +76,7 @@ const fixture = (): GitContext & { git: (...args: string[]) => void } => {
   roots.push(cwd);
   const env = cleanEnv();
   const git = (...args: string[]) => {
-    const ran = Bun.spawnSync(
-      [
-        "git",
-        "-c",
-        "commit.gpgsign=false",
-        "-c",
-        "user.name=t",
-        "-c",
-        "user.email=t@example.com",
-        "-C",
-        cwd,
-        ...args,
-      ],
-      { env, stdout: "pipe", stderr: "pipe" },
-    );
-    expect(ran.exitCode).toBe(0);
+    spawnGit(cwd, args);
   };
   git("init", "-q", "-b", "main");
   writeFileSync(join(cwd, "kept.ts"), "export const a = 1;\n");
@@ -214,6 +223,25 @@ describe("git range", () => {
     ]);
     expect(emDashLines(addedLines(repo, "main"))).toEqual(["kept.ts:2", "new.md:2"]);
     expect(changedFiles(repo, "main")).toEqual(["kept.ts", "new.md"]);
+  });
+});
+
+describe("git context", () => {
+  it("follows a hook's GIT_DIR to the repository it names, whatever the cwd", () => {
+    const repo = fixture();
+    repo.git("checkout", "-q", "-b", "work");
+    writeFileSync(join(repo.cwd, "kept.ts"), "export const a = 1;\n// hooked\n");
+    repo.git("commit", "-q", "-am", "work");
+    const elsewhere = mkdtempSync(join(tmpdir(), "verify-elsewhere-"));
+    roots.push(elsewhere);
+    const hooked: GitContext = {
+      cwd: elsewhere,
+      env: { ...repo.env, GIT_DIR: join(repo.cwd, ".git"), GIT_WORK_TREE: repo.cwd },
+    };
+
+    expect(resolveBase(hooked, undefined)).toBe("main");
+    expect(addedLines(hooked, "main")).toEqual([{ file: "kept.ts", line: 2, text: "// hooked" }]);
+    expect(changedFiles(hooked, "main")).toEqual(["kept.ts"]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, it } from "@effect/vitest";
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,9 +46,11 @@ const rejected = async (operation: Promise<unknown>): Promise<string> => {
   throw new Error("Expected failure");
 };
 
-const fixture = async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "to-code-platform-")));
-  directories.push(root);
+const setup = async (
+  root: string,
+  snapshot: FleetRun["tickets"][number]["snapshot"],
+  workerSnapshot: WorkerRecord["snapshot"],
+) => {
   const repository = join(root, "repository");
   const ticket = join(root, "ticket");
   const decoy = join(root, "decoy");
@@ -118,14 +120,6 @@ const fixture = async () => {
   };
   const directory = join(repository, ".scratch", "to-code", "async-test");
   await mkdir(join(directory, "reports"), { recursive: true });
-  const snapshot = Effect.runSync(
-    createTicket({
-      ticketId: "T1",
-      worktree: ticket,
-      goal: "Implement",
-      integrationBranch: "main",
-    }),
-  );
   const worker: WorkerRecord = {
     id: "impl",
     ticketId: "T1",
@@ -138,13 +132,7 @@ const fixture = async () => {
     thinking: "high",
     launch: "started",
     launchError: null,
-    snapshot: Effect.runSync(
-      createWorker({
-        workerId: "impl",
-        role: "implementor",
-        assignment: { id: "assignment", goal: "Implement", head: null },
-      }),
-    ),
+    snapshot: workerSnapshot,
   };
   const run: FleetRun = {
     version: 2,
@@ -199,129 +187,179 @@ const fixture = async () => {
   };
 };
 
-test("real Git facts, checks, and ancestry use the requested worktree despite hook env contamination", async () => {
-  const f = await fixture();
-  const facts = await f.platform.facts(f.ticket, "main");
-  expect(facts.worktree).toBe(f.ticket);
-  expect(facts.commonDirectory).toBe(join(f.repository, ".git"));
-  expect(facts.branch).toBe("ticket");
-  expect(facts.clean).toBe(true);
-  expect(await f.platform.scratchIgnored(f.repository)).toBe(true);
-  expect(await f.platform.checks(f.ticket, ["git diff --exit-code"], 1000)).toEqual([
-    "git diff --exit-code: passed",
-  ]);
-  expect(await rejected(f.platform.landed(f.ticket, "main", facts.head))).toContain("failed");
-  spawnGit(f.repository, ["merge", "--ff-only", "ticket"]);
-  expect(await f.platform.landed(f.ticket, "main", facts.head)).toBe(facts.head);
-  expect((await f.platform.facts(f.ticket, "main")).base).toBe(facts.head);
-  expect(spawnGit(f.decoy, ["rev-list", "--count", "HEAD"])).toBe("1");
-  expect(spawnGit(f.decoy, ["ls-tree", "HEAD"])).toBe("");
-});
-
-test("real report files reject traversal, outside paths, and symlinks", async () => {
-  const f = await fixture();
-  const filename = ".scratch/to-code/async-test/reports/review.md";
-  await writeFile(join(f.repository, filename), "# Review\n");
-  expect((await f.platform.reviewFile(f.run, filename)).text).toBe("# Review\n");
-  expect(await rejected(f.platform.reviewFile(f.run, ".scratch/../source.txt"))).toContain(
-    "relative scratch",
-  );
-  await symlink(join(f.ticket, "source.txt"), join(f.run.directory, "reports", "linked.md"));
-  expect(
-    await rejected(f.platform.reviewFile(f.run, ".scratch/to-code/async-test/reports/linked.md")),
-  ).toContain("outside");
-});
-
-test("verification commands time out as process groups and honor an already-aborted signal", async () => {
-  const f = await fixture();
-  await expect(f.platform.checks(f.ticket, ["sleep 10"], 25)).rejects.toThrow("timed out");
-  const controller = new AbortController();
-  controller.abort();
-  const runner: Runner = async () => ({ exitCode: 0, stdout: "", stderr: "" });
-  const aborted = nodeFleetPlatform(runner, f.contaminated, controller.signal);
-  await expect(aborted.checks(f.ticket, ["sleep 10"], 1000)).rejects.toThrow("aborted");
-});
-
-test("launch uses hc background terminals, selected-space labels and exact role/model flags", async () => {
-  const f = await fixture();
-  expect(await f.platform.workspaceExists("remote")).toBe(false);
-  expect(await f.platform.workspaceExists("w1")).toBe(true);
-  expect(await f.platform.prepareWorker("w1", f.ticket, "fleet_impl")).toEqual({
-    pane: "fleet_impl",
-    tab: null,
+// The Machine snapshots are Effects; the platform under test is promise-based.
+const fixture = Effect.gen(function* () {
+  const root = yield* Effect.promise(async () => {
+    const created = await realpath(await mkdtemp(join(tmpdir(), "to-code-platform-")));
+    directories.push(created);
+    return created;
   });
-  expect(f.commands).toEqual([
-    ["herdr-app", "ls"],
-    ["herdr-app", "ls"],
-  ]);
-  await f.platform.start(f.run, f.worker, f.bind);
-  expect(f.commands[2]?.slice(0, 13)).toEqual([
-    "hc",
-    "run",
-    "--bg",
-    "--outlive-parent",
-    "--name",
-    "fleet_impl",
-    "--cwd",
-    f.ticket,
-    "--label",
-    "herdr.space=w1",
-    "--label",
-    "to-code.run=async-test",
-    "--label",
-  ]);
-  expect(f.commands[2]?.slice(-8)).toEqual([
-    "--model",
-    "test/model",
-    "--thinking",
-    "high",
-    "--fleet-run",
-    f.run.directory,
-    "--fleet-implementor",
-    "impl",
-  ]);
-  expect(f.commands.at(-1)).toEqual(["hc", "get", "t2"]);
-  expect(f.commands.filter((command) => command[1] === "wait")).toEqual([]);
-  expect(f.bindings).toEqual(["t2"]);
+  const snapshot = yield* createTicket({
+    ticketId: "T1",
+    worktree: join(root, "ticket"),
+    goal: "Implement",
+    integrationBranch: "main",
+  });
+  const workerSnapshot = yield* createWorker({
+    workerId: "impl",
+    role: "implementor",
+    assignment: { id: "assignment", goal: "Implement", head: null },
+  });
+  return yield* Effect.promise(() => setup(root, snapshot, workerSnapshot));
 });
 
-test("cleanup refuses a foreign occupant, moved terminal or working worker", async () => {
-  for (const change of ["foreign", "move", "working"] as const) {
-    const f = await fixture();
-    f[change]();
-    await rejected(f.platform.closeOwned(f.run, f.worker));
-    expect(f.commands.filter((command) => ["kill", "rm"].includes(command[1]!))).toEqual([]);
-  }
-});
+type Fixture = Effect.Success<typeof fixture>;
 
-test("cleanup kills and removes only the owned terminal and never closes an app tab", async () => {
-  const f = await fixture();
-  await f.platform.closeOwned(f.run, f.worker);
-  expect(f.commands.filter((command) => ["kill", "rm"].includes(command[1]!))).toEqual([
-    ["hc", "kill", "t2"],
-    ["hc", "rm", "t2"],
-  ]);
-  expect(f.commands.every((command) => command[0] === "hc")).toBe(true);
-});
+const withFixture = (body: (f: Fixture) => Promise<void>) => () =>
+  fixture.pipe(Effect.flatMap((f) => Effect.promise(() => body(f))));
 
-test("cleanup retries after removal using exact-address not_found proof, not just a missing list row", async () => {
-  const f = await fixture();
-  await f.platform.closeOwned(f.run, f.worker);
-  await f.platform.closeOwned(f.run, f.worker);
-  expect(f.commands.filter((command) => ["kill", "rm"].includes(command[1]!))).toEqual([
-    ["hc", "kill", "t2"],
-    ["hc", "rm", "t2"],
-  ]);
-  f.probeFailure();
-  expect(await rejected(f.platform.closeOwned(f.run, f.worker))).toContain("transport");
-});
+it.effect(
+  "real Git facts, checks, and ancestry use the requested worktree despite hook env contamination",
+  withFixture(async (f) => {
+    const facts = await f.platform.facts(f.ticket, "main");
+    expect(facts.worktree).toBe(f.ticket);
+    expect(facts.commonDirectory).toBe(join(f.repository, ".git"));
+    expect(facts.branch).toBe("ticket");
+    expect(facts.clean).toBe(true);
+    expect(await f.platform.scratchIgnored(f.repository)).toBe(true);
+    expect(await f.platform.checks(f.ticket, ["git diff --exit-code"], 1000)).toEqual([
+      "git diff --exit-code: passed",
+    ]);
+    expect(await rejected(f.platform.landed(f.ticket, "main", facts.head))).toContain("failed");
+    spawnGit(f.repository, ["merge", "--ff-only", "ticket"]);
+    expect(await f.platform.landed(f.ticket, "main", facts.head)).toBe(facts.head);
+    expect((await f.platform.facts(f.ticket, "main")).base).toBe(facts.head);
+    expect(spawnGit(f.decoy, ["rev-list", "--count", "HEAD"])).toBe("1");
+    expect(spawnGit(f.decoy, ["ls-tree", "HEAD"])).toBe("");
+  }),
+);
 
-test("startup timeouts remain uncertain instead of claiming completion or relaunching", async () => {
-  const f = await fixture();
-  f.uncertain();
-  expect(await rejected(f.platform.start(f.run, f.worker, f.bind))).toContain(
-    "inspect before retrying",
-  );
-  expect(f.commands.filter((command) => command[1] === "run")).toHaveLength(1);
-  expect(f.bindings).toEqual(["t2"]);
-});
+it.effect(
+  "real report files reject traversal, outside paths, and symlinks",
+  withFixture(async (f) => {
+    const filename = ".scratch/to-code/async-test/reports/review.md";
+    await writeFile(join(f.repository, filename), "# Review\n");
+    expect((await f.platform.reviewFile(f.run, filename)).text).toBe("# Review\n");
+    expect(await rejected(f.platform.reviewFile(f.run, ".scratch/../source.txt"))).toContain(
+      "relative scratch",
+    );
+    await symlink(join(f.ticket, "source.txt"), join(f.run.directory, "reports", "linked.md"));
+    expect(
+      await rejected(f.platform.reviewFile(f.run, ".scratch/to-code/async-test/reports/linked.md")),
+    ).toContain("outside");
+  }),
+);
+
+it.effect(
+  "verification commands time out as process groups and honor an already-aborted signal",
+  withFixture(async (f) => {
+    await expect(f.platform.checks(f.ticket, ["sleep 10"], 25)).rejects.toThrow("timed out");
+    const controller = new AbortController();
+    controller.abort();
+    const runner: Runner = async () => ({ exitCode: 0, stdout: "", stderr: "" });
+    const aborted = nodeFleetPlatform(runner, f.contaminated, controller.signal);
+    await expect(aborted.checks(f.ticket, ["sleep 10"], 1000)).rejects.toThrow("aborted");
+  }),
+);
+
+it.effect(
+  "launch uses hc background terminals, selected-space labels and exact role/model flags",
+  withFixture(async (f) => {
+    expect(await f.platform.workspaceExists("remote")).toBe(false);
+    expect(await f.platform.workspaceExists("w1")).toBe(true);
+    expect(await f.platform.prepareWorker("w1", f.ticket, "fleet_impl")).toEqual({
+      pane: "fleet_impl",
+      tab: null,
+    });
+    expect(f.commands).toEqual([
+      ["herdr-app", "ls"],
+      ["herdr-app", "ls"],
+    ]);
+    await f.platform.start(f.run, f.worker, f.bind);
+    expect(f.commands[2]?.slice(0, 13)).toEqual([
+      "hc",
+      "run",
+      "--bg",
+      "--outlive-parent",
+      "--name",
+      "fleet_impl",
+      "--cwd",
+      f.ticket,
+      "--label",
+      "herdr.space=w1",
+      "--label",
+      "to-code.run=async-test",
+      "--label",
+    ]);
+    expect(f.commands[2]?.slice(-8)).toEqual([
+      "--model",
+      "test/model",
+      "--thinking",
+      "high",
+      "--fleet-run",
+      f.run.directory,
+      "--fleet-implementor",
+      "impl",
+    ]);
+    expect(f.commands.at(-1)).toEqual(["hc", "get", "t2"]);
+    expect(f.commands.filter((command) => command[1] === "wait")).toEqual([]);
+    expect(f.bindings).toEqual(["t2"]);
+  }),
+);
+
+it.effect("cleanup refuses a foreign occupant, moved terminal or working worker", () =>
+  Effect.forEach(
+    ["foreign", "move", "working"] as const,
+    (change) =>
+      fixture.pipe(
+        Effect.flatMap((f) =>
+          Effect.promise(async () => {
+            f[change]();
+            await rejected(f.platform.closeOwned(f.run, f.worker));
+            expect(f.commands.filter((command) => ["kill", "rm"].includes(command[1]!))).toEqual(
+              [],
+            );
+          }),
+        ),
+      ),
+    { discard: true },
+  ),
+);
+
+it.effect(
+  "cleanup kills and removes only the owned terminal and never closes an app tab",
+  withFixture(async (f) => {
+    await f.platform.closeOwned(f.run, f.worker);
+    expect(f.commands.filter((command) => ["kill", "rm"].includes(command[1]!))).toEqual([
+      ["hc", "kill", "t2"],
+      ["hc", "rm", "t2"],
+    ]);
+    expect(f.commands.every((command) => command[0] === "hc")).toBe(true);
+  }),
+);
+
+it.effect(
+  "cleanup retries after removal using exact-address not_found proof, not just a missing list row",
+  withFixture(async (f) => {
+    await f.platform.closeOwned(f.run, f.worker);
+    await f.platform.closeOwned(f.run, f.worker);
+    expect(f.commands.filter((command) => ["kill", "rm"].includes(command[1]!))).toEqual([
+      ["hc", "kill", "t2"],
+      ["hc", "rm", "t2"],
+    ]);
+    f.probeFailure();
+    expect(await rejected(f.platform.closeOwned(f.run, f.worker))).toContain("transport");
+  }),
+);
+
+it.effect(
+  "startup timeouts remain uncertain instead of claiming completion or relaunching",
+  withFixture(async (f) => {
+    f.uncertain();
+    expect(await rejected(f.platform.start(f.run, f.worker, f.bind))).toContain(
+      "inspect before retrying",
+    );
+    expect(f.commands.filter((command) => command[1] === "run")).toHaveLength(1);
+    expect(f.bindings).toEqual(["t2"]);
+  }),
+);
