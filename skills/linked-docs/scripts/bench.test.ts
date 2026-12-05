@@ -394,9 +394,16 @@ describe("bench CLI", () => {
       Effect.gen(function* () {
         const cache = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "linked-docs-bench-")));
         dirs.push(cache);
-        // Reports must live under the working directory's .scratch/.
-        const output = join(".scratch", `linked-docs-bench-test-${crypto.randomUUID()}.json`);
-        dirs.push(output);
+        // Reports must live under the working directory's .scratch/, so run from a temp dir: a
+        // .scratch/ left in the checkout trips coordinate's wiki test, which watches the run dir.
+        const workDir = yield* Effect.promise(() =>
+          mkdtemp(join(tmpdir(), "linked-docs-bench-cwd-")),
+        );
+        dirs.push(workDir);
+        const previousDir = process.cwd();
+        yield* Effect.addFinalizer(() => Effect.sync(() => process.chdir(previousDir)));
+        process.chdir(workDir);
+        const output = join(".scratch", "linked-docs-bench-test.json");
         const outcome = yield* bench(
           [
             "--run",
