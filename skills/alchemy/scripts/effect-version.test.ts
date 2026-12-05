@@ -9,7 +9,7 @@
  * Everything else must match it: every Effect version string in the
  * effect skill and the documented `.claude/references/effect` release.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { readdir, readFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 

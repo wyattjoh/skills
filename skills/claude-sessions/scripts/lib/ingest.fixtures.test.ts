@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { Database } from "bun:sqlite";
 import { dirname, join } from "node:path";
 import { openDb } from "./db.ts";

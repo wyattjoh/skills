@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { Database } from "bun:sqlite";
 import { mkdtemp, mkdir, rm, writeFile, appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

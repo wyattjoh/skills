@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect, it } from "vitest";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Predicate } from "effect";
@@ -80,7 +80,7 @@ const problems = async (example: string): Promise<string[]> => {
   return issues;
 };
 
-const skillDir = join(import.meta.dir, "..");
+const skillDir = join(import.meta.dirname, "..");
 const docs = [
   "SKILL.md",
   ...readdirSync(join(skillDir, "references"))

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { runWith } from "./fixture.ts";
 import { fakeProc, ok } from "./proc.ts";
 import { coordinatorTabTitle, renameCoordinatorTab, shortFocus } from "./tab-title.ts";

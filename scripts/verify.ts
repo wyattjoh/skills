@@ -221,7 +221,7 @@ export const formatTable = (results: StepResult[]): string => {
   return [`${"step".padEnd(width)}  result`, ...rows].join("\n");
 };
 
-const root = resolve(import.meta.dir, "..");
+const root = resolve(import.meta.dirname, "..");
 const herdrRoot = join(root, "plugins/coordinate/herdr");
 const toCodeRoot = join(root, "plugins/to-code");
 const bin = (name: string): string => join(root, "node_modules/.bin", name);

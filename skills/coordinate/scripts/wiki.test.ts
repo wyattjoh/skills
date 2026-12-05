@@ -1,4 +1,4 @@
-import { afterAll, expect, it } from "bun:test";
+import { afterAll, expect, it } from "vitest";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -27,7 +27,7 @@ afterAll(() => {
   if (added.length > 0) throw new Error(`wiki tests wrote into ${runDir}: ${added.join(", ")}`);
 });
 
-const cli = process.env.COORDINATE_CLI ?? join(import.meta.dir, "coordinate.ts");
+const cli = process.env.COORDINATE_CLI ?? join(import.meta.dirname, "coordinate.ts");
 
 type Result = { exit: number; stdout: string; stderr: string };
 

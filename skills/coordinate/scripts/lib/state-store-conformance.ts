@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { Effect } from "effect";
 import { LEASE_TTL_MS, renewLease, takeLease } from "./lease.ts";
 import { keys, runCommand, type StateKey, type StateStore } from "./state-store.ts";
@@ -43,7 +43,7 @@ export const storeConformance = (
   capabilities: { offline: boolean } = { offline: false },
   enabled = true,
 ) =>
-  describe.if(enabled)(`${name} store conformance`, () => {
+  describe.runIf(enabled)(`${name} store conformance`, () => {
     describe("versioned writes", () => {
       test("a document never written reads as null", async () => {
         const { store } = await make();
@@ -393,7 +393,7 @@ export const storeConformance = (
       });
     });
 
-    describe.if(capabilities.offline)("offline refusal", () => {
+    describe.runIf(capabilities.offline)("offline refusal", () => {
       test("reads, writes, listing and commands fail naming the unreachable home", async () => {
         const { store, offline } = await make();
         if (offline === undefined) throw new Error("the backend has no home to cut off");

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Database } from "bun:sqlite";
 import type { Fetch } from "@typesafe-ai/sdk";
 import { Effect, Result } from "effect";
@@ -22,7 +22,7 @@ function fixture(): string {
 }
 
 afterEach(() => {
-  mock.restore();
+  vi.restoreAllMocks();
   if (originalDb === undefined) delete process.env.CLAUDE_SESSIONS_DB;
   else process.env.CLAUDE_SESSIONS_DB = originalDb;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -64,13 +64,13 @@ describe("composed session I/O", () => {
   it("cancels and releases the reader after a typed read failure", async () => {
     const failure = new Error("fixture read failed");
     const reader = {
-      read: mock(async () => {
+      read: vi.fn(async () => {
         throw failure;
       }),
-      cancel: mock(async () => undefined),
-      releaseLock: mock(() => undefined),
+      cancel: vi.fn(async () => undefined),
+      releaseLock: vi.fn(() => undefined),
     };
-    spyOn(Bun, "file").mockImplementation(
+    vi.spyOn(Bun, "file").mockImplementation(
       () =>
         ({
           stream: () => ({ getReader: () => reader }),
@@ -88,7 +88,7 @@ describe("composed session I/O", () => {
   it("closes an owned index when corpus discovery fails", async () => {
     const root = fixture();
     process.env.CLAUDE_SESSIONS_DB = join(root, "index.db");
-    const close = spyOn(Database.prototype, "close");
+    const close = vi.spyOn(Database.prototype, "close");
     const result = await Effect.runPromise(
       Effect.result(syncEffect({ root: join(root, "missing") })),
     );
@@ -98,7 +98,7 @@ describe("composed session I/O", () => {
 
   it("leaves a borrowed index open after the same failure", async () => {
     const db = openDb(":memory:");
-    const close = spyOn(db, "close");
+    const close = vi.spyOn(db, "close");
     try {
       const result = await Effect.runPromise(
         Effect.result(syncEffect({ root: join(fixture(), "missing"), db })),
@@ -113,7 +113,7 @@ describe("composed session I/O", () => {
 
   it("bounds requests, propagates cancellation and closes the owned cache", async () => {
     process.env.CLAUDE_SESSIONS_DB = join(fixture(), "judgments.db");
-    const close = spyOn(Database.prototype, "close");
+    const close = vi.spyOn(Database.prototype, "close");
     const signals: AbortSignal[] = [];
     const fetch: Fetch = async (_input, init) => {
       const signal = init?.signal;

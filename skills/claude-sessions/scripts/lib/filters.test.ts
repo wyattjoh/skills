@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { buildWhereFragments, parseFilters, resolveTimestamp, whereClause } from "./filters.ts";
 
 const NOW = new Date("2026-09-18T12:00:00.000Z");

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { emptyBacklog } from "./backlog-store/ops.ts";
 import type { Backlog, Item } from "./backlog-store/schema.ts";
 import { backlogDigest, digestDelta, lastMessage, sameDigest } from "./fleet-digest.ts";

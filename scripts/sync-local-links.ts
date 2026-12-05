@@ -163,7 +163,7 @@ export function syncLocalLinks(root: string): string[] {
 }
 
 if (import.meta.main) {
-  const root = resolve(import.meta.dir, "..");
+  const root = resolve(import.meta.dirname, "..");
   Effect.runSync(
     Effect.gen(function* () {
       const changes = yield* syncLocalLinksEffect(root);

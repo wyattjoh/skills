@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +21,7 @@ import {
 import { fakeProc, ok } from "./proc.ts";
 
 const testdata = (name: string) =>
-  readFileSync(join(import.meta.dir, "..", "testdata", name), "utf8");
+  readFileSync(join(import.meta.dirname, "..", "testdata", name), "utf8");
 
 describe("parseList", () => {
   it("reads hc ls and tells agents from shells", async () => {

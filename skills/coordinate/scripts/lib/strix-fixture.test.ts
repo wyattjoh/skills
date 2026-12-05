@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { coordinatorMissing } from "./strix-fixture.ts";
 
 // The strix suite's coordinator scenario skips naming what strix lacks; this reads its probe.

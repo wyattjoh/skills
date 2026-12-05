@@ -1,73 +1,6 @@
-// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`Markdown fixtures snapshots multiple syntax failures with Markdown line numbers 1`] = `
-{
-  "diagrams": [
-    {
-      "diagramType": undefined,
-      "endLine": 7,
-      "error": {
-        "column": 8,
-        "diagram": 1,
-        "line": 8,
-        "message": 
-"Parse error on line 3:
-...hart TD  Start -->
----------------------^
-Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF'"
-,
-        "path": "testdata/invalid-multiple.md",
-      },
-      "index": 1,
-      "startLine": 6,
-      "valid": false,
-    },
-    {
-      "diagramType": undefined,
-      "endLine": 14,
-      "error": {
-        "column": 23,
-        "diagram": 2,
-        "line": 15,
-        "message": 
-"Parse error on line 2:
-...->>Bob: hello; world
------------------------^
-Expecting '()', 'SOLID_OPEN_ARROW', 'DOTTED_OPEN_ARROW', 'SOLID_ARROW', 'SOLID_ARROW_TOP', 'SOLID_ARROW_BOTTOM', 'STICK_ARROW_TOP', 'STICK_ARROW_BOTTOM', 'SOLID_ARROW_TOP_DOTTED', 'SOLID_ARROW_BOTTOM_DOTTED', 'STICK_ARROW_TOP_DOTTED', 'STICK_ARROW_BOTTOM_DOTTED', 'SOLID_ARROW_TOP_REVERSE', 'SOLID_ARROW_BOTTOM_REVERSE', 'STICK_ARROW_TOP_REVERSE', 'STICK_ARROW_BOTTOM_REVERSE', 'SOLID_ARROW_TOP_REVERSE_DOTTED', 'SOLID_ARROW_BOTTOM_REVERSE_DOTTED', 'STICK_ARROW_TOP_REVERSE_DOTTED', 'STICK_ARROW_BOTTOM_REVERSE_DOTTED', 'BIDIRECTIONAL_SOLID_ARROW', 'DOTTED_ARROW', 'BIDIRECTIONAL_DOTTED_ARROW', 'SOLID_CROSS', 'DOTTED_CROSS', 'SOLID_POINT', 'DOTTED_POINT', got 'NEWLINE'"
-,
-        "path": "testdata/invalid-multiple.md",
-      },
-      "index": 2,
-      "startLine": 13,
-      "valid": false,
-    },
-    {
-      "diagramType": undefined,
-      "endLine": 19,
-      "error": {
-        "column": 7,
-        "diagram": 3,
-        "line": 20,
-        "message": 
-"Parse error on line 2:
-...Diagram-v2  [*] -->
-----------------------^
-Expecting 'ID', 'EDGE_STATE', got 'NL'"
-,
-        "path": "testdata/invalid-multiple.md",
-      },
-      "index": 3,
-      "startLine": 18,
-      "valid": false,
-    },
-  ],
-  "path": "testdata/invalid-multiple.md",
-  "sourceType": "markdown",
-  "valid": false,
-}
-`;
-
-exports[`Markdown fixtures snapshots an empty Mermaid fence failure 1`] = `
+exports[`Markdown fixtures > snapshots an empty Mermaid fence failure 1`] = `
 {
   "diagrams": [
     {
@@ -91,7 +24,188 @@ exports[`Markdown fixtures snapshots an empty Mermaid fence failure 1`] = `
 }
 `;
 
-exports[`validate CLI fixtures snapshots structured output for valid and diagram-free Markdown files 1`] = `
+exports[`Markdown fixtures > snapshots multiple syntax failures with Markdown line numbers 1`] = `
+{
+  "diagrams": [
+    {
+      "diagramType": undefined,
+      "endLine": 7,
+      "error": {
+        "column": 8,
+        "diagram": 1,
+        "line": 8,
+        "message": "Parse error on line 3:
+...hart TD  Start -->
+---------------------^
+Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF'",
+        "path": "testdata/invalid-multiple.md",
+      },
+      "index": 1,
+      "startLine": 6,
+      "valid": false,
+    },
+    {
+      "diagramType": undefined,
+      "endLine": 14,
+      "error": {
+        "column": 23,
+        "diagram": 2,
+        "line": 15,
+        "message": "Parse error on line 2:
+...->>Bob: hello; world
+-----------------------^
+Expecting '()', 'SOLID_OPEN_ARROW', 'DOTTED_OPEN_ARROW', 'SOLID_ARROW', 'SOLID_ARROW_TOP', 'SOLID_ARROW_BOTTOM', 'STICK_ARROW_TOP', 'STICK_ARROW_BOTTOM', 'SOLID_ARROW_TOP_DOTTED', 'SOLID_ARROW_BOTTOM_DOTTED', 'STICK_ARROW_TOP_DOTTED', 'STICK_ARROW_BOTTOM_DOTTED', 'SOLID_ARROW_TOP_REVERSE', 'SOLID_ARROW_BOTTOM_REVERSE', 'STICK_ARROW_TOP_REVERSE', 'STICK_ARROW_BOTTOM_REVERSE', 'SOLID_ARROW_TOP_REVERSE_DOTTED', 'SOLID_ARROW_BOTTOM_REVERSE_DOTTED', 'STICK_ARROW_TOP_REVERSE_DOTTED', 'STICK_ARROW_BOTTOM_REVERSE_DOTTED', 'BIDIRECTIONAL_SOLID_ARROW', 'DOTTED_ARROW', 'BIDIRECTIONAL_DOTTED_ARROW', 'SOLID_CROSS', 'DOTTED_CROSS', 'SOLID_POINT', 'DOTTED_POINT', got 'NEWLINE'",
+        "path": "testdata/invalid-multiple.md",
+      },
+      "index": 2,
+      "startLine": 13,
+      "valid": false,
+    },
+    {
+      "diagramType": undefined,
+      "endLine": 19,
+      "error": {
+        "column": 7,
+        "diagram": 3,
+        "line": 20,
+        "message": "Parse error on line 2:
+...Diagram-v2  [*] -->
+----------------------^
+Expecting 'ID', 'EDGE_STATE', got 'NL'",
+        "path": "testdata/invalid-multiple.md",
+      },
+      "index": 3,
+      "startLine": 18,
+      "valid": false,
+    },
+  ],
+  "path": "testdata/invalid-multiple.md",
+  "sourceType": "markdown",
+  "valid": false,
+}
+`;
+
+exports[`validate CLI fixtures > snapshots structured output and exit code for invalid Markdown files 1`] = `
+{
+  "errors": [
+    {
+      "column": 8,
+      "diagram": 1,
+      "line": 8,
+      "message": "Parse error on line 3:
+...hart TD  Start -->
+---------------------^
+Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF'",
+      "path": "testdata/invalid-multiple.md",
+    },
+    {
+      "column": 23,
+      "diagram": 2,
+      "line": 15,
+      "message": "Parse error on line 2:
+...->>Bob: hello; world
+-----------------------^
+Expecting '()', 'SOLID_OPEN_ARROW', 'DOTTED_OPEN_ARROW', 'SOLID_ARROW', 'SOLID_ARROW_TOP', 'SOLID_ARROW_BOTTOM', 'STICK_ARROW_TOP', 'STICK_ARROW_BOTTOM', 'SOLID_ARROW_TOP_DOTTED', 'SOLID_ARROW_BOTTOM_DOTTED', 'STICK_ARROW_TOP_DOTTED', 'STICK_ARROW_BOTTOM_DOTTED', 'SOLID_ARROW_TOP_REVERSE', 'SOLID_ARROW_BOTTOM_REVERSE', 'STICK_ARROW_TOP_REVERSE', 'STICK_ARROW_BOTTOM_REVERSE', 'SOLID_ARROW_TOP_REVERSE_DOTTED', 'SOLID_ARROW_BOTTOM_REVERSE_DOTTED', 'STICK_ARROW_TOP_REVERSE_DOTTED', 'STICK_ARROW_BOTTOM_REVERSE_DOTTED', 'BIDIRECTIONAL_SOLID_ARROW', 'DOTTED_ARROW', 'BIDIRECTIONAL_DOTTED_ARROW', 'SOLID_CROSS', 'DOTTED_CROSS', 'SOLID_POINT', 'DOTTED_POINT', got 'NEWLINE'",
+      "path": "testdata/invalid-multiple.md",
+    },
+    {
+      "column": 7,
+      "diagram": 3,
+      "line": 20,
+      "message": "Parse error on line 2:
+...Diagram-v2  [*] -->
+----------------------^
+Expecting 'ID', 'EDGE_STATE', got 'NL'",
+      "path": "testdata/invalid-multiple.md",
+    },
+    {
+      "diagram": 1,
+      "line": 4,
+      "message": "No diagram type detected matching given configuration for text: ",
+      "path": "testdata/empty-mermaid.md",
+    },
+  ],
+  "files": [
+    {
+      "diagrams": [
+        {
+          "endLine": 7,
+          "error": {
+            "column": 8,
+            "diagram": 1,
+            "line": 8,
+            "message": "Parse error on line 3:
+...hart TD  Start -->
+---------------------^
+Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF'",
+            "path": "testdata/invalid-multiple.md",
+          },
+          "index": 1,
+          "startLine": 6,
+          "valid": false,
+        },
+        {
+          "endLine": 14,
+          "error": {
+            "column": 23,
+            "diagram": 2,
+            "line": 15,
+            "message": "Parse error on line 2:
+...->>Bob: hello; world
+-----------------------^
+Expecting '()', 'SOLID_OPEN_ARROW', 'DOTTED_OPEN_ARROW', 'SOLID_ARROW', 'SOLID_ARROW_TOP', 'SOLID_ARROW_BOTTOM', 'STICK_ARROW_TOP', 'STICK_ARROW_BOTTOM', 'SOLID_ARROW_TOP_DOTTED', 'SOLID_ARROW_BOTTOM_DOTTED', 'STICK_ARROW_TOP_DOTTED', 'STICK_ARROW_BOTTOM_DOTTED', 'SOLID_ARROW_TOP_REVERSE', 'SOLID_ARROW_BOTTOM_REVERSE', 'STICK_ARROW_TOP_REVERSE', 'STICK_ARROW_BOTTOM_REVERSE', 'SOLID_ARROW_TOP_REVERSE_DOTTED', 'SOLID_ARROW_BOTTOM_REVERSE_DOTTED', 'STICK_ARROW_TOP_REVERSE_DOTTED', 'STICK_ARROW_BOTTOM_REVERSE_DOTTED', 'BIDIRECTIONAL_SOLID_ARROW', 'DOTTED_ARROW', 'BIDIRECTIONAL_DOTTED_ARROW', 'SOLID_CROSS', 'DOTTED_CROSS', 'SOLID_POINT', 'DOTTED_POINT', got 'NEWLINE'",
+            "path": "testdata/invalid-multiple.md",
+          },
+          "index": 2,
+          "startLine": 13,
+          "valid": false,
+        },
+        {
+          "endLine": 19,
+          "error": {
+            "column": 7,
+            "diagram": 3,
+            "line": 20,
+            "message": "Parse error on line 2:
+...Diagram-v2  [*] -->
+----------------------^
+Expecting 'ID', 'EDGE_STATE', got 'NL'",
+            "path": "testdata/invalid-multiple.md",
+          },
+          "index": 3,
+          "startLine": 18,
+          "valid": false,
+        },
+      ],
+      "path": "testdata/invalid-multiple.md",
+      "sourceType": "markdown",
+      "valid": false,
+    },
+    {
+      "diagrams": [
+        {
+          "endLine": 4,
+          "error": {
+            "diagram": 1,
+            "line": 4,
+            "message": "No diagram type detected matching given configuration for text: ",
+            "path": "testdata/empty-mermaid.md",
+          },
+          "index": 1,
+          "startLine": 4,
+          "valid": false,
+        },
+      ],
+      "path": "testdata/empty-mermaid.md",
+      "sourceType": "markdown",
+      "valid": false,
+    },
+  ],
+  "valid": false,
+}
+`;
+
+exports[`validate CLI fixtures > snapshots structured output for valid and diagram-free Markdown files 1`] = `
 {
   "errors": [],
   "files": [
@@ -186,137 +300,5 @@ exports[`validate CLI fixtures snapshots structured output for valid and diagram
     },
   ],
   "valid": true,
-}
-`;
-
-exports[`validate CLI fixtures snapshots structured output and exit code for invalid Markdown files 1`] = `
-{
-  "errors": [
-    {
-      "column": 8,
-      "diagram": 1,
-      "line": 8,
-      "message": 
-"Parse error on line 3:
-...hart TD  Start -->
----------------------^
-Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF'"
-,
-      "path": "testdata/invalid-multiple.md",
-    },
-    {
-      "column": 23,
-      "diagram": 2,
-      "line": 15,
-      "message": 
-"Parse error on line 2:
-...->>Bob: hello; world
------------------------^
-Expecting '()', 'SOLID_OPEN_ARROW', 'DOTTED_OPEN_ARROW', 'SOLID_ARROW', 'SOLID_ARROW_TOP', 'SOLID_ARROW_BOTTOM', 'STICK_ARROW_TOP', 'STICK_ARROW_BOTTOM', 'SOLID_ARROW_TOP_DOTTED', 'SOLID_ARROW_BOTTOM_DOTTED', 'STICK_ARROW_TOP_DOTTED', 'STICK_ARROW_BOTTOM_DOTTED', 'SOLID_ARROW_TOP_REVERSE', 'SOLID_ARROW_BOTTOM_REVERSE', 'STICK_ARROW_TOP_REVERSE', 'STICK_ARROW_BOTTOM_REVERSE', 'SOLID_ARROW_TOP_REVERSE_DOTTED', 'SOLID_ARROW_BOTTOM_REVERSE_DOTTED', 'STICK_ARROW_TOP_REVERSE_DOTTED', 'STICK_ARROW_BOTTOM_REVERSE_DOTTED', 'BIDIRECTIONAL_SOLID_ARROW', 'DOTTED_ARROW', 'BIDIRECTIONAL_DOTTED_ARROW', 'SOLID_CROSS', 'DOTTED_CROSS', 'SOLID_POINT', 'DOTTED_POINT', got 'NEWLINE'"
-,
-      "path": "testdata/invalid-multiple.md",
-    },
-    {
-      "column": 7,
-      "diagram": 3,
-      "line": 20,
-      "message": 
-"Parse error on line 2:
-...Diagram-v2  [*] -->
-----------------------^
-Expecting 'ID', 'EDGE_STATE', got 'NL'"
-,
-      "path": "testdata/invalid-multiple.md",
-    },
-    {
-      "diagram": 1,
-      "line": 4,
-      "message": "No diagram type detected matching given configuration for text: ",
-      "path": "testdata/empty-mermaid.md",
-    },
-  ],
-  "files": [
-    {
-      "diagrams": [
-        {
-          "endLine": 7,
-          "error": {
-            "column": 8,
-            "diagram": 1,
-            "line": 8,
-            "message": 
-"Parse error on line 3:
-...hart TD  Start -->
----------------------^
-Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF'"
-,
-            "path": "testdata/invalid-multiple.md",
-          },
-          "index": 1,
-          "startLine": 6,
-          "valid": false,
-        },
-        {
-          "endLine": 14,
-          "error": {
-            "column": 23,
-            "diagram": 2,
-            "line": 15,
-            "message": 
-"Parse error on line 2:
-...->>Bob: hello; world
------------------------^
-Expecting '()', 'SOLID_OPEN_ARROW', 'DOTTED_OPEN_ARROW', 'SOLID_ARROW', 'SOLID_ARROW_TOP', 'SOLID_ARROW_BOTTOM', 'STICK_ARROW_TOP', 'STICK_ARROW_BOTTOM', 'SOLID_ARROW_TOP_DOTTED', 'SOLID_ARROW_BOTTOM_DOTTED', 'STICK_ARROW_TOP_DOTTED', 'STICK_ARROW_BOTTOM_DOTTED', 'SOLID_ARROW_TOP_REVERSE', 'SOLID_ARROW_BOTTOM_REVERSE', 'STICK_ARROW_TOP_REVERSE', 'STICK_ARROW_BOTTOM_REVERSE', 'SOLID_ARROW_TOP_REVERSE_DOTTED', 'SOLID_ARROW_BOTTOM_REVERSE_DOTTED', 'STICK_ARROW_TOP_REVERSE_DOTTED', 'STICK_ARROW_BOTTOM_REVERSE_DOTTED', 'BIDIRECTIONAL_SOLID_ARROW', 'DOTTED_ARROW', 'BIDIRECTIONAL_DOTTED_ARROW', 'SOLID_CROSS', 'DOTTED_CROSS', 'SOLID_POINT', 'DOTTED_POINT', got 'NEWLINE'"
-,
-            "path": "testdata/invalid-multiple.md",
-          },
-          "index": 2,
-          "startLine": 13,
-          "valid": false,
-        },
-        {
-          "endLine": 19,
-          "error": {
-            "column": 7,
-            "diagram": 3,
-            "line": 20,
-            "message": 
-"Parse error on line 2:
-...Diagram-v2  [*] -->
-----------------------^
-Expecting 'ID', 'EDGE_STATE', got 'NL'"
-,
-            "path": "testdata/invalid-multiple.md",
-          },
-          "index": 3,
-          "startLine": 18,
-          "valid": false,
-        },
-      ],
-      "path": "testdata/invalid-multiple.md",
-      "sourceType": "markdown",
-      "valid": false,
-    },
-    {
-      "diagrams": [
-        {
-          "endLine": 4,
-          "error": {
-            "diagram": 1,
-            "line": 4,
-            "message": "No diagram type detected matching given configuration for text: ",
-            "path": "testdata/empty-mermaid.md",
-          },
-          "index": 1,
-          "startLine": 4,
-          "valid": false,
-        },
-      ],
-      "path": "testdata/empty-mermaid.md",
-      "sourceType": "markdown",
-      "valid": false,
-    },
-  ],
-  "valid": false,
 }
 `;

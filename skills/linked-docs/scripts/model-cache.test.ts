@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,7 +30,7 @@ const answer = {
   answers: { result: { type: "choice", probabilities: { a: 0.7, b: 0.3 } } },
   usage: { input_tokens: 10, output_tokens: 2 },
 };
-const fake = mock(async () => Response.json(answer));
+const fake = vi.fn(async () => Response.json(answer));
 
 describe("persistent Jev cache", () => {
   test("reuses exact inputs across separate adapters without storing inputs or headers", async () => {
@@ -70,7 +70,7 @@ describe("persistent Jev cache", () => {
     ]);
   });
   test("changes in model, state, instructions or criteria produce distinct inputs", async () => {
-    const fresh = mock(async () => Response.json(answer));
+    const fresh = vi.fn(async () => Response.json(answer));
     const cache = createModelCache(await directory(), fresh);
     for (const value of [
       body,
@@ -90,7 +90,7 @@ describe("persistent Jev cache", () => {
     expect(cache.metrics.hits).toBe(0);
   });
   test("coalesces concurrent identical inputs but returns independent response bodies", async () => {
-    const fresh = mock(async () => Response.json(answer));
+    const fresh = vi.fn(async () => Response.json(answer));
     const cache = createModelCache(await directory(), fresh);
     const responses = await Promise.all([
       cache.fetcher(endpoint, request()),
@@ -106,7 +106,7 @@ describe("persistent Jev cache", () => {
   });
   test("invalid distributions and HTTP errors are never persisted", async () => {
     const dir = await directory();
-    const invalid = mock(async () =>
+    const invalid = vi.fn(async () =>
       Response.json({
         answers: { result: { type: "choice", probabilities: { a: 1.1, b: -0.1 } } },
       }),
@@ -116,7 +116,7 @@ describe("persistent Jev cache", () => {
     await cache.fetcher(endpoint, request());
     expect(invalid).toHaveBeenCalledTimes(2);
     expect(await readdir(dir)).toEqual([]);
-    const denied = mock(async () => new Response("secret server error", { status: 401 }));
+    const denied = vi.fn(async () => new Response("secret server error", { status: 401 }));
     const errors = createModelCache(dir, denied);
     expect((await errors.fetcher(endpoint, request())).status).toBe(401);
     expect((await errors.fetcher(endpoint, request())).status).toBe(401);
@@ -125,7 +125,7 @@ describe("persistent Jev cache", () => {
   });
   test("corrupt or mismatched cache entries are misses, not fabricated judgments", async () => {
     const dir = await directory();
-    const fresh = mock(async () => Response.json(answer));
+    const fresh = vi.fn(async () => Response.json(answer));
     await createModelCache(dir, fresh).fetcher(endpoint, request());
     const file = join(dir, (await readdir(dir))[0]);
     await writeFile(file, "invalid json");
@@ -143,7 +143,7 @@ describe("persistent Jev cache", () => {
   });
   test("validates Noul and batched answers and drops unneeded server metadata", async () => {
     const dir = await directory();
-    const fresh = mock(async () =>
+    const fresh = vi.fn(async () =>
       Response.json({
         ...answer,
         answers: { result: answer.answers.result, verify: { type: "noul", noul: 0.9 } },
@@ -171,7 +171,7 @@ describe("persistent Jev cache", () => {
     await invalid.fetcher(endpoint, request(value));
     expect(await readdir(invalidDir)).toEqual([]);
     const dir = await directory();
-    const fresh = mock(async () => Response.json({ answers: answer.answers }));
+    const fresh = vi.fn(async () => Response.json({ answers: answer.answers }));
     await createModelCache(dir, fresh).fetcher(endpoint, request());
     const replay = createModelCache(dir, fresh);
     await replay.fetcher(endpoint, request());
@@ -190,7 +190,7 @@ describe("persistent Jev cache", () => {
     const dir = await directory();
     const file = join(dir, "a-file");
     await writeFile(file, "file not directory");
-    const fresh = mock(async () => Response.json(answer));
+    const fresh = vi.fn(async () => Response.json(answer));
     await expect(createModelCache(file, fresh).fetcher(endpoint, request())).rejects.toThrow(
       "Cannot read Jev response cache",
     );

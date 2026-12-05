@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "vitest";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -15,7 +15,7 @@ afterAll(() => {
   }
 });
 
-const cli = join(import.meta.dir, "coordinate.ts");
+const cli = join(import.meta.dirname, "coordinate.ts");
 const COORDINATOR = { "fleet.role": "coordinator", "fleet.domain": "app" };
 const LONG_DOMAIN = "zz-a-domain-name-that-is-long";
 

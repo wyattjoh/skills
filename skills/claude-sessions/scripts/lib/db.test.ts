@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { Database } from "bun:sqlite";
 import type { TypeSafeClient } from "@typesafe-ai/sdk";
 import { Effect } from "effect";

@@ -1,4 +1,4 @@
-import { afterAll, expect, it } from "bun:test";
+import { afterAll, expect, it } from "vitest";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { cliEnv, eachBackend, tempDir } from "./fixture.ts";
@@ -8,7 +8,7 @@ afterAll(() => {
   for (const path of made) rmSync(path, { recursive: true, force: true });
 });
 
-const cli = join(import.meta.dir, "..", "coordinate.ts");
+const cli = join(import.meta.dirname, "..", "coordinate.ts");
 const DELEGATE = { "fleet.domain": "app", "fleet.session": "s-1" };
 const LINE = "fix-a: done, report at /w/fix-a/.scratch/REPORT.md";
 const coordinator = (status: string) => ({

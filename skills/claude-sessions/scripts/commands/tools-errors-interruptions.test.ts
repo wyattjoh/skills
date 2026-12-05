@@ -1,5 +1,5 @@
 import { resolveProjectIdentity } from "../lib/project-identity.ts";
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Database } from "bun:sqlite";
 import { mkdtemp, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";

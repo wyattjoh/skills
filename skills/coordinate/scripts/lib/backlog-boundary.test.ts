@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "vitest";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -689,7 +689,7 @@ eachBackend("coordinate CLI", () => {
     const { state } = await started((made) => cliState(made));
     const backlog = () => readState(state, keys.backlog("app"));
     const env = cliEnv(state, { "fleet.role": "coordinator", "fleet.domain": "app" });
-    const script = join(import.meta.dir, "..", "coordinate.ts");
+    const script = join(import.meta.dirname, "..", "coordinate.ts");
     const run = (...args: string[]) => {
       const done = Bun.spawnSync(["bun", script, ...args, "--domain", "app"], {
         env,

@@ -454,7 +454,7 @@ for (const b of wt.beats) {
 const scopes = wt.files.map((f, i) => inScopeSet(f, contents[i].length, base));
 
 // ---- assemble
-const tplPath = resolve(import.meta.dir, "../assets/template.html");
+const tplPath = resolve(import.meta.dirname, "../assets/template.html");
 if (!existsSync(tplPath)) die(`template missing at ${tplPath}`);
 let html = readFileSync(tplPath, "utf8");
 

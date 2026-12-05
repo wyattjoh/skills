@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cliEnv, eachBackend, tempDir } from "./fixture.ts";
@@ -9,8 +9,8 @@ afterAll(() => {
   for (const path of made) rmSync(path, { recursive: true, force: true });
 });
 
-const cli = join(import.meta.dir, "..", "coordinate.ts");
-const skillDir = join(import.meta.dir, "..", "..");
+const cli = join(import.meta.dirname, "..", "coordinate.ts");
+const skillDir = join(import.meta.dirname, "..", "..");
 const bun = Bun.which("bun") ?? process.execPath;
 
 /**

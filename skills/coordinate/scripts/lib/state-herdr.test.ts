@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -503,7 +503,7 @@ if (realCore) {
   });
 }
 
-describe.if(realCore)("herdr-doc real core", () => {
+describe.runIf(realCore)("herdr-doc real core", () => {
   test("uses a throwaway prefix, never the production one", () => {
     expect([prefix.startsWith("ct"), prefix.length, prefix === "cs."]).toEqual([true, 9, false]);
   });

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -78,7 +78,7 @@ describe("domain watcher terminal", () => {
       if (argv[1] === "run") return ok('{"address":"t7"}');
       throw new Error(`unexpected command: ${argv.join(" ")}`);
     });
-    const script = join(import.meta.dir, "..", "coordinate.ts");
+    const script = join(import.meta.dirname, "..", "coordinate.ts");
     const watch = [
       "watch",
       "--deliver",

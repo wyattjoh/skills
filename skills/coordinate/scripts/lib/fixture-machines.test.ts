@@ -1,10 +1,10 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // strix is a real fleet machine: on strix, `canonicalMachine` maps the name to this core, so a test
 // using it as a fake remote fails there. Only the strix suite, gated by COORDINATE_REMOTE, may name it.
-const SCRIPTS = join(import.meta.dir, "..");
+const SCRIPTS = join(import.meta.dirname, "..");
 const STRIX_SUITE = new Set([
   "strix.test.ts",
   "lib/strix-fixture.test.ts",

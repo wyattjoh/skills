@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Effect, Fiber, Result } from "effect";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +7,7 @@ import { BuildError, readText, fetchText } from "./build-skill.ts";
 
 const roots: string[] = [];
 afterEach(() => {
-  mock.restore();
+  vi.restoreAllMocks();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -36,7 +36,7 @@ describe("devenv build boundaries", () => {
   });
 
   it("reports HTTP errors before writing any cache artifacts", async () => {
-    spyOn(globalThis, "fetch").mockResolvedValue(
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("", { status: 429, statusText: "Too Many Requests" }),
     );
     const result = await Effect.runPromise(
@@ -72,7 +72,7 @@ describe("devenv build boundaries", () => {
       },
       { preconnect: fetch.preconnect },
     );
-    spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
+    vi.spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
     await Effect.runPromise(
       Effect.gen(function* () {
         const fiber = yield* Effect.forkChild(
@@ -103,7 +103,7 @@ describe("devenv build boundaries", () => {
       },
       { preconnect: fetch.preconnect },
     );
-    spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
+    vi.spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
     const result = await Effect.runPromise(
       Effect.result(
         fetchText("https://example.invalid/docs", "fixture.txt").pipe(Effect.timeout(100)),

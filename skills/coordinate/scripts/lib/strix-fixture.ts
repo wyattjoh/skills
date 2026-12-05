@@ -388,7 +388,7 @@ export const strixRun = (): StrixRun => {
   let config: Record<string, unknown> = { state_dir: stateDir, backlog_dir: join(stateDir, "md") };
   const terminals: string[] = [];
   const spaces: string[] = [];
-  const script = join(import.meta.dir, "..", "coordinate.ts");
+  const script = join(import.meta.dirname, "..", "coordinate.ts");
   writeFileSync(configFile, JSON.stringify(config));
   let placeholders = 0;
   const placeholder = (machine: string | undefined, labels: Record<string, string>): string => {

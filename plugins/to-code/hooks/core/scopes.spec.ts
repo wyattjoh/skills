@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 
 import { recordBashDispatch, resetPrompt, stopReason } from "./dispatch.ts";
 import { EMPTY_MEMORY, formatWake, memoryStore, tick, waitKey } from "./fleet.ts";

@@ -11,13 +11,13 @@ const ignored = Bun.spawnSync(["git", "check-ignore", "--quiet", output], {
 });
 if (ignored.exitCode !== 0) throw new Error(`Demo output must be Git-ignored: ${output}`);
 const build = await Bun.build({
-  entrypoints: [join(import.meta.dir, "client.ts")],
+  entrypoints: [join(import.meta.dirname, "client.ts")],
   target: "browser",
   minify: true,
 });
 if (!build.success) throw new AggregateError(build.logs, "Browser bundle failed");
 const bundle = await build.outputs[0]!.text();
-const template = await Bun.file(join(import.meta.dir, "template.html")).text();
+const template = await Bun.file(join(import.meta.dirname, "template.html")).text();
 await mkdir(dirname(output), { recursive: true });
 await Bun.write(
   output,

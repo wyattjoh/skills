@@ -1,11 +1,11 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "vitest";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 
-const skillRoot = resolve(import.meta.dir, "..");
+const skillRoot = resolve(import.meta.dirname, "..");
 const templateRoot = join(skillRoot, "references", "templates");
 const temporaryRoots: string[] = [];
 const bindings: Record<string, string> = {

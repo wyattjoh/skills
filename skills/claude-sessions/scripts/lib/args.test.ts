@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { command as plans } from "../commands/plans.ts";
 import { command as search } from "../commands/search.ts";
 import { command as sql } from "../commands/sql.ts";

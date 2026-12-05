@@ -1,11 +1,11 @@
-import { test, expect, beforeAll, afterAll } from "bun:test";
+import { test, expect, beforeAll, afterAll } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const BUILD = resolve(import.meta.dir, "build.ts");
-const TEMPLATE = resolve(import.meta.dir, "../assets/template.html");
+const BUILD = resolve(import.meta.dirname, "build.ts");
+const TEMPLATE = resolve(import.meta.dirname, "../assets/template.html");
 
 let dir: string;
 beforeAll(() => {

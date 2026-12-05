@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -257,7 +257,7 @@ describe("modPlan", () => {
     expect(planned).toEqual({
       name: "to-code mod test",
       argv: ["claude", "plugin", "test", "."],
-      cwd: join(import.meta.dir, "../plugins/to-code"),
+      cwd: join(import.meta.dirname, "../plugins/to-code"),
     });
   });
 

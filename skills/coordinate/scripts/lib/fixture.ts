@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe } from "bun:test";
+import { afterAll, beforeAll, describe } from "vitest";
 import { Effect, Layer } from "effect";
 import { spawnGit } from "./git-env.ts";
 import type { StateBackend } from "./config.ts";
@@ -94,7 +94,7 @@ export const removeAfterAll = (): string[] => {
  * The coordinate CLI the CLI tests spawn: `COORDINATE_CLI` when set, else this checkout's.
  */
 export const coordinateCli =
-  process.env.COORDINATE_CLI ?? join(import.meta.dir, "..", "coordinate.ts");
+  process.env.COORDINATE_CLI ?? join(import.meta.dirname, "..", "coordinate.ts");
 
 /**
  * The labels of the `app` domain's coordinator terminal.
@@ -340,7 +340,7 @@ export const cliState = (
   const skillLink = join(state, "home", ".claude", "skills", "coordinate");
   if (!existsSync(skillLink)) {
     mkdirSync(join(skillLink, ".."), { recursive: true });
-    symlinkSync(join(import.meta.dir, "..", ".."), skillLink);
+    symlinkSync(join(import.meta.dirname, "..", ".."), skillLink);
   }
   // Kept across calls: a test may build the environment again for each command.
   if (!existsSync(docs))
@@ -493,7 +493,7 @@ const fakeDocServer = (): string => {
     [
       process.execPath,
       "build",
-      join(import.meta.dir, "herdr-docs-fake.ts"),
+      join(import.meta.dirname, "herdr-docs-fake.ts"),
       "--target",
       "bun",
       "--minify",

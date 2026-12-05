@@ -278,7 +278,7 @@ const main = Effect.gen(function* () {
 
   const inPath = resolve(input);
   const outPath = out ? resolve(out) : inPath.replace(/\.json$/i, "") + ".html";
-  const tplPath = resolve(import.meta.dir, "../assets/template.html");
+  const tplPath = resolve(import.meta.dirname, "../assets/template.html");
   if (!existsSync(tplPath))
     return yield* new BuildIoError({ message: `template missing at ${tplPath}` });
 

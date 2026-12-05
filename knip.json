@@ -7,7 +7,9 @@
     ".claude/references/**"
   ],
   "workspaces": {
-    ".": {},
+    ".": {
+      "entry": ["plugins/coordinate/herdr/src/**/*.test.ts"]
+    },
     "skills/*": {
       "entry": ["scripts/*.ts"],
       "project": ["scripts/**/*.ts"]
@@ -21,5 +23,6 @@
       "project": ["hooks/core/**/*.ts", "pi/**/*.ts"]
     }
   },
-  "ignoreExportsUsedInFile": true
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": ["@effect/vitest"]
 }

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -142,7 +142,7 @@ describe("tokenPlan", () => {
     expect(() => tokenPlan(candidate, accountId, zoneId, catalog, 90, now)).toThrow(message);
   });
 
-  it.each([0, 366, 90.5])("rejects a %p-day lifetime", (days) => {
+  it.each([0, 366, 90.5])("rejects a %s-day lifetime", (days) => {
     expect(() => tokenPlan(config, accountId, zoneId, catalog, days, now)).toThrow(
       /between 1 and 365/,
     );

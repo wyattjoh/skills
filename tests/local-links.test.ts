@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   existsSync,
   lstatSync,
@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { syncLocalLinks } from "../scripts/sync-local-links.ts";
 
-const repositoryRoot = resolve(import.meta.dir, "..");
+const repositoryRoot = resolve(import.meta.dirname, "..");
 const temporaryRoots: string[] = [];
 
 const relativeLinkTarget = (from: string, to: string): string =>

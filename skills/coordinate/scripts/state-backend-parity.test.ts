@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import type { StateBackend } from "./lib/config.ts";
 import { asFileAddresses, backendSandbox, removeAfterAll } from "./lib/fixture.ts";
 

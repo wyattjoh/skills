@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it as test } from "bun:test";
+import { afterAll, describe, expect, it as test } from "vitest";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   createValidationReport,
@@ -8,8 +8,8 @@ import {
   type ValidationReport,
 } from "./validate.ts";
 
-const TESTDATA_DIRECTORY = `${import.meta.dir}/testdata`;
-const VALIDATE_SCRIPT = `${import.meta.dir}/validate.ts`;
+const TESTDATA_DIRECTORY = `${import.meta.dirname}/testdata`;
+const VALIDATE_SCRIPT = `${import.meta.dirname}/validate.ts`;
 
 // The tests below exercise validateMermaid/validateContent, which lazily
 // registers happy-dom's browser globals (including a Window-scoped fetch)
@@ -34,7 +34,7 @@ async function runValidator(paths: string[]): Promise<{
   report: ValidationReport;
 }> {
   const child = Bun.spawn([process.execPath, VALIDATE_SCRIPT, ...paths], {
-    cwd: import.meta.dir,
+    cwd: import.meta.dirname,
     stdout: "pipe",
     stderr: "pipe",
   });

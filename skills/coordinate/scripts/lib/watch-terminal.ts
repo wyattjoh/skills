@@ -423,7 +423,7 @@ export const armWatcher = Effect.fn("armWatcher")(function* (
   const argv = [
     ...(env.COORDINATE_CONFIG ? [envPath!, `COORDINATE_CONFIG=${configPath(env)}`] : []),
     process.execPath,
-    join(import.meta.dir, "..", "coordinate.ts"),
+    join(import.meta.dirname, "..", "coordinate.ts"),
     "watch",
     "--deliver",
     "--domain",

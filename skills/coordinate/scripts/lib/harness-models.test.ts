@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { Effect } from "effect";
 import { Proc } from "./proc.ts";
 import {

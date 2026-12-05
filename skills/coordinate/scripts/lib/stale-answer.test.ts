@@ -1,4 +1,4 @@
-import { afterAll, expect, it } from "bun:test";
+import { afterAll, expect, it } from "vitest";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -36,7 +36,7 @@ const started = async () => {
   );
   await runWith(seedDocument(config, "app", { owned: state, titles: ["Decision"], now: NOW }));
   const env = cliEnv(state, COORDINATOR);
-  const script = join(import.meta.dir, "..", "coordinate.ts");
+  const script = join(import.meta.dirname, "..", "coordinate.ts");
   const run = (...args: string[]) => {
     const result = Bun.spawnSync(["bun", script, ...args, "--domain", "app"], {
       env,

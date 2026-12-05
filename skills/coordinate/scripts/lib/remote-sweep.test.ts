@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { join } from "node:path";
 import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { Effect, Layer } from "effect";

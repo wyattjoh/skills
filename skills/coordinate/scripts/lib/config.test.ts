@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { Effect } from "effect";
 import { DEFAULT_BUILD_OUTPUT, expandHome, resolveConfig } from "./config.ts";
 import { homedir } from "node:os";

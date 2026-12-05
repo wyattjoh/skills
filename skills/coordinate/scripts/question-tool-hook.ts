@@ -49,7 +49,7 @@ export const runQuestionHook = async (
 
   const args = [
     process.execPath,
-    join(import.meta.dir, "coordinate.ts"),
+    join(import.meta.dirname, "coordinate.ts"),
     "ask-check",
     ...questions.flatMap((question) => ["--question", question]),
   ];

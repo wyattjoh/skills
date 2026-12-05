@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { Effect } from "effect";
 import { backlogList, type DocumentedDomain } from "./backlog-list.ts";
 import { addItem, emptyBacklog, updateItem } from "./backlog-store/ops.ts";

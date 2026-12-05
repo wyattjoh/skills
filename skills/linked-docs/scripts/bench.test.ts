@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { Effect } from "effect";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -83,7 +83,7 @@ const request = (type = "choice"): RequestInit => ({
 const endpoint = "https://api.typesafe.ai/v1/systemone";
 describe("HTTP metering", () => {
   test("measures real requests and token usage, excluding public-document calls", async () => {
-    const fake = mock(async () =>
+    const fake = vi.fn(async () =>
       Response.json({ usage: { input_tokens: 123, output_tokens: 7 } }),
     );
     const budget = { used: 0, limit: 2 };
@@ -106,7 +106,7 @@ describe("HTTP metering", () => {
     });
   });
   test("parallel attempts cannot exceed the total HTTP cap", async () => {
-    const fake = mock(async () => Response.json({ usage: { input_tokens: 1, output_tokens: 1 } }));
+    const fake = vi.fn(async () => Response.json({ usage: { input_tokens: 1, output_tokens: 1 } }));
     const meter = meteredFetch({ used: 0, limit: 1 }, fake);
     const outcomes = await Promise.allSettled([
       meter.fetcher(endpoint, request()),
@@ -118,7 +118,7 @@ describe("HTTP metering", () => {
     expect(meter.metrics.calls).toBe(1);
   });
   test("parallel requests obey independent profile quotas as well as the shared cap", async () => {
-    const fake = mock(async () => Response.json({ usage: { input_tokens: 1, output_tokens: 1 } }));
+    const fake = vi.fn(async () => Response.json({ usage: { input_tokens: 1, output_tokens: 1 } }));
     const budget = { used: 0, limit: 10 };
     const profile = { used: 0, limit: 1 };
     const meter = meteredFetch(budget, fake, profile);
@@ -136,7 +136,7 @@ describe("HTTP metering", () => {
     expect(fake).toHaveBeenCalledTimes(2);
   });
   test("HTTP failures consume attempts but unavailable usage stays identifiable", async () => {
-    const fake = mock(async () => new Response("denied", { status: 401 }));
+    const fake = vi.fn(async () => new Response("denied", { status: 401 }));
     const meter = meteredFetch({ used: 0, limit: 2 }, fake);
     expect((await meter.fetcher(endpoint, request())).status).toBe(401);
     expect(meter.metrics.calls).toBe(1);
@@ -171,7 +171,7 @@ const options = async (): Promise<BenchOptions> => {
     apiKey: "test-key",
   };
 };
-const fakeFetch = mock(async (url: string, init: RequestInit): Promise<Response> => {
+const fakeFetch = vi.fn(async (url: string, init: RequestInit): Promise<Response> => {
   if (url !== endpoint)
     return new Response(
       url.endsWith("llms.txt")

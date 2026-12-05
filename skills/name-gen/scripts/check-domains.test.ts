@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Effect, Result } from "effect";
 import { checkBatchEffect, fetchBootstrapEffect } from "./check-domains.ts";
 import { type DomainCheckResult, formatJson, formatTable, parseCli } from "./check-domains.ts";
@@ -121,7 +121,7 @@ describe("formatTable", () => {
   });
 });
 
-afterEach(() => mock.restore());
+afterEach(() => vi.restoreAllMocks());
 
 describe("scoped RDAP requests", () => {
   it("aborts the request after a failed bootstrap body read", async () => {
@@ -138,7 +138,7 @@ describe("scoped RDAP requests", () => {
       },
       { preconnect: fetch.preconnect },
     );
-    spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
+    vi.spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
     const result = await Effect.runPromise(Effect.result(fetchBootstrapEffect()));
     expect(Result.isFailure(result)).toBe(true);
     if (!Result.isFailure(result)) throw new Error("Expected bootstrap failure");
@@ -163,7 +163,7 @@ describe("scoped RDAP requests", () => {
       },
       { preconnect: fetch.preconnect },
     );
-    spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
+    vi.spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
     const result = await Effect.runPromise(
       Effect.result(fetchBootstrapEffect().pipe(Effect.timeout(100))),
     );
@@ -192,7 +192,7 @@ describe("scoped RDAP requests", () => {
       },
       { preconnect: fetch.preconnect },
     );
-    spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
+    vi.spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
     const names = Array.from({ length: 10 }, (_, index) => `fixture${index}`);
     const results = await Effect.runPromise(
       checkBatchEffect(names, ["fixture"]).pipe(Effect.timeout(2000)),

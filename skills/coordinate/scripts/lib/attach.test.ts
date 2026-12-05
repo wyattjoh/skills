@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "vitest";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -688,7 +688,7 @@ eachBackend("coordinate item attach and detach CLI", () => {
     const env = cliEnv(state, COORDINATOR, undefined, {
       t4: handStarted(state, { labels: { "fleet.domain": "app", "fleet.session": SESSION } }),
     });
-    const cli = join(import.meta.dir, "..", "coordinate.ts");
+    const cli = join(import.meta.dirname, "..", "coordinate.ts");
     const run = (args: string[]) => {
       const done = Bun.spawnSync(["bun", cli, "item", ...args], {
         env,

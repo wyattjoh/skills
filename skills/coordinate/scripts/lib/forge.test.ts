@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Layer } from "effect";
@@ -17,7 +17,7 @@ import {
 import { fakeProc, ok, Proc, SpawnError } from "./proc.ts";
 
 const testdata = (name: string) =>
-  readFileSync(join(import.meta.dir, "..", "testdata", name), "utf8");
+  readFileSync(join(import.meta.dirname, "..", "testdata", name), "utf8");
 
 const row = (number: number, headSha: string) =>
   [number, `https://github.com/o/r/pull/${number}`, `feature-${number}`, headSha, "main"].join(

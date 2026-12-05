@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { parseLock, renderClaudeMd, renderLock } from "./generate.ts";
 import type { WorkspaceManifest } from "./manifest.ts";
 

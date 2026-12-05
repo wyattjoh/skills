@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 
 import type { RunOutput, Runner } from "../hooks/core/herdr.ts";
 import { createFleetExtension } from "./index.ts";

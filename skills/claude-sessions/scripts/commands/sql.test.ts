@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDb } from "../lib/db.ts";
 import { sync } from "../lib/ingest.ts";
 import { mkdtemp, rm } from "node:fs/promises";

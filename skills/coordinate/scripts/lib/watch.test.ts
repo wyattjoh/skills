@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "vitest";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
@@ -149,7 +149,7 @@ describe("dialogKind", () => {
   // transcript captures, hand-labelled. The matcher was written against them, so they are a
   // regression fixture rather than a measure of accuracy.
   const fixtures = JSON.parse(
-    readFileSync(join(import.meta.dir, "..", "testdata", "dialog-screens.json"), "utf8"),
+    readFileSync(join(import.meta.dirname, "..", "testdata", "dialog-screens.json"), "utf8"),
   ) as { id: string; label: string; screen: string }[];
   const idle = ["✻ Worked for 22s · done 7:28 PM", "❯", "  ⏵⏵ auto mode on (shift+tab to cycle)"];
   const filler = Array.from({ length: 15 }, (_, index) => `  ⎿  step ${index + 1} done`);
@@ -2305,7 +2305,7 @@ eachBackend("watch --follow (CLI)", () => {
     await runWith(itemUpdate(config, "app", update("i2", { due: "2999-12-01" })));
     await runWith(itemUpdate(config, "app", ask("Which login provider?")));
     const env = cliEnv(state, { "fleet.role": "coordinator", "fleet.domain": "app" });
-    const cli = join(import.meta.dir, "..", "coordinate.ts");
+    const cli = join(import.meta.dirname, "..", "coordinate.ts");
     const child = Bun.spawn(
       ["bun", cli, "watch", "--follow", "--domain", "app", "--interval", "0.05"],
       { env, stdout: "pipe", stderr: "pipe" },

@@ -627,7 +627,7 @@ const normalizeArgs = (args: readonly string[]) =>
   );
 
 /** The skill folder this CLI runs from (Bun reports its real path, not the link). */
-const SKILL_DIR = join(import.meta.dir, "..");
+const SKILL_DIR = join(import.meta.dirname, "..");
 
 const startCommand = Command.make(
   "start",

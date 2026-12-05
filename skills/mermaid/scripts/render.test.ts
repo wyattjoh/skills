@@ -1,4 +1,4 @@
-import { describe, it as test, expect } from "bun:test";
+import { describe, it as test, expect } from "vitest";
 import { generateHtml } from "./render.ts";
 
 describe("generateHtml", () => {

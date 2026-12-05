@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -603,7 +603,7 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
 
   // The coordinate CLI as the run's coordinator, without the --domain flag run.cli appends.
   const coordinate = (args: readonly string[], timeoutMs = 60_000) => {
-    const done = Bun.spawnSync(["bun", join(import.meta.dir, "coordinate.ts"), ...args], {
+    const done = Bun.spawnSync(["bun", join(import.meta.dirname, "coordinate.ts"), ...args], {
       env: run?.env ?? {},
       stdout: "pipe",
       stderr: "pipe",

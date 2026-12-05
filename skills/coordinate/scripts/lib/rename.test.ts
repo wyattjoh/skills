@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -299,7 +299,7 @@ describe("backlog rename", () => {
 
 // On herdr-doc the home is this machine: rename refuses anywhere else (state-backend-rename.test.ts).
 eachBackend("coordinate backlog rename (CLI)", (backend) => {
-  const cli = join(import.meta.dir, "..", "coordinate.ts");
+  const cli = join(import.meta.dirname, "..", "coordinate.ts");
   const spawn = (env: Record<string, string>, args: string[]) => {
     const done = Bun.spawnSync(["bun", cli, ...args], {
       env,

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Fetch } from "@typesafe-ai/sdk";
 import { openDb } from "../db.ts";
 import { judgeRows } from "./client.ts";

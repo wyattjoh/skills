@@ -1,4 +1,4 @@
-import { afterAll, expect, it } from "bun:test";
+import { afterAll, expect, it } from "vitest";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -13,7 +13,7 @@ afterAll(() => {
   for (const path of made) rmSync(path, { recursive: true, force: true });
 });
 
-const cli = join(import.meta.dir, "..", "coordinate.ts");
+const cli = join(import.meta.dirname, "..", "coordinate.ts");
 const COORDINATOR = { "fleet.role": "coordinator", "fleet.domain": "app" };
 const BANNER = "watcher for app is down; arm it (coordinate watch --arm)\n";
 const self = { address: "t1", state: "live", name: "coord" };

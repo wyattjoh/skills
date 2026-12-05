@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { BunServices } from "@effect/platform-bun";
 import { Effect } from "effect";
 import { makeLocalShell, shellQuote } from "./remote.ts";

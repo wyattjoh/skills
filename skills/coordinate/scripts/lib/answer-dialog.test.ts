@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect, it } from "vitest";
 import { Effect } from "effect";
 import { answerDialog, chooseQuestionOption, questionOptions } from "./answer-dialog.ts";
 

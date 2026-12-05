@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "vitest";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -580,7 +580,7 @@ eachBackend("coordinate CLI Markdown flags", () => {
       }).layer,
     );
     const env = cliEnv(state, { "fleet.role": "coordinator", "fleet.domain": "app" });
-    const script = join(import.meta.dir, "..", "coordinate.ts");
+    const script = join(import.meta.dirname, "..", "coordinate.ts");
     const run = (...args: string[]) => {
       const done = Bun.spawnSync(["bun", script, ...args, "--domain", "app"], {
         env,

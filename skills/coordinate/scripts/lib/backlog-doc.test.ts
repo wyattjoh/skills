@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "vitest";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -551,7 +551,7 @@ describe("finding promote", () => {
     [false, "f1 is already acted"],
     [true, "f1 is already dismissed"],
   ])(
-    "refuses a closed finding (dismissed %p) before checking the title",
+    "refuses a closed finding (dismissed %s) before checking the title",
     async (dismissed, message) => {
       const { cfg, path } = await started();
       await runWith(findingAdd(cfg, "app", finding({})));
@@ -1372,7 +1372,7 @@ eachBackend("backlog policies (CLI)", () => {
   it("adds, lists, replaces and removes policies by id, refusing unknown ids", async () => {
     const { state } = await started((made) => cliState(made));
     const env = cliEnv(state, COORDINATOR);
-    const script = join(import.meta.dir, "..", "coordinate.ts");
+    const script = join(import.meta.dirname, "..", "coordinate.ts");
     const run = (args: string[]) => {
       const result = Bun.spawnSync(["bun", script, ...args], {
         env,
@@ -1463,7 +1463,7 @@ eachBackend("retros (CLI)", () => {
       }),
     );
     const env = cliEnv(state, COORDINATOR);
-    const script = join(import.meta.dir, "..", "coordinate.ts");
+    const script = join(import.meta.dirname, "..", "coordinate.ts");
     const run = (args: string[]) => {
       const result = Bun.spawnSync(["bun", script, ...args], {
         env,
@@ -1877,7 +1877,7 @@ describe("retention", () => {
 
 describe("backlog-store", () => {
   it("imports only files inside its own folder", () => {
-    const folder = join(import.meta.dir, "backlog-store");
+    const folder = join(import.meta.dirname, "backlog-store");
     const specifiers = readdirSync(folder)
       .toSorted()
       .flatMap((name) =>
@@ -1888,7 +1888,7 @@ describe("backlog-store", () => {
         ].map((match) => `${name}: ${match[1]}`),
       );
     expect(specifiers).toEqual([
-      "asks.test.ts: bun:test",
+      "asks.test.ts: vitest",
       "asks.test.ts: ./ops.ts",
       "asks.test.ts: ./ops.ts",
       "asks.test.ts: ./schema.ts",
@@ -1932,7 +1932,7 @@ eachBackend("coordinate CLI", () => {
   it("exits 1 with the reason on invalid input, and 0 for backlog show --json", async () => {
     const { state } = await started((made) => cliState(made));
     const env = cliEnv(state, COORDINATOR);
-    const script = join(import.meta.dir, "..", "coordinate.ts");
+    const script = join(import.meta.dirname, "..", "coordinate.ts");
     const before = stateSnapshot(state, APP);
     const refused = Bun.spawnSync(["bun", script, "item", "add", "", "--domain", "app"], {
       env,
@@ -1958,7 +1958,7 @@ eachBackend("coordinate CLI", () => {
     const { state, cfg } = await started((made) => cliState(made));
     await runWith(itemAdd(cfg, "app", { title: "fix login", json: false, now: NOW }));
     const env = cliEnv(state, COORDINATOR);
-    const script = join(import.meta.dir, "..", "coordinate.ts");
+    const script = join(import.meta.dirname, "..", "coordinate.ts");
     const run = (args: string[]) => {
       const result = Bun.spawnSync(["bun", script, ...args], {
         env,
@@ -2009,7 +2009,7 @@ eachBackend("coordinate CLI", () => {
     const { cfg, state } = await started((made) => cliState(made));
     await runWith(itemAdd(cfg, "app", { title: "a", json: false, now: NOW }));
     const env = cliEnv(state, COORDINATOR);
-    const script = join(import.meta.dir, "..", "coordinate.ts");
+    const script = join(import.meta.dirname, "..", "coordinate.ts");
     const run = (args: string[]) =>
       Bun.spawnSync(["bun", script, "item", "update", "i1", "--domain", "app", ...args], {
         env,
@@ -2076,7 +2076,7 @@ eachBackend("coordinate CLI", () => {
   }, 30_000);
 });
 
-const cli = join(import.meta.dir, "..", "coordinate.ts");
+const cli = join(import.meta.dirname, "..", "coordinate.ts");
 const spawn = (env: Record<string, string>, args: string[]) => {
   const done = Bun.spawnSync(["bun", cli, ...args], {
     env,

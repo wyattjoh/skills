@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { Effect, Option } from "effect";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -220,7 +220,7 @@ const network = async (
 
 describe("HTTP and cache boundary", () => {
   test("caches public documents and recovers from corrupt cache", async () => {
-    const fetcher = mock(async () => new Response("# Docs\n- [Tools](tools.md)"));
+    const fetcher = vi.fn(async () => new Response("# Docs\n- [Tools](tools.md)"));
     const { services, metrics, cache } = await network(fetcher);
     expect((await Effect.runPromise(services.document(index))).text).toContain("Tools");
     await Effect.runPromise(services.document(index));
@@ -232,7 +232,7 @@ describe("HTTP and cache boundary", () => {
   });
 
   test("expired cache is refetched and same-origin relative redirects resolve correctly", async () => {
-    const fetcher = mock(async (url: string) =>
+    const fetcher = vi.fn(async (url: string) =>
       url === index
         ? new Response(null, { status: 302, headers: { Location: "./index.md" } })
         : new Response("# Fresh index"),
@@ -281,7 +281,7 @@ describe("HTTP and cache boundary", () => {
   });
 
   test("refresh bypasses cached documents", async () => {
-    const fetcher = mock(async () => new Response("doc"));
+    const fetcher = vi.fn(async () => new Response("doc"));
     const { services } = await network(fetcher, true);
     await Effect.runPromise(services.document(index));
     await Effect.runPromise(services.document(index));
@@ -289,7 +289,7 @@ describe("HTTP and cache boundary", () => {
   });
 
   test("resolves redirects but blocks cross-origin targets before fetching them", async () => {
-    const fetcher = mock(
+    const fetcher = vi.fn(
       async () =>
         new Response(null, {
           status: 302,
@@ -308,7 +308,7 @@ describe("HTTP and cache boundary", () => {
   });
 
   test("rejects HTML and oversized responses", async () => {
-    const fetcher = mock(
+    const fetcher = vi.fn(
       async () => new Response("<html>login</html>", { headers: { "Content-Type": "text/html" } }),
     );
     const { services } = await network(fetcher);
@@ -321,7 +321,7 @@ describe("HTTP and cache boundary", () => {
 
   test("sends the current HTTP contract and records usage, never keys in request bodies", async () => {
     let input: RequestInit | undefined;
-    const fetcher = mock(async (_url: string, init: RequestInit) => {
+    const fetcher = vi.fn(async (_url: string, init: RequestInit) => {
       input = init;
       return Response.json({
         answers: { result: { type: "choice", probabilities: { a: 0.7, b: 0.3 } } },
@@ -353,7 +353,7 @@ describe("HTTP and cache boundary", () => {
   });
 
   test("bounds model calls and JSON request size before issuing requests", async () => {
-    const fetcher = mock(async () =>
+    const fetcher = vi.fn(async () =>
       Response.json({ answers: { result: { type: "choice", probabilities: { a: 1 } } } }),
     );
     const { services } = await network(fetcher, false, 1);

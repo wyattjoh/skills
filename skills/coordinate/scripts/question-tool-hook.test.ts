@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { questionsFromHookInput, runQuestionHook } from "./question-tool-hook.ts";
 
 test("reads each AskUserQuestion question from a Claude PreToolUse payload", () => {

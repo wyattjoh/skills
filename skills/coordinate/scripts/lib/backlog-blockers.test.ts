@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "vitest";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -277,7 +277,7 @@ eachBackend("coordinate item update --blocked-by", () => {
     await runWith(seedDocument(cfg, "app", { owned: state, titles: ["Ship login"], now: NOW }));
     await runWith(seedDocument(cfg, "ops", { owned: state, titles: ["Migrate db"], now: NOW }));
     const env = cliEnv(state, { "fleet.role": "coordinator", "fleet.domain": "app" });
-    const script = join(import.meta.dir, "..", "coordinate.ts");
+    const script = join(import.meta.dirname, "..", "coordinate.ts");
     const run = (...args: string[]) => {
       const done = Bun.spawnSync(["bun", script, ...args], {
         env,

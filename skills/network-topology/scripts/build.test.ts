@@ -1,13 +1,13 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Effect, Result } from "effect";
 import { buildPage, resolveGrid, scriptJson, TopologyError, type Topology } from "./build.ts";
 
-const BUILD = resolve(import.meta.dir, "build.ts");
-const TEMPLATE = readFileSync(resolve(import.meta.dir, "../assets/template.html"), "utf8");
-const EXAMPLE = resolve(import.meta.dir, "testdata/homelab.topology.json");
+const BUILD = resolve(import.meta.dirname, "build.ts");
+const TEMPLATE = readFileSync(resolve(import.meta.dirname, "../assets/template.html"), "utf8");
+const EXAMPLE = resolve(import.meta.dirname, "testdata/homelab.topology.json");
 
 const base = {
   title: "T",
