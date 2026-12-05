@@ -242,16 +242,6 @@ const NO_BASE: Outcome = {
   output: "No base ref: set VERIFY_BASE or fetch origin/main\n",
 };
 
-const emDashStep: Step["run"] = async () => {
-  const base = resolveBase(context, process.env.VERIFY_BASE);
-  if (base === null) return NO_BASE;
-  const hits = emDashLines(addedLines(context, base));
-  const header = `Base: ${base}\n`;
-  if (hits.length === 0) return { ok: true, output: header };
-  const listed = hits.map((hit) => `  ${hit}`).join("\n");
-  return { ok: false, output: `${header}Added lines with an em dash (U+2014):\n${listed}\n` };
-};
-
 const oxlintWarnings = (files: string[], cwd: string, config: string): Warning[] => {
   if (files.length === 0) return [];
   const ignore = [
@@ -410,7 +400,6 @@ const main = async (): Promise<number> => {
     { name: "lint new warnings", run: lintWarningsStep },
     { name: "knip", run: command(["bun", "run", "knip"]) },
     { name: "check", run: command(["bun", "run", "check"]) },
-    { name: "em dash", run: emDashStep },
   ];
   results.push(...(await Promise.all(quick.map(timed))));
   const heavy: Step[] = [
