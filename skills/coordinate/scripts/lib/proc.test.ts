@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "vitest";
+import { afterAll, expect, it } from "@effect/vitest";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -19,43 +19,49 @@ program(join(onPath, "hc"), "path-hc");
 const baked = join(dir, "baked-hc");
 program(baked, "baked-hc");
 
-const stdout = async (env: Record<string, string>) =>
-  (await Effect.runPromise(realProc(process.env).run(["hc", "server", "status"], { env }))).stdout;
+const stdout = (env: Record<string, string>) =>
+  Effect.map(realProc(process.env).run(["hc", "server", "status"], { env }), (ran) => ran.stdout);
 
-test("runs hc from PATH when COORDINATE_HC is unset", async () => {
-  expect(await stdout({ PATH: `${onPath}:/usr/bin:/bin` })).toBe("path-hc server status");
-});
+it.effect("runs hc from PATH when COORDINATE_HC is unset", () =>
+  Effect.gen(function* () {
+    expect(yield* stdout({ PATH: `${onPath}:/usr/bin:/bin` })).toBe("path-hc server status");
+  }),
+);
 
-test("runs the hc COORDINATE_HC names, with the same arguments", async () => {
-  expect(await stdout({ PATH: `${onPath}:/usr/bin:/bin`, COORDINATE_HC: baked })).toBe(
-    "baked-hc server status",
-  );
-});
+it.effect("runs the hc COORDINATE_HC names, with the same arguments", () =>
+  Effect.gen(function* () {
+    expect(yield* stdout({ PATH: `${onPath}:/usr/bin:/bin`, COORDINATE_HC: baked })).toBe(
+      "baked-hc server status",
+    );
+  }),
+);
 
-test("leaves other programs alone when COORDINATE_HC is set", async () => {
-  const ran = await Effect.runPromise(
-    realProc(process.env).run(["sh", "-c", "printf ok"], {
+it.effect("leaves other programs alone when COORDINATE_HC is set", () =>
+  Effect.gen(function* () {
+    const ran = yield* realProc(process.env).run(["sh", "-c", "printf ok"], {
       env: { PATH: "/usr/bin:/bin", COORDINATE_HC: baked },
-    }),
-  );
-  expect(ran.stdout).toBe("ok");
-});
+    });
+    expect(ran.stdout).toBe("ok");
+  }),
+);
 
-test("marks a program killed at its timeout as timed out", async () => {
-  const error = await Effect.runPromise(
-    Effect.flip(
+it.effect("marks a program killed at its timeout as timed out", () =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(
       realProc(process.env).run(["sleep", "5"], { timeoutMs: 100, env: { PATH: "/usr/bin:/bin" } }),
-    ),
-  );
-  expect({ message: error.message, timedOut: error.timedOut }).toEqual({
-    message: "sleep timed out after 0.1s",
-    timedOut: true,
-  });
-});
+    );
+    expect({ message: error.message, timedOut: error.timedOut }).toEqual({
+      message: "sleep timed out after 0.1s",
+      timedOut: true,
+    });
+  }),
+);
 
-test("leaves a program that cannot start unmarked", async () => {
-  const error = await Effect.runPromise(
-    Effect.flip(realProc(process.env).run(["coordinate-no-such-program"], { env: { PATH: dir } })),
-  );
-  expect(error.timedOut).toBe(undefined);
-});
+it.effect("leaves a program that cannot start unmarked", () =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(
+      realProc(process.env).run(["coordinate-no-such-program"], { env: { PATH: dir } }),
+    );
+    expect(error.timedOut).toBe(undefined);
+  }),
+);

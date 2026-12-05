@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "@effect/vitest";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -12,7 +12,7 @@ import {
   showBacklog,
 } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
-import { failureOf, runWith, tempDir } from "./fixture.ts";
+import { tempDir, withProc, failureIn } from "./fixture.ts";
 import { endDelegate } from "./lifecycle.ts";
 import { fakeProc, ok, type RunOutput } from "./proc.ts";
 import { domainStatus } from "./status.ts";
@@ -62,21 +62,20 @@ const ref = (name: string, session: string) => ({
  * A state dir with item i1 "fix login" delegated to the given refs (name, session pairs), and a
  * second, open item i2.
  */
-const setup = async (refs: Array<[string, string]>) => {
-  const state = tempDir();
-  dirs.push(state);
-  const cfg = await Effect.runPromise(
-    resolveConfig({ backlog_dir: join(state, "md"), state_dir: state }, "/c"),
-  );
-  await runWith(createDocument(cfg, "app"));
-  await runWith(itemAdd(cfg, "app", { title: "fix login", json: false, now: NOW }));
-  await runWith(itemAdd(cfg, "app", { title: "other", json: false, now: NOW }));
-  for (const [name, session] of refs)
-    await runWith(recordDelegate(cfg, "app", { id: "i1", ref: ref(name, session) }));
-  const path = join(state, "backlogs", "app.json");
-  const item = () => JSON.parse(readFileSync(path, "utf8")).items[0];
-  return { state, cfg, item };
-};
+const setup = (refs: Array<[string, string]>) =>
+  Effect.gen(function* () {
+    const state = tempDir();
+    dirs.push(state);
+    const cfg = yield* resolveConfig({ backlog_dir: join(state, "md"), state_dir: state }, "/c");
+    yield* withProc(createDocument(cfg, "app"));
+    yield* withProc(itemAdd(cfg, "app", { title: "fix login", json: false, now: NOW }));
+    yield* withProc(itemAdd(cfg, "app", { title: "other", json: false, now: NOW }));
+    for (const [name, session] of refs)
+      yield* withProc(recordDelegate(cfg, "app", { id: "i1", ref: ref(name, session) }));
+    const path = join(state, "backlogs", "app.json");
+    const item = () => JSON.parse(readFileSync(path, "utf8")).items[0];
+    return { state, cfg, item };
+  });
 
 /**
  * hc answers: `live` maps each live terminal address to its session; fix-a is t2.
@@ -119,139 +118,166 @@ const ENDED = [
 const endedLines = (state: string): string[] => ENDED.map((line) => line.replace("STATE", state));
 
 describe("end of a retro delegate", () => {
-  it("marks its running retro done and leaves every item alone", async () => {
-    const { state, cfg } = await setup([]);
-    await runWith(
-      recordRetro(cfg, "app", {
-        item: "i1",
-        session: undefined,
-        reason: "manual",
-        ref: ref("fix-a", "s-1"),
-        now: NOW,
-      }),
-    );
-    const before = (await runWith(readDocument(cfg, "app"))).backlog.items;
-    const fake = fakeProc(answers({ t2: "s-1" }));
-    expect(await runWith(endDelegate(cfg, "fix-a", false, "parked"), fake.layer)).toEqual([
-      ...endedLines(state),
-      "retro r1 done",
-      "--item-status ignored: fix-a is not filed under a delegated item",
-    ]);
-    const { backlog } = await runWith(readDocument(cfg, "app"));
-    expect(backlog.items).toEqual(before);
-    expect(
-      backlog.retros?.map((retro) => [retro.id, retro.status, retro.closedAt === null]),
-    ).toEqual([["r1", "done", false]]);
-  });
+  it.effect("marks its running retro done and leaves every item alone", () =>
+    Effect.gen(function* () {
+      const { state, cfg } = yield* setup([]);
+      yield* withProc(
+        recordRetro(cfg, "app", {
+          item: "i1",
+          session: undefined,
+          reason: "manual",
+          ref: ref("fix-a", "s-1"),
+          now: NOW,
+        }),
+      );
+      const before = (yield* withProc(readDocument(cfg, "app"))).backlog.items;
+      const fake = fakeProc(answers({ t2: "s-1" }));
+      expect(yield* withProc(endDelegate(cfg, "fix-a", false, "parked"), fake.layer)).toEqual([
+        ...endedLines(state),
+        "retro r1 done",
+        "--item-status ignored: fix-a is not filed under a delegated item",
+      ]);
+      const { backlog } = yield* withProc(readDocument(cfg, "app"));
+      expect(backlog.items).toEqual(before);
+      expect(
+        backlog.retros?.map((retro) => [retro.id, retro.status, retro.closedAt === null]),
+      ).toEqual([["r1", "done", false]]);
+    }),
+  );
 });
 
 describe("end of an item's last delegate", () => {
-  it("prints the next-status hint when no --item-status is given", async () => {
-    const { state, cfg, item } = await setup([["fix-a", "s-1"]]);
-    const fake = fakeProc(answers({ t2: "s-1" }));
-    expect(await runWith(endDelegate(cfg, "fix-a", false), fake.layer)).toEqual([
-      ...endedLines(state),
-      "i1 is still delegated with no live delegate; set its next status (coordinate item update i1 --status ...)",
-    ]);
-    expect(item().status).toBe("delegated");
-  });
+  it.effect("prints the next-status hint when no --item-status is given", () =>
+    Effect.gen(function* () {
+      const { state, cfg, item } = yield* setup([["fix-a", "s-1"]]);
+      const fake = fakeProc(answers({ t2: "s-1" }));
+      expect(yield* withProc(endDelegate(cfg, "fix-a", false), fake.layer)).toEqual([
+        ...endedLines(state),
+        "i1 is still delegated with no live delegate; set its next status (coordinate item update i1 --status ...)",
+      ]);
+      expect(item().status).toBe("delegated");
+    }),
+  );
 
-  it("sets the item's status with --item-status", async () => {
-    const { state, cfg, item } = await setup([["fix-a", "s-1"]]);
-    const fake = fakeProc(answers({ t2: "s-1" }));
-    expect(await runWith(endDelegate(cfg, "fix-a", false, "parked"), fake.layer)).toEqual([
-      ...endedLines(state),
-      "updated i1 [parked] fix login",
-    ]);
-    expect([item().status, item().delegates.length]).toEqual(["parked", 1]);
-  });
+  it.effect("sets the item's status with --item-status", () =>
+    Effect.gen(function* () {
+      const { state, cfg, item } = yield* setup([["fix-a", "s-1"]]);
+      const fake = fakeProc(answers({ t2: "s-1" }));
+      expect(yield* withProc(endDelegate(cfg, "fix-a", false, "parked"), fake.layer)).toEqual([
+        ...endedLines(state),
+        "updated i1 [parked] fix login",
+      ]);
+      expect([item().status, item().delegates.length]).toEqual(["parked", 1]);
+    }),
+  );
 
-  it("applies --item-status to a delegate filed under a waiting-user item", async () => {
-    const { state, cfg, item } = await setup([["fix-a", "s-1"]]);
-    await runWith(
-      itemUpdate(cfg, "app", updateItem("i1", { status: "waiting-user", ask: "Proceed?" })),
-    );
-    const fake = fakeProc(answers({ t2: "s-1" }));
-    expect(await runWith(endDelegate(cfg, "fix-a", false, "building"), fake.layer)).toEqual([
-      ...endedLines(state),
-      "updated i1 [building] fix login",
-    ]);
-    expect(item().status).toBe("building");
-  });
+  it.effect("applies --item-status to a delegate filed under a waiting-user item", () =>
+    Effect.gen(function* () {
+      const { state, cfg, item } = yield* setup([["fix-a", "s-1"]]);
+      yield* withProc(
+        itemUpdate(cfg, "app", updateItem("i1", { status: "waiting-user", ask: "Proceed?" })),
+      );
+      const fake = fakeProc(answers({ t2: "s-1" }));
+      expect(yield* withProc(endDelegate(cfg, "fix-a", false, "building"), fake.layer)).toEqual([
+        ...endedLines(state),
+        "updated i1 [building] fix login",
+      ]);
+      expect(item().status).toBe("building");
+    }),
+  );
 
-  it("ends a waiting-user delegate without calling the item delegated", async () => {
-    const { state, cfg, item } = await setup([["fix-a", "s-1"]]);
-    await runWith(
-      itemUpdate(cfg, "app", updateItem("i1", { status: "waiting-user", ask: "Proceed?" })),
-    );
-    const fake = fakeProc(answers({ t2: "s-1" }));
-    expect(await runWith(endDelegate(cfg, "fix-a", false), fake.layer)).toEqual(endedLines(state));
-    expect(item().status).toBe("waiting-user");
-  });
+  it.effect("ends a waiting-user delegate without calling the item delegated", () =>
+    Effect.gen(function* () {
+      const { state, cfg, item } = yield* setup([["fix-a", "s-1"]]);
+      yield* withProc(
+        itemUpdate(cfg, "app", updateItem("i1", { status: "waiting-user", ask: "Proceed?" })),
+      );
+      const fake = fakeProc(answers({ t2: "s-1" }));
+      expect(yield* withProc(endDelegate(cfg, "fix-a", false), fake.layer)).toEqual(
+        endedLines(state),
+      );
+      expect(item().status).toBe("waiting-user");
+    }),
+  );
 
-  it("leaves the item alone, with no hint, while another delegate lives", async () => {
-    const { state, cfg, item } = await setup([
-      ["fix-a", "s-1"],
-      ["fix-b", "s-2"],
-    ]);
-    const fake = fakeProc(answers({ t2: "s-1", t3: "s-2" }));
-    expect(await runWith(endDelegate(cfg, "fix-a", false, "parked"), fake.layer)).toEqual(
-      endedLines(state),
-    );
-    expect(item().status).toBe("delegated");
-  });
+  it.effect("leaves the item alone, with no hint, while another delegate lives", () =>
+    Effect.gen(function* () {
+      const { state, cfg, item } = yield* setup([
+        ["fix-a", "s-1"],
+        ["fix-b", "s-2"],
+      ]);
+      const fake = fakeProc(answers({ t2: "s-1", t3: "s-2" }));
+      expect(yield* withProc(endDelegate(cfg, "fix-a", false, "parked"), fake.layer)).toEqual(
+        endedLines(state),
+      );
+      expect(item().status).toBe("delegated");
+    }),
+  );
 
-  it("refuses a status the item cannot take before ending anything", async () => {
-    const { state, cfg, item } = await setup([["fix-a", "s-1"]]);
-    const fake = fakeProc(answers({ t2: "s-1" }));
-    const closed = await failureOf(endDelegate(cfg, "fix-a", false, "done"), fake.layer);
-    expect(messageOf(closed)).toBe(
-      "--item-status done is not one of waiting-user, building, in-review, open, parked; close an item with coordinate item close",
-    );
-    const waiting = await failureOf(endDelegate(cfg, "fix-a", false, "waiting-user"), fake.layer);
-    expect(messageOf(waiting)).toBe(
-      "i1 cannot wait on the user without an ask (--ask) or a decision naming the pending integration (--decided)",
-    );
-    expect(item().status).toBe("delegated");
-    expect(existsSync(join(state, "ended"))).toBe(false);
-    expect(fake.calls.filter((call) => call.argv[1] === "kill")).toEqual([]);
-  });
+  it.effect("refuses a status the item cannot take before ending anything", () =>
+    Effect.gen(function* () {
+      const { state, cfg, item } = yield* setup([["fix-a", "s-1"]]);
+      const fake = fakeProc(answers({ t2: "s-1" }));
+      const closed = yield* failureIn(endDelegate(cfg, "fix-a", false, "done"), fake.layer);
+      expect(messageOf(closed)).toBe(
+        "--item-status done is not one of waiting-user, building, in-review, open, parked; close an item with coordinate item close",
+      );
+      const waiting = yield* failureIn(
+        endDelegate(cfg, "fix-a", false, "waiting-user"),
+        fake.layer,
+      );
+      expect(messageOf(waiting)).toBe(
+        "i1 cannot wait on the user without an ask (--ask) or a decision naming the pending integration (--decided)",
+      );
+      expect(item().status).toBe("delegated");
+      expect(existsSync(join(state, "ended"))).toBe(false);
+      expect(fake.calls.filter((call) => call.argv[1] === "kill")).toEqual([]);
+    }),
+  );
 
-  it("says an unfiled delegate's --item-status was ignored", async () => {
-    const { state, cfg } = await setup([]);
-    const fake = fakeProc(answers({ t2: "s-1" }));
-    expect(await runWith(endDelegate(cfg, "fix-a", false, "parked"), fake.layer)).toEqual([
-      ...endedLines(state),
-      "--item-status ignored: fix-a is not filed under a delegated item",
-    ]);
-  });
+  it.effect("says an unfiled delegate's --item-status was ignored", () =>
+    Effect.gen(function* () {
+      const { state, cfg } = yield* setup([]);
+      const fake = fakeProc(answers({ t2: "s-1" }));
+      expect(yield* withProc(endDelegate(cfg, "fix-a", false, "parked"), fake.layer)).toEqual([
+        ...endedLines(state),
+        "--item-status ignored: fix-a is not filed under a delegated item",
+      ]);
+    }),
+  );
 });
 
 describe("delegated items with no live delegate", () => {
-  it("status lists each as a coordinator step, and backlog show marks it", async () => {
-    const { cfg } = await setup([["fix-a", "s-1"]]);
-    const fake = fakeProc(answers({}));
-    expect(await runWith(domainStatus(cfg, "app", false, Date.parse(NOW)), fake.layer)).toEqual([
-      "app: 0 live delegates, 0 ended",
-      "  i1 delegated, no live delegate · fix login · next: coordinator: set its next status",
-    ]);
-    const shown = await runWith(showBacklog(cfg, "app", false), fake.layer);
-    expect(shown[0]?.split("\n").filter((line) => line.startsWith("- i"))).toEqual([
-      "- i1 [delegated, none live] fix login",
-      "- i2 [open] other",
-    ]);
-  });
+  it.effect("status lists each as a coordinator step, and backlog show marks it", () =>
+    Effect.gen(function* () {
+      const { cfg } = yield* setup([["fix-a", "s-1"]]);
+      const fake = fakeProc(answers({}));
+      expect(yield* withProc(domainStatus(cfg, "app", false, Date.parse(NOW)), fake.layer)).toEqual(
+        [
+          "app: 0 live delegates, 0 ended",
+          "  i1 delegated, no live delegate · fix login · next: coordinator: set its next status",
+        ],
+      );
+      const shown = yield* withProc(showBacklog(cfg, "app", false), fake.layer);
+      expect(shown[0]?.split("\n").filter((line) => line.startsWith("- i"))).toEqual([
+        "- i1 [delegated, none live] fix login",
+        "- i2 [open] other",
+      ]);
+    }),
+  );
 
-  it("flags nothing while a delegate is live", async () => {
-    const { cfg } = await setup([["fix-a", "s-1"]]);
-    const fake = fakeProc(answers({ t5: "s-1" }));
-    const lines = await runWith(domainStatus(cfg, "app", false, Date.parse(NOW)), fake.layer);
-    expect(lines.length).toBe(2);
-    expect(lines[0]).toBe("app: 1 live delegates, 0 ended");
-    const shown = await runWith(showBacklog(cfg, "app", false), fake.layer);
-    expect(shown[0]?.split("\n").filter((line) => line.startsWith("- i"))).toEqual([
-      "- i1 [delegated] fix login",
-      "- i2 [open] other",
-    ]);
-  });
+  it.effect("flags nothing while a delegate is live", () =>
+    Effect.gen(function* () {
+      const { cfg } = yield* setup([["fix-a", "s-1"]]);
+      const fake = fakeProc(answers({ t5: "s-1" }));
+      const lines = yield* withProc(domainStatus(cfg, "app", false, Date.parse(NOW)), fake.layer);
+      expect(lines.length).toBe(2);
+      expect(lines[0]).toBe("app: 1 live delegates, 0 ended");
+      const shown = yield* withProc(showBacklog(cfg, "app", false), fake.layer);
+      expect(shown[0]?.split("\n").filter((line) => line.startsWith("- i"))).toEqual([
+        "- i1 [delegated] fix login",
+        "- i2 [open] other",
+      ]);
+    }),
+  );
 });

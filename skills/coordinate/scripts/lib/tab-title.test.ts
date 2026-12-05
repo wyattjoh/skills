@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { runWith } from "./fixture.ts";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { withProc } from "./fixture.ts";
 import { fakeProc, ok } from "./proc.ts";
 import { coordinatorTabTitle, renameCoordinatorTab, shortFocus } from "./tab-title.ts";
 
@@ -30,44 +31,50 @@ const coordinator = (address: string, domain: string, tab: string) =>
   });
 
 describe("renameCoordinatorTab", () => {
-  it("renames this terminal's tab when it is the domain's coordinator", async () => {
-    const fake = fakeProc((argv) =>
-      argv[1] === "get" ? ok(coordinator("t1", "app", "tb1")) : ok(""),
-    );
-    expect(await runWith(renameCoordinatorTab("app", "Fix login", "t1"), fake.layer)).toEqual({
-      tab: "tb1",
-      title: "App · Fix login",
-    });
-    expect(fake.calls.map((call) => call.argv)).toEqual([
-      ["hc", "get", "t1", "--json"],
-      ["herdr-app", "do", "tab.rename", JSON.stringify({ id: "tb1", name: "App · Fix login" })],
-    ]);
-  });
+  it.effect("renames this terminal's tab when it is the domain's coordinator", () =>
+    Effect.gen(function* () {
+      const fake = fakeProc((argv) =>
+        argv[1] === "get" ? ok(coordinator("t1", "app", "tb1")) : ok(""),
+      );
+      expect(yield* withProc(renameCoordinatorTab("app", "Fix login", "t1"), fake.layer)).toEqual({
+        tab: "tb1",
+        title: "App · Fix login",
+      });
+      expect(fake.calls.map((call) => call.argv)).toEqual([
+        ["hc", "get", "t1", "--json"],
+        ["herdr-app", "do", "tab.rename", JSON.stringify({ id: "tb1", name: "App · Fix login" })],
+      ]);
+    }),
+  );
 
-  it("finds the domain's local coordinator from outside its terminal", async () => {
-    const fake = fakeProc((argv) => {
-      if (argv[1] === "ls")
-        return ok(
-          JSON.stringify({
-            terminals: [
-              { address: "fake-remote/t4", state: "live" },
-              { address: "t7", state: "live" },
-            ],
-          }),
-        );
-      if (argv[1] === "get" && argv[2] === "t7") return ok(coordinator("t7", "app", "tb7"));
-      return ok("");
-    });
-    expect(await runWith(renameCoordinatorTab("app", null, null), fake.layer)).toEqual({
-      tab: "tb7",
-      title: "App · No active focus",
-    });
-    expect(fake.calls.map((call) => call.argv[1])).toEqual(["ls", "get", "do"]);
-  });
+  it.effect("finds the domain's local coordinator from outside its terminal", () =>
+    Effect.gen(function* () {
+      const fake = fakeProc((argv) => {
+        if (argv[1] === "ls")
+          return ok(
+            JSON.stringify({
+              terminals: [
+                { address: "fake-remote/t4", state: "live" },
+                { address: "t7", state: "live" },
+              ],
+            }),
+          );
+        if (argv[1] === "get" && argv[2] === "t7") return ok(coordinator("t7", "app", "tb7"));
+        return ok("");
+      });
+      expect(yield* withProc(renameCoordinatorTab("app", null, null), fake.layer)).toEqual({
+        tab: "tb7",
+        title: "App · No active focus",
+      });
+      expect(fake.calls.map((call) => call.argv[1])).toEqual(["ls", "get", "do"]);
+    }),
+  );
 
-  it("renames nothing when no coordinator of the domain runs here", async () => {
-    const fake = fakeProc((argv) => (argv[1] === "ls" ? ok('{"terminals":[]}') : ok("")));
-    expect(await runWith(renameCoordinatorTab("app", "x", null), fake.layer)).toBe(undefined);
-    expect(fake.calls.map((call) => call.argv[1])).toEqual(["ls"]);
-  });
+  it.effect("renames nothing when no coordinator of the domain runs here", () =>
+    Effect.gen(function* () {
+      const fake = fakeProc((argv) => (argv[1] === "ls" ? ok('{"terminals":[]}') : ok("")));
+      expect(yield* withProc(renameCoordinatorTab("app", "x", null), fake.layer)).toBe(undefined);
+      expect(fake.calls.map((call) => call.argv[1])).toEqual(["ls"]);
+    }),
+  );
 });

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "@effect/vitest";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -35,7 +35,7 @@ const worktree = (declaration: unknown): string => {
 
 // Herdr's reads go through the same fake hc as its exec.
 const provided = <A, E>(effect: Effect.Effect<A, E, Proc>) =>
-  Effect.runPromise(effect.pipe(Effect.provideService(Proc, fakeHerdr)));
+  effect.pipe(Effect.provideService(Proc, fakeHerdr));
 
 const run = (host: SetupHost, dir: string, where = "", timeoutMs?: number) =>
   provided(runWorktreeSetup(host, dir, where, timeoutMs));
@@ -89,15 +89,17 @@ const fakeHerdr: Proc["Service"] = {
 };
 
 describe("raw-byte host reads", () => {
-  it("reports a failed base64 read as unreadable", async () => {
-    const host = localSetupHost({
-      run: () => Effect.succeed({ exitCode: 1, stdout: "present:", stderr: "read failed" }),
-    } as Proc["Service"]);
-    const result = await Effect.runPromise(
-      host.readBytes("/tmp/settings.json").pipe(Effect.provideService(Proc, fakeHerdr)),
-    );
-    expect(result).toEqual({ kind: "unreadable" });
-  });
+  it.effect("reports a failed base64 read as unreadable", () =>
+    Effect.gen(function* () {
+      const host = localSetupHost({
+        run: () => Effect.succeed({ exitCode: 1, stdout: "present:", stderr: "read failed" }),
+      } as Proc["Service"]);
+      const result = yield* host
+        .readBytes("/tmp/settings.json")
+        .pipe(Effect.provideService(Proc, fakeHerdr));
+      expect(result).toEqual({ kind: "unreadable" });
+    }),
+  );
 });
 
 describe("parseSetup", () => {
@@ -121,71 +123,91 @@ describe("parseSetup", () => {
 describe("runWorktreeSetup on this machine", () => {
   const here = localSetupHost(realProc(process.env));
 
-  it("runs nothing and makes no log without a declaration", async () => {
-    const dir = worktree(undefined);
-    expect(await run(here, dir)).toEqual([]);
-    expect(existsSync(join(dir, ".scratch"))).toBe(false);
-  });
+  it.effect("runs nothing and makes no log without a declaration", () =>
+    Effect.gen(function* () {
+      const dir = worktree(undefined);
+      expect(yield* run(here, dir)).toEqual([]);
+      expect(existsSync(join(dir, ".scratch"))).toBe(false);
+    }),
+  );
 
-  it("runs each command in order in the worktree and logs its output", async () => {
-    const dir = worktree({ worktreeSetup: ["echo one > first.txt", "cat first.txt; echo two"] });
-    expect(await run(here, dir)).toEqual([
-      `ran 2 worktree setup commands from ${SETUP_FILE}, log ${dir}/.scratch/setup.log`,
-    ]);
-    expect(log(dir)).toBe(
-      "$ echo one > first.txt\n[exit 0]\n\n$ cat first.txt; echo two\none\ntwo\n[exit 0]\n\n",
-    );
-  });
+  it.effect("runs each command in order in the worktree and logs its output", () =>
+    Effect.gen(function* () {
+      const dir = worktree({ worktreeSetup: ["echo one > first.txt", "cat first.txt; echo two"] });
+      expect(yield* run(here, dir)).toEqual([
+        `ran 2 worktree setup commands from ${SETUP_FILE}, log ${dir}/.scratch/setup.log`,
+      ]);
+      expect(log(dir)).toBe(
+        "$ echo one > first.txt\n[exit 0]\n\n$ cat first.txt; echo two\none\ntwo\n[exit 0]\n\n",
+      );
+    }),
+  );
 
-  it("refuses at the first failing command, naming it and the log, and runs no later one", async () => {
-    const dir = worktree({ worktreeSetup: ["echo ok", "echo broken >&2; exit 7", "touch later"] });
-    expect(await refusal(here, dir)).toEqual([
-      true,
-      `worktree setup command 2 of 3 (echo broken >&2; exit 7) exited 7; output in ${dir}/.scratch/setup.log; the worktree ${dir} stays and no harness was started`,
-    ]);
-    expect(log(dir)).toBe(
-      "$ echo ok\nok\n[exit 0]\n\n$ echo broken >&2; exit 7\nbroken\n[exit 7]\n\n",
-    );
-    expect(existsSync(join(dir, "later"))).toBe(false);
-  });
+  it.effect(
+    "refuses at the first failing command, naming it and the log, and runs no later one",
+    () =>
+      Effect.gen(function* () {
+        const dir = worktree({
+          worktreeSetup: ["echo ok", "echo broken >&2; exit 7", "touch later"],
+        });
+        expect(yield* refusal(here, dir)).toEqual([
+          true,
+          `worktree setup command 2 of 3 (echo broken >&2; exit 7) exited 7; output in ${dir}/.scratch/setup.log; the worktree ${dir} stays and no harness was started`,
+        ]);
+        expect(log(dir)).toBe(
+          "$ echo ok\nok\n[exit 0]\n\n$ echo broken >&2; exit 7\nbroken\n[exit 7]\n\n",
+        );
+        expect(existsSync(join(dir, "later"))).toBe(false);
+      }),
+  );
 
-  it("refuses a command that runs past its timeout", async () => {
-    const dir = worktree({ worktreeSetup: ["sleep 5"] });
-    expect(await refusal(here, dir, "", 200)).toEqual([
-      true,
-      `worktree setup command 1 of 1 (sleep 5) sh timed out after 0.2s; output in ${dir}/.scratch/setup.log; the worktree ${dir} stays and no harness was started`,
-    ]);
-  });
+  it.effect("refuses a command that runs past its timeout", () =>
+    Effect.gen(function* () {
+      const dir = worktree({ worktreeSetup: ["sleep 5"] });
+      expect(yield* refusal(here, dir, "", 200)).toEqual([
+        true,
+        `worktree setup command 1 of 1 (sleep 5) sh timed out after 0.2s; output in ${dir}/.scratch/setup.log; the worktree ${dir} stays and no harness was started`,
+      ]);
+    }),
+  );
 
-  it("refuses a malformed declaration", async () => {
-    const dir = worktree('{"worktreeSetup":[1]}');
-    expect(await refusal(here, dir)).toEqual([
-      true,
-      `${dir}/${SETUP_FILE} needs "worktreeSetup" as a list of command strings; the worktree ${dir} stays and no harness was started`,
-    ]);
-  });
+  it.effect("refuses a malformed declaration", () =>
+    Effect.gen(function* () {
+      const dir = worktree('{"worktreeSetup":[1]}');
+      expect(yield* refusal(here, dir)).toEqual([
+        true,
+        `${dir}/${SETUP_FILE} needs "worktreeSetup" as a list of command strings; the worktree ${dir} stays and no harness was started`,
+      ]);
+    }),
+  );
 });
 
 describe("runWorktreeSetup on another machine", () => {
   const fakeRemote = remoteSetupHost("fake-remote", fakeHerdr);
 
-  it("runs the commands there through hc exec and logs there", async () => {
-    const dir = worktree({ worktreeSetup: ["pwd"] });
-    expect(await run(fakeRemote, dir, " on fake-remote")).toEqual([
-      `ran 1 worktree setup command from ${SETUP_FILE} on fake-remote, log ${dir}/.scratch/setup.log`,
-    ]);
-    expect(log(dir)).toBe(`$ pwd\n${dir}\n[exit 0]\n\n`);
-  });
+  it.effect("runs the commands there through hc exec and logs there", () =>
+    Effect.gen(function* () {
+      const dir = worktree({ worktreeSetup: ["pwd"] });
+      expect(yield* run(fakeRemote, dir, " on fake-remote")).toEqual([
+        `ran 1 worktree setup command from ${SETUP_FILE} on fake-remote, log ${dir}/.scratch/setup.log`,
+      ]);
+      expect(log(dir)).toBe(`$ pwd\n${dir}\n[exit 0]\n\n`);
+    }),
+  );
 
-  it("refuses a failing command there, naming the machine", async () => {
-    const dir = worktree({ worktreeSetup: ["false"] });
-    expect(await refusal(fakeRemote, dir, " on fake-remote")).toEqual([
-      true,
-      `worktree setup command 1 of 1 (false) exited 1; output in ${dir}/.scratch/setup.log on fake-remote; the worktree ${dir} stays and no harness was started`,
-    ]);
-  });
+  it.effect("refuses a failing command there, naming the machine", () =>
+    Effect.gen(function* () {
+      const dir = worktree({ worktreeSetup: ["false"] });
+      expect(yield* refusal(fakeRemote, dir, " on fake-remote")).toEqual([
+        true,
+        `worktree setup command 1 of 1 (false) exited 1; output in ${dir}/.scratch/setup.log on fake-remote; the worktree ${dir} stays and no harness was started`,
+      ]);
+    }),
+  );
 
-  it("runs nothing without a declaration there", async () => {
-    expect(await run(fakeRemote, worktree(undefined), " on fake-remote")).toEqual([]);
-  });
+  it.effect("runs nothing without a declaration there", () =>
+    Effect.gen(function* () {
+      expect(yield* run(fakeRemote, worktree(undefined), " on fake-remote")).toEqual([]);
+    }),
+  );
 });

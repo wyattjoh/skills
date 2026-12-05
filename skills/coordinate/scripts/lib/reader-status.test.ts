@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "vitest";
+import { afterAll, expect, it } from "@effect/vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,17 +51,20 @@ const backlogFor = (status: (typeof ITEM_STATUSES)[number]) => ({
 });
 
 eachBackend("reader accepts CLI-writable item statuses", (backend) => {
-  test("reads every current status", async () => {
-    const state = stateDir();
-    cliState(state, backend);
-    const config = await Effect.runPromise(
-      resolveConfig({ backlog_dir: join(state, "md"), state_dir: state }, "/c"),
-    );
+  it.effect("reads every current status", () =>
+    Effect.gen(function* () {
+      const state = stateDir();
+      cliState(state, backend);
+      const config = yield* resolveConfig(
+        { backlog_dir: join(state, "md"), state_dir: state },
+        "/c",
+      );
 
-    for (const status of ITEM_STATUSES) {
-      writeState(state, keys.backlog("app"), backlogFor(status));
-      const { backlog } = await Effect.runPromise(readDocument(config, "app"));
-      expect(backlog.items.map((item) => item.status)).toEqual([status]);
-    }
-  });
+      for (const status of ITEM_STATUSES) {
+        writeState(state, keys.backlog("app"), backlogFor(status));
+        const { backlog } = yield* readDocument(config, "app");
+        expect(backlog.items.map((item) => item.status)).toEqual([status]);
+      }
+    }),
+  );
 });

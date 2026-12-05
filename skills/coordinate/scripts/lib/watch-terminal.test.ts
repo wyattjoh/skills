@@ -1,10 +1,10 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "@effect/vitest";
 import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import type { Item } from "./backlog-store/schema.ts";
 import { resolveConfig } from "./config.ts";
-import { runWith, tempDir } from "./fixture.ts";
+import { tempDir, withProc } from "./fixture.ts";
 import { fakeProc, ok } from "./proc.ts";
 import { stalePath } from "./watch-lock.ts";
 import {
@@ -23,12 +23,10 @@ afterAll(() => {
   for (const path of made) rmSync(path, { recursive: true, force: true });
 });
 
-const config = async () => {
+const config = () => {
   const state = tempDir("coordinate-watcher-terminal-");
   made.push(state);
-  return Effect.runPromise(
-    resolveConfig({ state_dir: state, backlog_dir: join(state, "backlogs") }, "/c"),
-  );
+  return resolveConfig({ state_dir: state, backlog_dir: join(state, "backlogs") }, "/c");
 };
 
 const owner = JSON.stringify({
@@ -39,185 +37,204 @@ const owner = JSON.stringify({
 });
 
 describe("domain watcher terminal", () => {
-  it("launches a child with explicit owner and domain labels, without delegate or no-notify flags", async () => {
-    const cfg = await config();
-    const fake = fakeProc((argv) => {
-      if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
-      if (argv[1] === "ls") return ok('{"terminals":[]}');
-      if (argv[1] === "run") return ok('{"address":"t7"}');
-      throw new Error(`unexpected command: ${argv.join(" ")}`);
-    });
+  it.effect(
+    "launches a child with explicit owner and domain labels, without delegate or no-notify flags",
+    () =>
+      Effect.gen(function* () {
+        const cfg = yield* config();
+        const fake = fakeProc((argv) => {
+          if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
+          if (argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[1] === "run") return ok('{"address":"t7"}');
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
 
-    const info = await runWith(armWatcher(cfg, "app", "t1"), fake.layer);
-    const run = fake.calls.find((call) => call.argv[1] === "run");
-    expect(info).toEqual({
-      state: "starting",
-      terminal: "t7",
-      pid: undefined,
-      detail: undefined,
-    });
-    expect(run?.argv).toContain("--parent");
-    expect(run?.argv).toContain("t1");
-    expect(run?.argv).toContain("--label");
-    expect(run?.argv).toContain(`${WATCHER_DOMAIN_LABEL}=app`);
-    expect(run?.argv).toContain("fleet.role=watcher");
-    expect(run?.argv).toContain("--deliver");
-    expect(run?.argv).toContain("--domain");
-    expect(run?.argv).toContain("--owner");
-    expect(run?.argv).toContain("t1");
-    expect(run?.argv.includes("fleet.domain=app")).toBe(false);
-    expect(run?.argv.includes("--no-notify")).toBe(false);
-    expect(run?.argv.includes("--outlive-parent")).toBe(false);
-  });
-
-  it("passes the coordinator's COORDINATE_CONFIG to the watcher, whose terminal Herdr starts without it", async () => {
-    const cfg = await config();
-    const fake = fakeProc((argv) => {
-      if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
-      if (argv[1] === "ls") return ok('{"terminals":[]}');
-      if (argv[1] === "run") return ok('{"address":"t7"}');
-      throw new Error(`unexpected command: ${argv.join(" ")}`);
-    });
-    const script = join(import.meta.dirname, "..", "coordinate.ts");
-    const watch = [
-      "watch",
-      "--deliver",
-      "--domain",
-      "app",
-      "--owner",
-      "t1",
-      "--role",
-      "coordinator",
-    ];
-    const command = async (env: Record<string, string | undefined>) => {
-      await runWith(armWatcher(cfg, "app", "t1", false, env), fake.layer);
-      const argv = fake.calls.findLast((call) => call.argv[1] === "run")?.argv ?? [];
-      return argv.slice(argv.indexOf("--") + 1);
-    };
-    expect(await command({ COORDINATE_CONFIG: "/sandbox/config.json" })).toEqual([
-      Bun.which("env")!,
-      "COORDINATE_CONFIG=/sandbox/config.json",
-      process.execPath,
-      script,
-      ...watch,
-    ]);
-    expect(await command({})).toEqual([process.execPath, script, ...watch]);
-  });
-
-  it("resolves env from the coordinator's nonstandard PATH", async () => {
-    const cfg = await config();
-    const bin = tempDir("coordinate-watcher-bin-");
-    made.push(bin);
-    const envPath = Bun.which("env");
-    if (envPath === null) throw new Error("env is unavailable in the test process PATH");
-    symlinkSync(envPath, join(bin, "env"));
-    const fake = fakeProc((argv) => {
-      if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
-      if (argv[1] === "ls") return ok('{"terminals":[]}');
-      if (argv[1] === "run") return ok('{"address":"t7"}');
-      throw new Error(`unexpected command: ${argv.join(" ")}`);
-    });
-
-    await runWith(
-      armWatcher(cfg, "app", "t1", false, {
-        COORDINATE_CONFIG: "/sandbox/config.json",
-        PATH: bin,
+        const info = yield* withProc(armWatcher(cfg, "app", "t1"), fake.layer);
+        const run = fake.calls.find((call) => call.argv[1] === "run");
+        expect(info).toEqual({
+          state: "starting",
+          terminal: "t7",
+          pid: undefined,
+          detail: undefined,
+        });
+        expect(run?.argv).toContain("--parent");
+        expect(run?.argv).toContain("t1");
+        expect(run?.argv).toContain("--label");
+        expect(run?.argv).toContain(`${WATCHER_DOMAIN_LABEL}=app`);
+        expect(run?.argv).toContain("fleet.role=watcher");
+        expect(run?.argv).toContain("--deliver");
+        expect(run?.argv).toContain("--domain");
+        expect(run?.argv).toContain("--owner");
+        expect(run?.argv).toContain("t1");
+        expect(run?.argv.includes("fleet.domain=app")).toBe(false);
+        expect(run?.argv.includes("--no-notify")).toBe(false);
+        expect(run?.argv.includes("--outlive-parent")).toBe(false);
       }),
-      fake.layer,
-    );
-    const argv = fake.calls.find((call) => call.argv[1] === "run")?.argv ?? [];
-    expect(argv.slice(argv.indexOf("--") + 1, argv.indexOf("--") + 4)).toEqual([
-      join(bin, "env"),
-      "COORDINATE_CONFIG=/sandbox/config.json",
-      process.execPath,
-    ]);
-  });
+  );
 
-  it("arms the manager domain's watcher with --role manager", async () => {
-    const cfg = await config();
-    const manager = JSON.stringify({
-      address: "t1",
-      state: "live",
-      labels: { "fleet.role": "coordinator", "fleet.domain": "manager" },
-    });
-    const fake = fakeProc((argv) => {
-      if (argv[1] === "get" && argv[2] === "t1") return ok(manager);
-      if (argv[1] === "ls") return ok('{"terminals":[]}');
-      if (argv[1] === "run") return ok('{"address":"t7"}');
-      throw new Error(`unexpected command: ${argv.join(" ")}`);
-    });
-    await runWith(armWatcher(cfg, "manager", "t1", false, {}), fake.layer);
-    const argv = fake.calls.find((call) => call.argv[1] === "run")?.argv ?? [];
-    expect(argv.slice(argv.indexOf("--") + 3)).toEqual([
-      "watch",
-      "--deliver",
-      "--domain",
-      "manager",
-      "--owner",
-      "t1",
-      "--role",
-      "manager",
-    ]);
-  });
+  it.effect(
+    "passes the coordinator's COORDINATE_CONFIG to the watcher, whose terminal Herdr starts without it",
+    () =>
+      Effect.gen(function* () {
+        const cfg = yield* config();
+        const fake = fakeProc((argv) => {
+          if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
+          if (argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[1] === "run") return ok('{"address":"t7"}');
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+        const script = join(import.meta.dirname, "..", "coordinate.ts");
+        const watch = [
+          "watch",
+          "--deliver",
+          "--domain",
+          "app",
+          "--owner",
+          "t1",
+          "--role",
+          "coordinator",
+        ];
+        const command = (env: Record<string, string | undefined>) =>
+          Effect.gen(function* () {
+            yield* withProc(armWatcher(cfg, "app", "t1", false, env), fake.layer);
+            const argv = fake.calls.findLast((call) => call.argv[1] === "run")?.argv ?? [];
+            return argv.slice(argv.indexOf("--") + 1);
+          });
+        expect(yield* command({ COORDINATE_CONFIG: "/sandbox/config.json" })).toEqual([
+          Bun.which("env")!,
+          "COORDINATE_CONFIG=/sandbox/config.json",
+          process.execPath,
+          script,
+          ...watch,
+        ]);
+        expect(yield* command({})).toEqual([process.execPath, script, ...watch]);
+      }),
+  );
 
-  it("reuses a live watcher instead of launching a second terminal", async () => {
-    const cfg = await config();
-    const fake = fakeProc((argv) => {
-      if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
-      if (argv[1] === "ls" && argv.includes(`${WATCHER_DOMAIN_LABEL}=app`))
-        return ok('{"terminals":[{"address":"t7","state":"live","parent":"t1"}]}');
-      if (argv[1] === "ls") return ok('{"terminals":[]}');
-      throw new Error(`unexpected command: ${argv.join(" ")}`);
-    });
+  it.effect("resolves env from the coordinator's nonstandard PATH", () =>
+    Effect.gen(function* () {
+      const cfg = yield* config();
+      const bin = tempDir("coordinate-watcher-bin-");
+      made.push(bin);
+      const envPath = Bun.which("env");
+      if (envPath === null) throw new Error("env is unavailable in the test process PATH");
+      symlinkSync(envPath, join(bin, "env"));
+      const fake = fakeProc((argv) => {
+        if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
+        if (argv[1] === "ls") return ok('{"terminals":[]}');
+        if (argv[1] === "run") return ok('{"address":"t7"}');
+        throw new Error(`unexpected command: ${argv.join(" ")}`);
+      });
 
-    expect(await runWith(armWatcher(cfg, "app", "t1"), fake.layer)).toEqual({
-      state: "starting",
-      terminal: "t7",
-      pid: undefined,
-      detail: undefined,
-    });
-    expect(fake.calls.filter((call) => call.argv[1] === "run")).toHaveLength(0);
-  });
+      yield* withProc(
+        armWatcher(cfg, "app", "t1", false, {
+          COORDINATE_CONFIG: "/sandbox/config.json",
+          PATH: bin,
+        }),
+        fake.layer,
+      );
+      const argv = fake.calls.find((call) => call.argv[1] === "run")?.argv ?? [];
+      expect(argv.slice(argv.indexOf("--") + 1, argv.indexOf("--") + 4)).toEqual([
+        join(bin, "env"),
+        "COORDINATE_CONFIG=/sandbox/config.json",
+        process.execPath,
+      ]);
+    }),
+  );
 
-  it("replaces an exited stale watcher whose terminal lingers instead of reporting it starting", async () => {
-    const cfg = await config();
-    mkdirSync(join(cfg.stateDir, "watch"), { recursive: true });
-    writeFileSync(stalePath(cfg.stateDir, "app"), "999999\n");
-    let live = true;
-    const fake = fakeProc((argv) => {
-      if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
-      if (argv[1] === "ls" && argv.includes(`${WATCHER_DOMAIN_LABEL}=app`))
-        return ok(
-          live
-            ? '{"terminals":[{"address":"t7","state":"live","parent":"t1"}]}'
-            : '{"terminals":[]}',
-        );
-      if (argv[1] === "kill" && argv[2] === "t7") return ok("{}");
-      if (argv[1] === "rm" && argv[2] === "t7") {
-        live = false;
-        return ok("{}");
-      }
-      if (argv[1] === "run") return ok('{"address":"t8"}');
-      throw new Error(`unexpected command: ${argv.join(" ")}`);
-    });
+  it.effect("arms the manager domain's watcher with --role manager", () =>
+    Effect.gen(function* () {
+      const cfg = yield* config();
+      const manager = JSON.stringify({
+        address: "t1",
+        state: "live",
+        labels: { "fleet.role": "coordinator", "fleet.domain": "manager" },
+      });
+      const fake = fakeProc((argv) => {
+        if (argv[1] === "get" && argv[2] === "t1") return ok(manager);
+        if (argv[1] === "ls") return ok('{"terminals":[]}');
+        if (argv[1] === "run") return ok('{"address":"t7"}');
+        throw new Error(`unexpected command: ${argv.join(" ")}`);
+      });
+      yield* withProc(armWatcher(cfg, "manager", "t1", false, {}), fake.layer);
+      const argv = fake.calls.find((call) => call.argv[1] === "run")?.argv ?? [];
+      expect(argv.slice(argv.indexOf("--") + 3)).toEqual([
+        "watch",
+        "--deliver",
+        "--domain",
+        "manager",
+        "--owner",
+        "t1",
+        "--role",
+        "manager",
+      ]);
+    }),
+  );
 
-    expect(await runWith(armWatcher(cfg, "app", "t1"), fake.layer)).toEqual({
-      state: "starting",
-      terminal: "t8",
-      pid: undefined,
-      detail: undefined,
-    });
-    expect(
-      fake.calls
-        .filter((call) => call.argv[1] !== "get" && call.argv[1] !== "ls")
-        .map((call) => call.argv.slice(1, 3)),
-    ).toEqual([
-      ["kill", "t7"],
-      ["rm", "t7"],
-      ["run", "--bg"],
-    ]);
-    expect(existsSync(stalePath(cfg.stateDir, "app"))).toBe(false);
-  });
+  it.effect("reuses a live watcher instead of launching a second terminal", () =>
+    Effect.gen(function* () {
+      const cfg = yield* config();
+      const fake = fakeProc((argv) => {
+        if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
+        if (argv[1] === "ls" && argv.includes(`${WATCHER_DOMAIN_LABEL}=app`))
+          return ok('{"terminals":[{"address":"t7","state":"live","parent":"t1"}]}');
+        if (argv[1] === "ls") return ok('{"terminals":[]}');
+        throw new Error(`unexpected command: ${argv.join(" ")}`);
+      });
+
+      expect(yield* withProc(armWatcher(cfg, "app", "t1"), fake.layer)).toEqual({
+        state: "starting",
+        terminal: "t7",
+        pid: undefined,
+        detail: undefined,
+      });
+      expect(fake.calls.filter((call) => call.argv[1] === "run")).toHaveLength(0);
+    }),
+  );
+
+  it.effect(
+    "replaces an exited stale watcher whose terminal lingers instead of reporting it starting",
+    () =>
+      Effect.gen(function* () {
+        const cfg = yield* config();
+        mkdirSync(join(cfg.stateDir, "watch"), { recursive: true });
+        writeFileSync(stalePath(cfg.stateDir, "app"), "999999\n");
+        let live = true;
+        const fake = fakeProc((argv) => {
+          if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
+          if (argv[1] === "ls" && argv.includes(`${WATCHER_DOMAIN_LABEL}=app`))
+            return ok(
+              live
+                ? '{"terminals":[{"address":"t7","state":"live","parent":"t1"}]}'
+                : '{"terminals":[]}',
+            );
+          if (argv[1] === "kill" && argv[2] === "t7") return ok("{}");
+          if (argv[1] === "rm" && argv[2] === "t7") {
+            live = false;
+            return ok("{}");
+          }
+          if (argv[1] === "run") return ok('{"address":"t8"}');
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+
+        expect(yield* withProc(armWatcher(cfg, "app", "t1"), fake.layer)).toEqual({
+          state: "starting",
+          terminal: "t8",
+          pid: undefined,
+          detail: undefined,
+        });
+        expect(
+          fake.calls
+            .filter((call) => call.argv[1] !== "get" && call.argv[1] !== "ls")
+            .map((call) => call.argv.slice(1, 3)),
+        ).toEqual([
+          ["kill", "t7"],
+          ["rm", "t7"],
+          ["run", "--bg"],
+        ]);
+        expect(existsSync(stalePath(cfg.stateDir, "app"))).toBe(false);
+      }),
+  );
 
   it("reports a stale watcher as stale, not running", () => {
     expect(watcherInfoLine({ state: "stale", terminal: "t7", pid: 42, detail: undefined })).toBe(
@@ -225,30 +242,32 @@ describe("domain watcher terminal", () => {
     );
   });
 
-  it("ends the calling owner's watcher on request", async () => {
-    const cfg = await config();
-    let live = true;
-    const fake = fakeProc((argv) => {
-      if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
-      if (argv[1] === "ls")
-        return ok(
-          live
-            ? '{"terminals":[{"address":"t7","state":"live","parent":"t1"}]}'
-            : '{"terminals":[]}',
-        );
-      if (argv[1] === "kill" && argv[2] === "t7") return ok("{}");
-      if (argv[1] === "rm" && argv[2] === "t7") {
-        live = false;
-        return ok("{}");
-      }
-      throw new Error(`unexpected command: ${argv.join(" ")}`);
-    });
+  it.effect("ends the calling owner's watcher on request", () =>
+    Effect.gen(function* () {
+      const cfg = yield* config();
+      let live = true;
+      const fake = fakeProc((argv) => {
+        if (argv[1] === "get" && argv[2] === "t1") return ok(owner);
+        if (argv[1] === "ls")
+          return ok(
+            live
+              ? '{"terminals":[{"address":"t7","state":"live","parent":"t1"}]}'
+              : '{"terminals":[]}',
+          );
+        if (argv[1] === "kill" && argv[2] === "t7") return ok("{}");
+        if (argv[1] === "rm" && argv[2] === "t7") {
+          live = false;
+          return ok("{}");
+        }
+        throw new Error(`unexpected command: ${argv.join(" ")}`);
+      });
 
-    expect(await runWith(stopWatcher(cfg, "app", "t1"), fake.layer)).toEqual([
-      "stopped watcher t7",
-    ]);
-    expect(fake.calls.map((call) => call.argv.slice(0, 3))).toContainEqual(["hc", "kill", "t7"]);
-  });
+      expect(yield* withProc(stopWatcher(cfg, "app", "t1"), fake.layer)).toEqual([
+        "stopped watcher t7",
+      ]);
+      expect(fake.calls.map((call) => call.argv.slice(0, 3))).toContainEqual(["hc", "kill", "t7"]);
+    }),
+  );
 });
 
 const item: Item = {

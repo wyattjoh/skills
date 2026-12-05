@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { cleanGitEnv } from "./git-env.ts";
-import { commitFile, failureOf, g, initRepo, tempDir } from "./fixture.ts";
+import { commitFile, g, initRepo, tempDir, failureIn } from "./fixture.ts";
 import { fakeProc, Proc, type RunOutput, SpawnError } from "./proc.ts";
 import { Refused } from "./fleet.ts";
 import { preflightRemote, remoteBrief, remoteProc, remoteWorktree } from "./remote-launch.ts";
@@ -109,39 +109,50 @@ describe("remoteBrief", () => {
 });
 
 describe("remoteProc", () => {
-  it("runs in the working folder there and returns the program's exit code and output", async () => {
-    const dir = tempDir();
-    try {
-      const out = await Effect.runPromise(
-        remoteProc("fake-remote", hereAsRemote).run(["sh", "-c", "pwd; exit 3"], {
-          cwd: dir,
-          env: undefined,
-          timeoutMs: 10_000,
-        }),
+  it.effect("runs in the working folder there and returns the program's exit code and output", () =>
+    Effect.gen(function* () {
+      const dir = tempDir();
+      yield* Effect.gen(function* () {
+        const out = yield* remoteProc("fake-remote", hereAsRemote).run(
+          ["sh", "-c", "pwd; exit 3"],
+          {
+            cwd: dir,
+            env: undefined,
+            timeoutMs: 10_000,
+          },
+        );
+        expect(out).toEqual({ exitCode: 3, stdout: `${dir}\n`, stderr: "" });
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(dir, { recursive: true, force: true });
+          }),
+        ),
       );
-      expect(out).toEqual({ exitCode: 3, stdout: `${dir}\n`, stderr: "" });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    }),
+  );
 
-  it("fails naming the working folder when it is missing there, unlike a git failure", async () => {
-    const dir = tempDir();
-    try {
-      const missing = join(dir, "gone");
-      const failure = await Effect.runPromise(
-        remoteProc("fake-remote", hereAsRemote)
+  it.effect("fails naming the working folder when it is missing there, unlike a git failure", () =>
+    Effect.gen(function* () {
+      const dir = tempDir();
+      yield* Effect.gen(function* () {
+        const missing = join(dir, "gone");
+        const failure = yield* remoteProc("fake-remote", hereAsRemote)
           .run(["git", "status"], { cwd: missing, env: undefined, timeoutMs: 10_000 })
-          .pipe(Effect.flip),
+          .pipe(Effect.flip);
+        expect([failure instanceof SpawnError, failure.message]).toEqual([
+          true,
+          `working folder ${missing} does not exist on fake-remote`,
+        ]);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(dir, { recursive: true, force: true });
+          }),
+        ),
       );
-      expect([failure instanceof SpawnError, failure.message]).toEqual([
-        true,
-        `working folder ${missing} does not exist on fake-remote`,
-      ]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    }),
+  );
 });
 
 // A machine whose login PATH holds only the named tools (a stand-in harness among them): `hc exec`
@@ -233,15 +244,13 @@ const worktreeProc = () =>
 
 const makeRemoteWorktree = (checkout: string, base?: string, localSha?: string) => {
   const fake = worktreeProc();
-  return Effect.runPromise(
-    remoteWorktree("fake-remote", {
-      checkout,
-      name: "fix-a",
-      branch: "wyattjoh/fix-a",
-      base,
-      localSha,
-    }).pipe(Effect.provide(fake.layer)),
-  );
+  return remoteWorktree("fake-remote", {
+    checkout,
+    name: "fix-a",
+    branch: "wyattjoh/fix-a",
+    base,
+    localSha,
+  }).pipe(Effect.provide(fake.layer));
 };
 
 // A checkout cloned from a fresh upstream, then left behind by one upstream commit.
@@ -256,274 +265,362 @@ const behindCheckout = () => {
 };
 
 describe("remoteWorktree", () => {
-  it("prefers a local default branch that is ahead of origin", async () => {
-    const repo = initRepo();
-    try {
-      const remoteSha = g(repo, "rev-parse", "HEAD");
-      commitFile(repo, "default.txt", "default\n");
-      const defaultSha = g(repo, "rev-parse", "HEAD");
-      g(repo, "update-ref", "refs/remotes/origin/main", remoteSha);
-      g(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-      g(repo, "switch", "-c", "feature");
-      commitFile(repo, "feature.txt", "feature\n");
+  it.effect("prefers a local default branch that is ahead of origin", () =>
+    Effect.gen(function* () {
+      const repo = initRepo();
+      yield* Effect.gen(function* () {
+        const remoteSha = g(repo, "rev-parse", "HEAD");
+        commitFile(repo, "default.txt", "default\n");
+        const defaultSha = g(repo, "rev-parse", "HEAD");
+        g(repo, "update-ref", "refs/remotes/origin/main", remoteSha);
+        g(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+        g(repo, "switch", "-c", "feature");
+        commitFile(repo, "feature.txt", "feature\n");
 
-      const made = await makeRemoteWorktree(repo);
-      expect(made).toEqual({
-        cwd: join(repo, ".claude", "worktrees", "fix-a"),
-        baseSha: defaultSha,
-        base: "main",
-        remoteSha: undefined,
-        excluded: true,
-      });
-      expect(g(made.cwd, "rev-parse", "HEAD")).toBe(defaultSha);
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
-  });
-
-  it("resolves an explicit base from origin when its local branch is missing", async () => {
-    const repo = initRepo();
-    try {
-      const expected = g(repo, "rev-parse", "HEAD");
-      g(repo, "update-ref", "refs/remotes/origin/v3", expected);
-
-      const made = await makeRemoteWorktree(repo, "v3");
-      expect(made).toEqual({
-        cwd: join(repo, ".claude", "worktrees", "fix-a"),
-        baseSha: expected,
-        base: "origin/v3",
-        remoteSha: undefined,
-        excluded: true,
-      });
-      expect(g(made.cwd, "rev-parse", "HEAD")).toBe(expected);
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
-  });
-
-  it("falls back to the origin default ref before main when its local branch is missing", async () => {
-    const repo = initRepo();
-    try {
-      const mainSha = g(repo, "rev-parse", "HEAD");
-      commitFile(repo, "origin-default.txt", "origin default\n");
-      const remoteSha = g(repo, "rev-parse", "HEAD");
-      g(repo, "switch", "-c", "feature");
-      g(repo, "update-ref", "refs/heads/main", mainSha);
-      g(repo, "update-ref", "refs/remotes/origin/stable", remoteSha);
-      g(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/stable");
-
-      const made = await makeRemoteWorktree(repo);
-      expect(made).toEqual({
-        cwd: join(repo, ".claude", "worktrees", "fix-a"),
-        baseSha: remoteSha,
-        base: "origin/stable",
-        remoteSha: undefined,
-        excluded: true,
-      });
-      expect(g(made.cwd, "rev-parse", "HEAD")).toBe(remoteSha);
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
-  });
-
-  it("starts from its own base when that matches the local base commit", async () => {
-    const repo = initRepo();
-    try {
-      const sha = g(repo, "rev-parse", "HEAD");
-
-      const made = await makeRemoteWorktree(repo, undefined, sha);
-      expect(made).toEqual({
-        cwd: join(repo, ".claude", "worktrees", "fix-a"),
-        baseSha: sha,
-        base: "main",
-        remoteSha: undefined,
-        excluded: true,
-      });
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
-  });
-
-  it("fetches and starts from the local base commit when the checkout's base is behind", async () => {
-    const { upstream, checkout, oldSha, newSha } = behindCheckout();
-    try {
-      const made = await makeRemoteWorktree(checkout, undefined, newSha);
-      expect(made).toEqual({
-        cwd: join(checkout, ".claude", "worktrees", "fix-a"),
-        baseSha: newSha,
-        base: "main",
-        remoteSha: oldSha,
-        excluded: true,
-      });
-      expect(g(made.cwd, "rev-parse", "HEAD")).toBe(newSha);
-      // The fetch moves only origin's refs: the checkout's branch and working tree stay put.
-      expect(g(checkout, "rev-parse", "main")).toBe(oldSha);
-      expect(g(checkout, "rev-parse", "HEAD")).toBe(oldSha);
-      expect(g(checkout, "status", "--porcelain", "--untracked-files=no")).toBe("");
-      expect(g(checkout, "rev-parse", "origin/main")).toBe(newSha);
-    } finally {
-      rmSync(upstream, { recursive: true, force: true });
-      rmSync(checkout, { recursive: true, force: true });
-    }
-  });
-
-  it("refuses with both commits when the local base is missing there even after a fetch", async () => {
-    const { upstream, checkout, oldSha } = behindCheckout();
-    const local = initRepo();
-    try {
-      commitFile(local, "unpushed.txt", "unpushed\n");
-      const localSha = g(local, "rev-parse", "HEAD");
-
-      const failure = await failureOf(
-        remoteWorktree("fake-remote", {
-          checkout,
-          name: "fix-a",
-          branch: "wyattjoh/fix-a",
-          base: undefined,
-          localSha,
-        }),
-        worktreeProc().layer,
+        const made = yield* makeRemoteWorktree(repo);
+        expect(made).toEqual({
+          cwd: join(repo, ".claude", "worktrees", "fix-a"),
+          baseSha: defaultSha,
+          base: "main",
+          remoteSha: undefined,
+          excluded: true,
+        });
+        expect(g(made.cwd, "rev-parse", "HEAD")).toBe(defaultSha);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(repo, { recursive: true, force: true });
+          }),
+        ),
       );
-      expect(failure).toEqual(
-        new Refused({
-          message: `main in ${checkout} on fake-remote is at ${oldSha}, but the local base is ${localSha}, which fake-remote lacks even after a fetch; update the checkout on fake-remote (push the local base, or fetch it there), or pick another machine with --machine`,
-        }),
-      );
-      expect(existsSync(join(checkout, ".claude", "worktrees", "fix-a"))).toBe(false);
-      expect(g(checkout, "rev-parse", "main")).toBe(oldSha);
-      expect(g(checkout, "branch", "--list", "wyattjoh/fix-a")).toBe("");
-    } finally {
-      rmSync(upstream, { recursive: true, force: true });
-      rmSync(checkout, { recursive: true, force: true });
-      rmSync(local, { recursive: true, force: true });
-    }
-  });
+    }),
+  );
 
-  it("says so when the fetch there fails", async () => {
-    const { upstream, checkout, oldSha } = behindCheckout();
-    const local = initRepo();
-    try {
-      commitFile(local, "unpushed.txt", "unpushed\n");
-      rmSync(upstream, { recursive: true, force: true });
-      const localSha = g(local, "rev-parse", "HEAD");
+  it.effect("resolves an explicit base from origin when its local branch is missing", () =>
+    Effect.gen(function* () {
+      const repo = initRepo();
+      yield* Effect.gen(function* () {
+        const expected = g(repo, "rev-parse", "HEAD");
+        g(repo, "update-ref", "refs/remotes/origin/v3", expected);
 
-      const failure = await failureOf(
-        remoteWorktree("fake-remote", {
-          checkout,
-          name: "fix-a",
-          branch: "wyattjoh/fix-a",
-          base: undefined,
-          localSha,
-        }),
-        worktreeProc().layer,
+        const made = yield* makeRemoteWorktree(repo, "v3");
+        expect(made).toEqual({
+          cwd: join(repo, ".claude", "worktrees", "fix-a"),
+          baseSha: expected,
+          base: "origin/v3",
+          remoteSha: undefined,
+          excluded: true,
+        });
+        expect(g(made.cwd, "rev-parse", "HEAD")).toBe(expected);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(repo, { recursive: true, force: true });
+          }),
+        ),
       );
-      expect(failure).toEqual(
-        new Refused({
-          message: `main in ${checkout} on fake-remote is at ${oldSha}, but the local base is ${localSha}, which fake-remote lacks and could not fetch from origin; update the checkout on fake-remote (push the local base, or fetch it there), or pick another machine with --machine`,
-        }),
+    }),
+  );
+
+  it.effect(
+    "falls back to the origin default ref before main when its local branch is missing",
+    () =>
+      Effect.gen(function* () {
+        const repo = initRepo();
+        yield* Effect.gen(function* () {
+          const mainSha = g(repo, "rev-parse", "HEAD");
+          commitFile(repo, "origin-default.txt", "origin default\n");
+          const remoteSha = g(repo, "rev-parse", "HEAD");
+          g(repo, "switch", "-c", "feature");
+          g(repo, "update-ref", "refs/heads/main", mainSha);
+          g(repo, "update-ref", "refs/remotes/origin/stable", remoteSha);
+          g(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/stable");
+
+          const made = yield* makeRemoteWorktree(repo);
+          expect(made).toEqual({
+            cwd: join(repo, ".claude", "worktrees", "fix-a"),
+            baseSha: remoteSha,
+            base: "origin/stable",
+            remoteSha: undefined,
+            excluded: true,
+          });
+          expect(g(made.cwd, "rev-parse", "HEAD")).toBe(remoteSha);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              rmSync(repo, { recursive: true, force: true });
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.effect("starts from its own base when that matches the local base commit", () =>
+    Effect.gen(function* () {
+      const repo = initRepo();
+      yield* Effect.gen(function* () {
+        const sha = g(repo, "rev-parse", "HEAD");
+
+        const made = yield* makeRemoteWorktree(repo, undefined, sha);
+        expect(made).toEqual({
+          cwd: join(repo, ".claude", "worktrees", "fix-a"),
+          baseSha: sha,
+          base: "main",
+          remoteSha: undefined,
+          excluded: true,
+        });
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(repo, { recursive: true, force: true });
+          }),
+        ),
       );
-      expect(existsSync(join(checkout, ".claude", "worktrees", "fix-a"))).toBe(false);
-      expect(g(checkout, "rev-parse", "main")).toBe(oldSha);
-      expect(g(checkout, "branch", "--list", "wyattjoh/fix-a")).toBe("");
-    } finally {
-      rmSync(upstream, { recursive: true, force: true });
-      rmSync(checkout, { recursive: true, force: true });
-      rmSync(local, { recursive: true, force: true });
-    }
-  });
+    }),
+  );
+
+  it.effect(
+    "fetches and starts from the local base commit when the checkout's base is behind",
+    () =>
+      Effect.gen(function* () {
+        const { upstream, checkout, oldSha, newSha } = behindCheckout();
+        yield* Effect.gen(function* () {
+          const made = yield* makeRemoteWorktree(checkout, undefined, newSha);
+          expect(made).toEqual({
+            cwd: join(checkout, ".claude", "worktrees", "fix-a"),
+            baseSha: newSha,
+            base: "main",
+            remoteSha: oldSha,
+            excluded: true,
+          });
+          expect(g(made.cwd, "rev-parse", "HEAD")).toBe(newSha);
+          // The fetch moves only origin's refs: the checkout's branch and working tree stay put.
+          expect(g(checkout, "rev-parse", "main")).toBe(oldSha);
+          expect(g(checkout, "rev-parse", "HEAD")).toBe(oldSha);
+          expect(g(checkout, "status", "--porcelain", "--untracked-files=no")).toBe("");
+          expect(g(checkout, "rev-parse", "origin/main")).toBe(newSha);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              rmSync(upstream, { recursive: true, force: true });
+              rmSync(checkout, { recursive: true, force: true });
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "refuses with both commits when the local base is missing there even after a fetch",
+    () =>
+      Effect.gen(function* () {
+        const { upstream, checkout, oldSha } = behindCheckout();
+        const local = initRepo();
+        yield* Effect.gen(function* () {
+          commitFile(local, "unpushed.txt", "unpushed\n");
+          const localSha = g(local, "rev-parse", "HEAD");
+
+          const failure = yield* failureIn(
+            remoteWorktree("fake-remote", {
+              checkout,
+              name: "fix-a",
+              branch: "wyattjoh/fix-a",
+              base: undefined,
+              localSha,
+            }),
+            worktreeProc().layer,
+          );
+          expect(failure).toEqual(
+            new Refused({
+              message: `main in ${checkout} on fake-remote is at ${oldSha}, but the local base is ${localSha}, which fake-remote lacks even after a fetch; update the checkout on fake-remote (push the local base, or fetch it there), or pick another machine with --machine`,
+            }),
+          );
+          expect(existsSync(join(checkout, ".claude", "worktrees", "fix-a"))).toBe(false);
+          expect(g(checkout, "rev-parse", "main")).toBe(oldSha);
+          expect(g(checkout, "branch", "--list", "wyattjoh/fix-a")).toBe("");
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              rmSync(upstream, { recursive: true, force: true });
+              rmSync(checkout, { recursive: true, force: true });
+              rmSync(local, { recursive: true, force: true });
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.effect("says so when the fetch there fails", () =>
+    Effect.gen(function* () {
+      const { upstream, checkout, oldSha } = behindCheckout();
+      const local = initRepo();
+      yield* Effect.gen(function* () {
+        commitFile(local, "unpushed.txt", "unpushed\n");
+        rmSync(upstream, { recursive: true, force: true });
+        const localSha = g(local, "rev-parse", "HEAD");
+
+        const failure = yield* failureIn(
+          remoteWorktree("fake-remote", {
+            checkout,
+            name: "fix-a",
+            branch: "wyattjoh/fix-a",
+            base: undefined,
+            localSha,
+          }),
+          worktreeProc().layer,
+        );
+        expect(failure).toEqual(
+          new Refused({
+            message: `main in ${checkout} on fake-remote is at ${oldSha}, but the local base is ${localSha}, which fake-remote lacks and could not fetch from origin; update the checkout on fake-remote (push the local base, or fetch it there), or pick another machine with --machine`,
+          }),
+        );
+        expect(existsSync(join(checkout, ".claude", "worktrees", "fix-a"))).toBe(false);
+        expect(g(checkout, "rev-parse", "main")).toBe(oldSha);
+        expect(g(checkout, "branch", "--list", "wyattjoh/fix-a")).toBe("");
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(upstream, { recursive: true, force: true });
+            rmSync(checkout, { recursive: true, force: true });
+            rmSync(local, { recursive: true, force: true });
+          }),
+        ),
+      );
+    }),
+  );
 });
 
 describe("preflightRemote", () => {
-  it("passes a machine with the harness, git and the base tools, unless its process scan is unavailable", async () => {
-    const dir = tempDir();
-    try {
-      const repo = initRepo();
-      const fake = machineWith(dir, ["claude", "git", "readlink", ...BASE_TOOLS], { os: "Linux" });
-      const got = await failureOf(preflightRemote("fake-remote", "claude", repo), fake.layer);
-      rmSync(repo, { recursive: true, force: true });
-      expect(got === "no failure" ? got : got.message).toBe(
-        linuxRequirement === ""
-          ? "no failure"
-          : `fake-remote lacks Linux /proc, which the process scan reads; setting up fake-remote belongs to fake-remote's own domain, so file it there`,
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  it.effect(
+    "passes a machine with the harness, git and the base tools, unless its process scan is unavailable",
+    () =>
+      Effect.gen(function* () {
+        const dir = tempDir();
+        yield* Effect.gen(function* () {
+          const repo = initRepo();
+          const fake = machineWith(dir, ["claude", "git", "readlink", ...BASE_TOOLS], {
+            os: "Linux",
+          });
+          const got = yield* failureIn(preflightRemote("fake-remote", "claude", repo), fake.layer);
+          rmSync(repo, { recursive: true, force: true });
+          expect(got === "no failure" ? got : got.message).toBe(
+            linuxRequirement === ""
+              ? "no failure"
+              : `fake-remote lacks Linux /proc, which the process scan reads; setting up fake-remote belongs to fake-remote's own domain, so file it there`,
+          );
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              rmSync(dir, { recursive: true, force: true });
+            }),
+          ),
+        );
+      }),
+  );
 
-  it("accepts Darwin when lsof is available", async () => {
-    const dir = tempDir();
-    try {
-      const repo = initRepo();
-      const fake = machineWith(dir, ["claude", "git", "id", "lsof", ...BASE_TOOLS], {
-        os: "Darwin",
-      });
-      const got = await failureOf(preflightRemote("mac", "claude", repo), fake.layer);
-      expect(got).toBe("no failure");
-      rmSync(repo, { recursive: true, force: true });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("refuses a missing process-scan command under an actual reduced PATH", async () => {
-    const dir = tempDir();
-    try {
-      const fake = machineWith(dir, ["claude", "git", ...BASE_TOOLS], { os: "Linux" });
-      const failure = await failureOf(preflightRemote("reduced", "claude", dir), fake.layer);
-      expect(failure === "no failure" ? failure : failure.message).toContain(
-        "reduced lacks readlink on its login PATH",
+  it.effect("accepts Darwin when lsof is available", () =>
+    Effect.gen(function* () {
+      const dir = tempDir();
+      yield* Effect.gen(function* () {
+        const repo = initRepo();
+        const fake = machineWith(dir, ["claude", "git", "id", "lsof", ...BASE_TOOLS], {
+          os: "Darwin",
+        });
+        const got = yield* failureIn(preflightRemote("mac", "claude", repo), fake.layer);
+        expect(got).toBe("no failure");
+        rmSync(repo, { recursive: true, force: true });
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(dir, { recursive: true, force: true });
+          }),
+        ),
       );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    }),
+  );
 
-  it("refuses unsupported operating systems", async () => {
-    const dir = tempDir();
-    try {
-      const repo = initRepo();
-      const fake = machineWith(dir, ["claude", "git", "uname", ...BASE_TOOLS], {
-        os: "FreeBSD",
-      });
-      const failure = await failureOf(preflightRemote("other", "claude", repo), fake.layer);
-      expect(failure === "no failure" ? failure : failure.message).toContain(
-        "other lacks a supported OS (Linux or macOS)",
+  it.effect("refuses a missing process-scan command under an actual reduced PATH", () =>
+    Effect.gen(function* () {
+      const dir = tempDir();
+      yield* Effect.gen(function* () {
+        const fake = machineWith(dir, ["claude", "git", ...BASE_TOOLS], { os: "Linux" });
+        const failure = yield* failureIn(preflightRemote("reduced", "claude", dir), fake.layer);
+        expect(failure === "no failure" ? failure : failure.message).toContain(
+          "reduced lacks readlink on its login PATH",
+        );
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(dir, { recursive: true, force: true });
+          }),
+        ),
       );
-      rmSync(repo, { recursive: true, force: true });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    }),
+  );
 
-  it("refuses git that cannot report its version", async () => {
-    const dir = tempDir();
-    try {
-      const repo = initRepo();
-      const fake = machineWith(dir, ["claude", "git", "uname", ...BASE_TOOLS], {
-        os: "Linux",
-        failGitVersion: true,
-      });
-      const failure = await failureOf(preflightRemote("broken", "claude", repo), fake.layer);
-      expect(failure === "no failure" ? failure : failure.message).toContain(
-        "a working git --version",
+  it.effect("refuses unsupported operating systems", () =>
+    Effect.gen(function* () {
+      const dir = tempDir();
+      yield* Effect.gen(function* () {
+        const repo = initRepo();
+        const fake = machineWith(dir, ["claude", "git", "uname", ...BASE_TOOLS], {
+          os: "FreeBSD",
+        });
+        const failure = yield* failureIn(preflightRemote("other", "claude", repo), fake.layer);
+        expect(failure === "no failure" ? failure : failure.message).toContain(
+          "other lacks a supported OS (Linux or macOS)",
+        );
+        rmSync(repo, { recursive: true, force: true });
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(dir, { recursive: true, force: true });
+          }),
+        ),
       );
-      rmSync(repo, { recursive: true, force: true });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    }),
+  );
 
-  it("refuses naming every base tool fetch and the process scan need", async () => {
-    const dir = tempDir();
-    try {
-      const fake = machineWith(dir, ["claude", "git", "uname"], { os: "Linux" });
-      const failure = await failureOf(preflightRemote("fake-remote", "claude", dir), fake.layer);
-      expect(failure === "no failure" ? failure : failure.message).toBe(
-        `fake-remote lacks base64, fold, split, mktemp, ps, bun, tr, sed, sleep, wc, cut, tail, dirname, mkdir, sha256sum or shasum, and readlink on its login PATH${linuxRequirement}; setting up fake-remote belongs to fake-remote's own domain, so file it there`,
+  it.effect("refuses git that cannot report its version", () =>
+    Effect.gen(function* () {
+      const dir = tempDir();
+      yield* Effect.gen(function* () {
+        const repo = initRepo();
+        const fake = machineWith(dir, ["claude", "git", "uname", ...BASE_TOOLS], {
+          os: "Linux",
+          failGitVersion: true,
+        });
+        const failure = yield* failureIn(preflightRemote("broken", "claude", repo), fake.layer);
+        expect(failure === "no failure" ? failure : failure.message).toContain(
+          "a working git --version",
+        );
+        rmSync(repo, { recursive: true, force: true });
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(dir, { recursive: true, force: true });
+          }),
+        ),
       );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    }),
+  );
+
+  it.effect("refuses naming every base tool fetch and the process scan need", () =>
+    Effect.gen(function* () {
+      const dir = tempDir();
+      yield* Effect.gen(function* () {
+        const fake = machineWith(dir, ["claude", "git", "uname"], { os: "Linux" });
+        const failure = yield* failureIn(preflightRemote("fake-remote", "claude", dir), fake.layer);
+        expect(failure === "no failure" ? failure : failure.message).toBe(
+          `fake-remote lacks base64, fold, split, mktemp, ps, bun, tr, sed, sleep, wc, cut, tail, dirname, mkdir, sha256sum or shasum, and readlink on its login PATH${linuxRequirement}; setting up fake-remote belongs to fake-remote's own domain, so file it there`,
+        );
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(dir, { recursive: true, force: true });
+          }),
+        ),
+      );
+    }),
+  );
 });

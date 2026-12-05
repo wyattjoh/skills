@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "@effect/vitest";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,95 +61,112 @@ const fixture = () => {
     } as SetupHost["run"],
   };
   const run = (effect: ReturnType<typeof shouldTrustWorktree>) =>
-    Effect.runPromise(Effect.provideService(effect, Proc, Proc.of({ run: host.run.run })));
+    Effect.provideService(effect, Proc, Proc.of({ run: host.run.run }));
   return { root, main, worktree, config, host, run };
 };
 
 describe("Claude worktree trust", () => {
-  it("trusts only when the main checkout is trusted and project files match", async () => {
-    const f = fixture();
-    expect(await f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(true);
-    const doc = JSON.parse(readFileSync(f.config, "utf8"));
-    expect(doc.projects[f.worktree].hasTrustDialogAccepted).toBe(true);
-    expect(doc.projects.unrelated).toEqual({ value: 1 });
-  });
-
-  it("preserves an unrelated concurrent rewrite immediately before writing", async () => {
-    const f = fixture();
-    const originalRun = f.host.run.run;
-    f.host.run = {
-      run: (argv, options) =>
-        Effect.gen(function* () {
-          if (argv[0] === "bun") {
-            writeFileSync(
-              f.config,
-              JSON.stringify({
-                projects: {
-                  [f.main]: { hasTrustDialogAccepted: true },
-                  concurrent: { keep: true },
-                },
-              }),
-            );
-          }
-          return yield* originalRun(argv, options);
-        }),
-    } as SetupHost["run"];
-    expect(await f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(true);
-    const projects = JSON.parse(readFileSync(f.config, "utf8")).projects;
-    expect(projects.concurrent).toEqual({ keep: true });
-    expect(projects[f.worktree].hasTrustDialogAccepted).toBe(true);
-  });
-
-  it("compares invalid UTF-8 settings by their original bytes", async () => {
-    const f = fixture();
-    writeFileSync(join(f.main, ".mcp.json"), Buffer.from([0xff, 0xfe]));
-    writeFileSync(join(f.worktree, ".mcp.json"), Buffer.from([0xff, 0xfd]));
-    expect(await f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(false);
-  });
-
-  it("treats a settings file missing from both roots as equivalent", async () => {
-    const f = fixture();
-    for (const path of [f.main, f.worktree]) rmSync(join(path, ".mcp.json"));
-    expect(await f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(true);
-  });
-
-  it("treats settings under missing directories as missing", async () => {
-    const f = fixture();
-    for (const path of [f.main, f.worktree]) rmSync(join(path, ".claude"), { recursive: true });
-    expect(await f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(true);
-  });
-
-  it("does not trust a worktree when an additional ancestor has MCP config", async () => {
-    const f = fixture();
-    mkdirSync(join(f.main, ".claude", "worktrees"), { recursive: true });
-    writeFileSync(join(f.main, ".claude", ".mcp.json"), "ancestor config");
-    expect(await f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(false);
-  });
-
-  it("does not trust a worktree when the main checkout is not trusted", async () => {
-    const f = fixture();
-    writeFileSync(
-      f.config,
-      JSON.stringify({ projects: { [f.main]: { hasTrustDialogAccepted: false } } }),
-    );
-    expect(await f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(false);
-    expect(JSON.parse(readFileSync(f.config, "utf8")).projects[f.worktree]).toBeUndefined();
-  });
-
-  it("leaves malformed config untouched", async () => {
-    const f = fixture();
-    writeFileSync(f.config, "{");
-    expect(await f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(false);
-    expect(readFileSync(f.config, "utf8")).toBe("{");
-  });
-
-  it.each([".claude/settings.json", ".claude/settings.local.json", ".mcp.json"])(
-    "does not trust a worktree when %s differs",
-    async (file) => {
+  it.effect("trusts only when the main checkout is trusted and project files match", () =>
+    Effect.gen(function* () {
       const f = fixture();
-      writeFileSync(join(f.worktree, file), "different\n");
-      expect(await f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(false);
+      expect(yield* f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(true);
+      const doc = JSON.parse(readFileSync(f.config, "utf8"));
+      expect(doc.projects[f.worktree].hasTrustDialogAccepted).toBe(true);
+      expect(doc.projects.unrelated).toEqual({ value: 1 });
+    }),
+  );
+
+  it.effect("preserves an unrelated concurrent rewrite immediately before writing", () =>
+    Effect.gen(function* () {
+      const f = fixture();
+      const originalRun = f.host.run.run;
+      f.host.run = {
+        run: (argv, options) =>
+          Effect.gen(function* () {
+            if (argv[0] === "bun") {
+              writeFileSync(
+                f.config,
+                JSON.stringify({
+                  projects: {
+                    [f.main]: { hasTrustDialogAccepted: true },
+                    concurrent: { keep: true },
+                  },
+                }),
+              );
+            }
+            return yield* originalRun(argv, options);
+          }),
+      } as SetupHost["run"];
+      expect(yield* f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(true);
+      const projects = JSON.parse(readFileSync(f.config, "utf8")).projects;
+      expect(projects.concurrent).toEqual({ keep: true });
+      expect(projects[f.worktree].hasTrustDialogAccepted).toBe(true);
+    }),
+  );
+
+  it.effect("compares invalid UTF-8 settings by their original bytes", () =>
+    Effect.gen(function* () {
+      const f = fixture();
+      writeFileSync(join(f.main, ".mcp.json"), Buffer.from([0xff, 0xfe]));
+      writeFileSync(join(f.worktree, ".mcp.json"), Buffer.from([0xff, 0xfd]));
+      expect(yield* f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(false);
+    }),
+  );
+
+  it.effect("treats a settings file missing from both roots as equivalent", () =>
+    Effect.gen(function* () {
+      const f = fixture();
+      for (const path of [f.main, f.worktree]) rmSync(join(path, ".mcp.json"));
+      expect(yield* f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(true);
+    }),
+  );
+
+  it.effect("treats settings under missing directories as missing", () =>
+    Effect.gen(function* () {
+      const f = fixture();
+      for (const path of [f.main, f.worktree]) rmSync(join(path, ".claude"), { recursive: true });
+      expect(yield* f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(true);
+    }),
+  );
+
+  it.effect("does not trust a worktree when an additional ancestor has MCP config", () =>
+    Effect.gen(function* () {
+      const f = fixture();
+      mkdirSync(join(f.main, ".claude", "worktrees"), { recursive: true });
+      writeFileSync(join(f.main, ".claude", ".mcp.json"), "ancestor config");
+      expect(yield* f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(false);
+    }),
+  );
+
+  it.effect("does not trust a worktree when the main checkout is not trusted", () =>
+    Effect.gen(function* () {
+      const f = fixture();
+      writeFileSync(
+        f.config,
+        JSON.stringify({ projects: { [f.main]: { hasTrustDialogAccepted: false } } }),
+      );
+      expect(yield* f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(false);
       expect(JSON.parse(readFileSync(f.config, "utf8")).projects[f.worktree]).toBeUndefined();
-    },
+    }),
+  );
+
+  it.effect("leaves malformed config untouched", () =>
+    Effect.gen(function* () {
+      const f = fixture();
+      writeFileSync(f.config, "{");
+      expect(yield* f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(false);
+      expect(readFileSync(f.config, "utf8")).toBe("{");
+    }),
+  );
+
+  it.effect.each([".claude/settings.json", ".claude/settings.local.json", ".mcp.json"])(
+    "does not trust a worktree when %s differs",
+    (file) =>
+      Effect.gen(function* () {
+        const f = fixture();
+        writeFileSync(join(f.worktree, file), "different\n");
+        expect(yield* f.run(shouldTrustWorktree(f.host, f.main, f.worktree))).toBe(false);
+        expect(JSON.parse(readFileSync(f.config, "utf8")).projects[f.worktree]).toBeUndefined();
+      }),
   );
 });

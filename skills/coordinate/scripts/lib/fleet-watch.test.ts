@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { failureOf, runWith, tempDir } from "./fixture.ts";
+import { tempDir, withProc, failureIn } from "./fixture.ts";
 import {
   fleetEvents,
   fleetSummary,
@@ -33,24 +33,26 @@ describe("foldStatus", () => {
 });
 
 describe("parseFleet", () => {
-  it("reads machines and terminals and skips excluded addresses", async () => {
-    const text = JSON.stringify({
-      machines: [{ name: "fake-remote", state: "connected" }],
-      terminals: [
-        { address: "t1", status: "idle" },
-        { address: "t2", status: "working" },
-        { address: "t3" },
-        { address: "me", status: "working" },
-      ],
-    });
-    const fleet = await Effect.runPromise(parseFleet(text, new Set(["me"])));
-    expect([...fleet]).toEqual([
-      ["m:fake-remote", "connected"],
-      ["t:t1", "settled"],
-      ["t:t2", "working"],
-      ["t:t3", "unknown"],
-    ]);
-  });
+  it.effect("reads machines and terminals and skips excluded addresses", () =>
+    Effect.gen(function* () {
+      const text = JSON.stringify({
+        machines: [{ name: "fake-remote", state: "connected" }],
+        terminals: [
+          { address: "t1", status: "idle" },
+          { address: "t2", status: "working" },
+          { address: "t3" },
+          { address: "me", status: "working" },
+        ],
+      });
+      const fleet = yield* parseFleet(text, new Set(["me"]));
+      expect([...fleet]).toEqual([
+        ["m:fake-remote", "connected"],
+        ["t:t1", "settled"],
+        ["t:t2", "working"],
+        ["t:t3", "unknown"],
+      ]);
+    }),
+  );
 });
 
 describe("fleetEvents", () => {
@@ -216,22 +218,26 @@ describe("fleetSummary", () => {
 });
 
 describe("readFleet", () => {
-  it("asks hc for coordinators only", async () => {
-    const fake = fakeProc(() =>
-      ok(JSON.stringify({ terminals: [{ address: "t1", status: "done" }] })),
-    );
-    const fleet = await runWith(readFleet(new Set()), fake.layer);
-    expect([...fleet]).toEqual([["t:t1", "settled"]]);
-    expect(fake.calls.map((call) => call.argv)).toEqual([
-      ["hc", "ls", "--json", "--label", "fleet.role=coordinator"],
-    ]);
-  });
+  it.effect("asks hc for coordinators only", () =>
+    Effect.gen(function* () {
+      const fake = fakeProc(() =>
+        ok(JSON.stringify({ terminals: [{ address: "t1", status: "done" }] })),
+      );
+      const fleet = yield* withProc(readFleet(new Set()), fake.layer);
+      expect([...fleet]).toEqual([["t:t1", "settled"]]);
+      expect(fake.calls.map((call) => call.argv)).toEqual([
+        ["hc", "ls", "--json", "--label", "fleet.role=coordinator"],
+      ]);
+    }),
+  );
 
-  it("fails with HerdrError on unreadable output", async () => {
-    const fake = fakeProc(() => ok("not json"));
-    const failure = await failureOf(readFleet(new Set()), fake.layer);
-    expect(failure instanceof HerdrError).toBe(true);
-  });
+  it.effect("fails with HerdrError on unreadable output", () =>
+    Effect.gen(function* () {
+      const fake = fakeProc(() => ok("not json"));
+      const failure = yield* failureIn(readFleet(new Set()), fake.layer);
+      expect(failure instanceof HerdrError).toBe(true);
+    }),
+  );
 });
 
 const T0 = Date.parse("2026-11-23T12:00:00.000Z");
@@ -239,41 +245,42 @@ const T0 = Date.parse("2026-11-23T12:00:00.000Z");
 const noRemote = () => Effect.die(new Error("no archive in this test"));
 
 describe("readLeaseFleet", () => {
-  it("names every live coordinator by domain, on any machine, as the manager's machine does", async () => {
-    const cores = fakeDocCores("fake-remote", { homebase: "up" });
-    const store = herdrStore({
-      home: "homebase",
-      prefix: "ct.",
-      appendRemote: noRemote,
-      readRemote: noRemote,
-      transport: memoryDocTransport(cores),
-      self: Effect.succeed("fake-remote"),
-      stateDir: tempDir("coordinate-fleet-leases-"),
-    });
-    const leased = async (
-      domain: string,
-      machine: string | undefined,
-      address: string,
-      at = T0,
-    ) => {
-      await Effect.runPromise(
-        runCommand(store, keys.backlog(domain), () =>
-          Effect.succeed({ write: true as const, next: emptyBacklog(domain, null), value: domain }),
-        ),
-      );
-      if (machine !== undefined)
-        await Effect.runPromise(takeLease(store, domain, { machine, address }, at));
-    };
-    await leased("app", "fake-remote", "t1");
-    await leased("ops", "nigelsheldon", "t4");
-    await leased("web", "homebase", "t7");
-    await leased("lab", "homebase", "t2", T0 - 600_000);
-    await leased("docs", undefined, "");
-    const fleet = await Effect.runPromise(readLeaseFleet(store, "fake-remote", T0));
-    expect([...fleet]).toEqual([
-      ["l:app", "t1"],
-      ["l:ops", "nigelsheldon/t4"],
-      ["l:web", "homebase/t7"],
-    ]);
-  });
+  it.effect(
+    "names every live coordinator by domain, on any machine, as the manager's machine does",
+    () =>
+      Effect.gen(function* () {
+        const cores = fakeDocCores("fake-remote", { homebase: "up" });
+        const store = herdrStore({
+          home: "homebase",
+          prefix: "ct.",
+          appendRemote: noRemote,
+          readRemote: noRemote,
+          transport: memoryDocTransport(cores),
+          self: Effect.succeed("fake-remote"),
+          stateDir: tempDir("coordinate-fleet-leases-"),
+        });
+        const leased = (domain: string, machine: string | undefined, address: string, at = T0) =>
+          Effect.gen(function* () {
+            yield* runCommand(store, keys.backlog(domain), () =>
+              Effect.succeed({
+                write: true as const,
+                next: emptyBacklog(domain, null),
+                value: domain,
+              }),
+            );
+            if (machine !== undefined) yield* takeLease(store, domain, { machine, address }, at);
+          });
+        yield* leased("app", "fake-remote", "t1");
+        yield* leased("ops", "nigelsheldon", "t4");
+        yield* leased("web", "homebase", "t7");
+        yield* leased("lab", "homebase", "t2", T0 - 600_000);
+        yield* leased("docs", undefined, "");
+        const fleet = yield* readLeaseFleet(store, "fake-remote", T0);
+        expect([...fleet]).toEqual([
+          ["l:app", "t1"],
+          ["l:ops", "nigelsheldon/t4"],
+          ["l:web", "homebase/t7"],
+        ]);
+      }),
+  );
 });

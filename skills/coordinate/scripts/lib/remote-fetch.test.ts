@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
 import { spawnSync } from "node:child_process";
 import { createReadStream, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -40,24 +41,34 @@ describe("remote artifact commands", () => {
 });
 
 describe("artifactWriter", () => {
-  it("streams an aggregate artifact larger than 64 MiB to disk and verifies its hash", async () => {
-    const state = tempDir();
-    try {
-      const path = join(state, "artifact");
-      const chunk = Buffer.alloc(1024 * 1024, 42);
-      const encoded = chunk.toString("base64");
-      const expected = createHash("sha256");
-      for (let index = 0; index < 65; index += 1) expected.update(chunk);
-      const digest = expected.digest("hex");
-      const streamWriter = await artifactWriter(path, digest);
-      for (let index = 0; index < 65; index += 1) await streamWriter.write(encoded);
-      expect(await streamWriter.finish()).toBe(path);
+  it.effect("streams an aggregate artifact larger than 64 MiB to disk and verifies its hash", () =>
+    Effect.gen(function* () {
+      const state = tempDir();
+      yield* Effect.gen(function* () {
+        const path = join(state, "artifact");
+        const chunk = Buffer.alloc(1024 * 1024, 42);
+        const encoded = chunk.toString("base64");
+        const expected = createHash("sha256");
+        for (let index = 0; index < 65; index += 1) expected.update(chunk);
+        const digest = expected.digest("hex");
+        const streamWriter = yield* Effect.promise(() => artifactWriter(path, digest));
+        for (let index = 0; index < 65; index += 1)
+          yield* Effect.promise(() => streamWriter.write(encoded));
+        expect(streamWriter.finish()).toBe(path);
 
-      const actual = createHash("sha256");
-      for await (const part of createReadStream(path)) actual.update(part);
-      expect(actual.digest("hex")).toBe(digest);
-    } finally {
-      rmSync(state, { recursive: true, force: true });
-    }
-  });
+        const actual = yield* Effect.promise(async () => {
+          const hash = createHash("sha256");
+          for await (const part of createReadStream(path)) hash.update(part);
+          return hash.digest("hex");
+        });
+        expect(actual).toBe(digest);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            rmSync(state, { recursive: true, force: true });
+          }),
+        ),
+      );
+    }),
+  );
 });

@@ -238,40 +238,8 @@ export const withProcessEnv = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 /**
- * Run an effect that needs `Proc` with the real layer, or a given one, reading the process
- * environment as it is now.
- * @param effect Effect.
- * @param layer Proc layer.
- * @returns Its value.
- */
-export const runWith = <A, E>(
-  effect: Effect.Effect<A, E, Proc>,
-  layer: Layer.Layer<Proc> = Proc.layer,
-): Promise<A> => Effect.runPromise(withProcessEnv(effect.pipe(Effect.provide(layer))));
-
-/**
- * Run an effect and return its failure (or "no failure").
- * @param effect Effect.
- * @param layer Proc layer.
- * @returns The error value.
- */
-export const failureOf = <A, E>(
-  effect: Effect.Effect<A, E, Proc>,
-  layer: Layer.Layer<Proc> = Proc.layer,
-): Promise<E | "no failure"> =>
-  Effect.runPromise(
-    withProcessEnv(
-      effect.pipe(
-        Effect.flip,
-        Effect.catch(() => Effect.succeed("no failure" as const)),
-        Effect.provide(layer),
-      ),
-    ),
-  ) as Promise<E | "no failure">;
-
-/**
  * `effect` with `Proc` provided (the real layer, or a given one), reading the process environment
- * as it is when it runs: `runWith` as an Effect, for `it.effect` tests.
+ * as it is when it runs, for `it.effect` tests.
  * @param effect Effect.
  * @param layer Proc layer.
  * @returns The effect, needing nothing.
@@ -282,8 +250,8 @@ export const withProc = <A, E>(
 ): Effect.Effect<A, E> => withProcessEnv(effect.pipe(Effect.provide(layer)));
 
 /**
- * An effect's failure (or "no failure"), with `Proc` provided as `withProc` provides it:
- * `failureOf` as an Effect, for `it.effect` tests.
+ * An effect's failure (or "no failure"), with `Proc` provided as `withProc` provides it, for
+ * `it.effect` tests.
  * @param effect Effect.
  * @param layer Proc layer.
  * @returns The error value.
