@@ -1,9 +1,19 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "@effect/vitest";
 import { Effect } from "effect";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { meteredFetch, parseBenchArgs, runBench, summarize, type BenchOptions } from "./bench.ts";
+import {
+  meteredFetch,
+  parseBenchArgs,
+  runBench,
+  runBenchCli,
+  summarize,
+  type BenchOptions,
+} from "./bench.ts";
+import { HttpFetch } from "./model-cache.ts";
+import { runCli } from "./testing.ts";
 import { EVALS, PROFILES, grade, type EvalCase, type EvidenceResult } from "./evals.ts";
 import { DEFAULT_POLICY } from "./retrieve.ts";
 
@@ -198,106 +208,123 @@ const failingFetch = async (url: string, init: RequestInit) =>
   url === endpoint ? new Response("denied", { status: 401 }) : fakeFetch(url, init);
 
 describe("comparison runner", () => {
-  test("compares the real retriever, retaining fixed corpus hashes and complete evidence", async () => {
-    fakeFetch.mockClear();
-    const report = await Effect.runPromise(runBench(await options(), fakeFetch));
-    expect(report.complete).toBe(true);
-    expect(report.rows.map((row) => row.grade?.pass)).toEqual([true, true, true]);
-    expect(report.totalCalls).toBe(3);
-    expect(report.rows.map((row) => row.metrics.logicalCalls)).toEqual([3, 3, 3]);
-    expect(report.rows.map((row) => row.metrics.modelCacheHits)).toEqual([0, 3, 3]);
-    expect(report.rows.map((row) => row.metrics.logicalInputTokens)).toEqual([30, 30, 30]);
-    expect(report.rows.map((row) => row.metrics.inputTokens)).toEqual([30, 0, 0]);
-    expect(report.rows.map((row) => row.metrics.documentRequests)).toEqual([2, 0, 0]);
-    expect(report.documents).toHaveLength(2);
-    expect(report.documents.every((doc) => /^[a-f0-9]{64}$/.test(doc.sha256))).toBe(true);
-    expect(report.rows[0].evidence.some((span) => span.text.includes("binary arguments"))).toBe(
-      true,
-    );
-    expect(summarize(report.rows).map((summary) => summary.positiveHits)).toEqual([1, 1, 1]);
-  });
-  test("exhausted spend limits still allow identical cached evaluations to complete", async () => {
-    const config = await options();
-    config.maxCalls = 3;
-    const report = await Effect.runPromise(runBench(config, fakeFetch));
-    expect(report.complete).toBe(true);
-    expect(report.totalCalls).toBe(3);
-    expect(report.completed).toBe(3);
-    expect(report.rows.map((row) => row.grade?.pass)).toEqual([true, true, true]);
-  });
-  test("mid-case cap stops at actual dispatched requests and retains an error row", async () => {
-    const config = await options();
-    config.maxCalls = 2;
-    const report = await Effect.runPromise(runBench(config, fakeFetch));
-    expect(report.complete).toBe(true);
-    expect(report.totalCalls).toBe(2);
-    expect(report.rows).toHaveLength(3);
-    expect(report.rows.map((row) => row.status)).toEqual(["error", "error", "error"]);
-    expect(report.rows[0].metrics.calls).toBe(2);
-    expect(report.rows[0].status).toBe("error");
-    expect(report.rows[0].grade).toBeUndefined();
-    expect(report.rows[0].error).toContain("budget exhausted");
-  });
-  test("profile spend quotas persist across cases and repeats", async () => {
-    const config = await options();
-    config.profiles = config.profiles.slice(0, 1);
-    config.maxCallsPerProfile = 3;
-    config.repeat = 2;
-    config.cases = [testCase, { ...testCase, id: "another", question: "A different question?" }];
-    const report = await Effect.runPromise(runBench(config, fakeFetch));
-    expect(report.profileCalls).toEqual({ baseline: 3 });
-    expect(report.totalCalls).toBe(3);
-    expect(report.rows.filter((row) => row.case === "test").map((row) => row.grade?.pass)).toEqual([
-      true,
-      true,
-    ]);
-    expect(
-      report.rows
-        .filter((row) => row.case === "another")
-        .map((row) => row.error?.includes("per-profile")),
-    ).toEqual([true, true]);
-  });
-  test("a new runner reuses persisted model answers with no additional HTTP calls", async () => {
-    const config = await options();
-    await Effect.runPromise(runBench(config, fakeFetch));
-    const replay = await Effect.runPromise(runBench(config, fakeFetch));
-    expect(replay.complete).toBe(true);
-    expect(replay.totalCalls).toBe(0);
-    expect(replay.rows.map((row) => row.metrics.modelCacheHits)).toEqual([3, 3, 3]);
-    expect(replay.rows.map((row) => row.grade?.pass)).toEqual([true, true, true]);
-  });
-  test("expired suite deadlines return an explicit empty partial report", async () => {
-    const config = await options();
-    config.suiteTimeoutMs = 0;
-    const report = await Effect.runPromise(runBench(config, fakeFetch));
-    expect(report.complete).toBe(false);
-    expect(report.rows).toEqual([]);
-    expect(report.totalCalls).toBe(0);
-    expect(report.stopReason).toBe("suite deadline exceeded");
-  });
-  test("service failures cannot pass the abstention control", async () => {
-    const config = await options();
-    config.cases = [{ ...testCase, expected: { kind: "abstain" } }];
-    config.profiles = config.profiles.slice(0, 1);
-    const report = await Effect.runPromise(runBench(config, failingFetch));
-    expect(report.rows[0].status).toBe("error");
-    expect(report.rows[0].grade).toBeUndefined();
-    expect(report.summaries[0].correctAbstentions).toBe(0);
-    expect(report.summaries[0].errors).toBe(1);
-  });
-  test("repetitions rotate profile order rather than always measuring baseline cold", async () => {
-    const config = await options();
-    config.repeat = 2;
-    const report = await Effect.runPromise(runBench(config, fakeFetch));
-    expect(report.rows.map((row) => row.profile)).toEqual([
-      "baseline",
-      "balanced",
-      "narrow",
-      "balanced",
-      "narrow",
-      "baseline",
-    ]);
-  });
+  it.effect(
+    "compares the real retriever, retaining fixed corpus hashes and complete evidence",
+    () =>
+      Effect.gen(function* () {
+        fakeFetch.mockClear();
+        const report = yield* runBench(yield* Effect.promise(options), fakeFetch);
+        expect(report.complete).toBe(true);
+        expect(report.rows.map((row) => row.grade?.pass)).toEqual([true, true, true]);
+        expect(report.totalCalls).toBe(3);
+        expect(report.rows.map((row) => row.metrics.logicalCalls)).toEqual([3, 3, 3]);
+        expect(report.rows.map((row) => row.metrics.modelCacheHits)).toEqual([0, 3, 3]);
+        expect(report.rows.map((row) => row.metrics.logicalInputTokens)).toEqual([30, 30, 30]);
+        expect(report.rows.map((row) => row.metrics.inputTokens)).toEqual([30, 0, 0]);
+        expect(report.rows.map((row) => row.metrics.documentRequests)).toEqual([2, 0, 0]);
+        expect(report.documents).toHaveLength(2);
+        expect(report.documents.every((doc) => /^[a-f0-9]{64}$/.test(doc.sha256))).toBe(true);
+        expect(report.rows[0].evidence.some((span) => span.text.includes("binary arguments"))).toBe(
+          true,
+        );
+        expect(summarize(report.rows).map((summary) => summary.positiveHits)).toEqual([1, 1, 1]);
+      }),
+  );
+  it.effect("exhausted spend limits still allow identical cached evaluations to complete", () =>
+    Effect.gen(function* () {
+      const config = yield* Effect.promise(options);
+      config.maxCalls = 3;
+      const report = yield* runBench(config, fakeFetch);
+      expect(report.complete).toBe(true);
+      expect(report.totalCalls).toBe(3);
+      expect(report.completed).toBe(3);
+      expect(report.rows.map((row) => row.grade?.pass)).toEqual([true, true, true]);
+    }),
+  );
+  it.effect("mid-case cap stops at actual dispatched requests and retains an error row", () =>
+    Effect.gen(function* () {
+      const config = yield* Effect.promise(options);
+      config.maxCalls = 2;
+      const report = yield* runBench(config, fakeFetch);
+      expect(report.complete).toBe(true);
+      expect(report.totalCalls).toBe(2);
+      expect(report.rows).toHaveLength(3);
+      expect(report.rows.map((row) => row.status)).toEqual(["error", "error", "error"]);
+      expect(report.rows[0].metrics.calls).toBe(2);
+      expect(report.rows[0].status).toBe("error");
+      expect(report.rows[0].grade).toBeUndefined();
+      expect(report.rows[0].error).toContain("budget exhausted");
+    }),
+  );
+  it.effect("profile spend quotas persist across cases and repeats", () =>
+    Effect.gen(function* () {
+      const config = yield* Effect.promise(options);
+      config.profiles = config.profiles.slice(0, 1);
+      config.maxCallsPerProfile = 3;
+      config.repeat = 2;
+      config.cases = [testCase, { ...testCase, id: "another", question: "A different question?" }];
+      const report = yield* runBench(config, fakeFetch);
+      expect(report.profileCalls).toEqual({ baseline: 3 });
+      expect(report.totalCalls).toBe(3);
+      expect(
+        report.rows.filter((row) => row.case === "test").map((row) => row.grade?.pass),
+      ).toEqual([true, true]);
+      expect(
+        report.rows
+          .filter((row) => row.case === "another")
+          .map((row) => row.error?.includes("per-profile")),
+      ).toEqual([true, true]);
+    }),
+  );
+  it.effect("a new runner reuses persisted model answers with no additional HTTP calls", () =>
+    Effect.gen(function* () {
+      const config = yield* Effect.promise(options);
+      yield* runBench(config, fakeFetch);
+      const replay = yield* runBench(config, fakeFetch);
+      expect(replay.complete).toBe(true);
+      expect(replay.totalCalls).toBe(0);
+      expect(replay.rows.map((row) => row.metrics.modelCacheHits)).toEqual([3, 3, 3]);
+      expect(replay.rows.map((row) => row.grade?.pass)).toEqual([true, true, true]);
+    }),
+  );
+  it.effect("expired suite deadlines return an explicit empty partial report", () =>
+    Effect.gen(function* () {
+      const config = yield* Effect.promise(options);
+      config.suiteTimeoutMs = 0;
+      const report = yield* runBench(config, fakeFetch);
+      expect(report.complete).toBe(false);
+      expect(report.rows).toEqual([]);
+      expect(report.totalCalls).toBe(0);
+      expect(report.stopReason).toBe("suite deadline exceeded");
+    }),
+  );
+  it.effect("service failures cannot pass the abstention control", () =>
+    Effect.gen(function* () {
+      const config = yield* Effect.promise(options);
+      config.cases = [{ ...testCase, expected: { kind: "abstain" } }];
+      config.profiles = config.profiles.slice(0, 1);
+      const report = yield* runBench(config, failingFetch);
+      expect(report.rows[0].status).toBe("error");
+      expect(report.rows[0].grade).toBeUndefined();
+      expect(report.summaries[0].correctAbstentions).toBe(0);
+      expect(report.summaries[0].errors).toBe(1);
+    }),
+  );
+  it.effect("repetitions rotate profile order rather than always measuring baseline cold", () =>
+    Effect.gen(function* () {
+      const config = yield* Effect.promise(options);
+      config.repeat = 2;
+      const report = yield* runBench(config, fakeFetch);
+      expect(report.rows.map((row) => row.profile)).toEqual([
+        "baseline",
+        "balanced",
+        "narrow",
+        "balanced",
+        "narrow",
+        "baseline",
+      ]);
+    }),
+  );
 });
 
 describe("CLI safety", () => {
@@ -318,4 +345,96 @@ describe("CLI safety", () => {
     expect(() => parseBenchArgs(["--max-calls-per-profile", "0"])).toThrow("Expected an integer");
     expect(() => parseBenchArgs(["--output", "bench.json"])).toThrow(".scratch/");
   });
+});
+
+const bench = (args: ReadonlyArray<string>, env: Record<string, string> = {}) =>
+  runCli(runBenchCli(args).pipe(Effect.provideService(HttpFetch, fakeFetch)), env);
+
+describe("bench CLI", () => {
+  it.effect("prints the eval plan without credentials or requests", () =>
+    Effect.gen(function* () {
+      fakeFetch.mockClear();
+      const outcome = yield* bench(["--case", "lsp-binary", "--profiles", "balanced"]);
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe("");
+      expect(JSON.parse(outcome.stdout)).toMatchObject({
+        profiles: [{ name: "balanced", policy: PROFILES.balanced }],
+        repeat: 1,
+        planned: 1,
+        maxCalls: 200,
+        maxCallsPerProfile: 64,
+      });
+      expect(fakeFetch).toHaveBeenCalledTimes(0);
+    }),
+  );
+
+  it.effect("refuses a live run without a key", () =>
+    Effect.gen(function* () {
+      const outcome = yield* bench(["--run"]);
+      expect(outcome).toEqual({
+        stdout: "",
+        stderr: "TYPESAFE_API_KEY is required; run this benchmark through varlock\n",
+        exitCode: 1,
+      });
+    }),
+  );
+
+  it.effect("reports invalid arguments on stderr", () =>
+    Effect.gen(function* () {
+      const outcome = yield* bench(["--repeat", "6"]);
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe("");
+      expect(outcome.stderr.startsWith("Expected an integer")).toBe(true);
+    }),
+  );
+
+  it.effect(
+    "runs the matrix, prints progress, writes the report and exits 2 on a failed grade",
+    () =>
+      Effect.gen(function* () {
+        const cache = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "linked-docs-bench-")));
+        dirs.push(cache);
+        // Reports must live under the working directory's .scratch/.
+        const output = join(".scratch", `linked-docs-bench-test-${crypto.randomUUID()}.json`);
+        dirs.push(output);
+        const outcome = yield* bench(
+          [
+            "--run",
+            "--case",
+            "lsp-binary",
+            "--profiles",
+            "balanced",
+            "--cache",
+            cache,
+            "--output",
+            output,
+          ],
+          { TYPESAFE_API_KEY: "test-key" },
+        );
+        expect(outcome.exitCode).toBe(2);
+        expect(outcome.stderr).toBe("");
+        const [progress, ...summary] = outcome.stdout.split("\n");
+        expect(progress).toMatch(/^lsp-binary\tbalanced\tFAIL\t/);
+        expect(JSON.parse(summary.join("\n"))).toMatchObject({
+          complete: true,
+          report: join(process.cwd(), output),
+        });
+        const report = JSON.parse(yield* Effect.promise(() => readFile(output, "utf8")));
+        expect(report.rows.map((row: { case: string }) => row.case)).toEqual(["lsp-binary"]);
+      }),
+  );
+});
+
+test("smoke: the real entry point reads the environment and exits 1 without a key", () => {
+  const env = { ...process.env };
+  delete env.TYPESAFE_API_KEY;
+  const outcome = Bun.spawnSync(
+    [process.execPath, fileURLToPath(new URL("./bench.ts", import.meta.url)), "--run"],
+    { env, stdout: "pipe", stderr: "pipe", timeout: 10_000 },
+  );
+  expect(outcome.exitCode).toBe(1);
+  expect(outcome.stdout.toString()).toBe("");
+  expect(outcome.stderr.toString()).toBe(
+    "TYPESAFE_API_KEY is required; run this benchmark through varlock\n",
+  );
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { BunServices } from "@effect/platform-bun";
 import { Effect } from "effect";
 import { makeLocalShell, shellQuote } from "./remote.ts";
@@ -8,13 +8,13 @@ describe("shellQuote", () => {
     expect(shellQuote("it's")).toBe(`'it'\\''s'`);
   });
 
-  it("delivers awkward arguments to a script byte-for-byte", async () => {
-    const args = ["plain", "with space", "it's", "$HOME", "`date`", "a\nb", "", "wyattjoh+x"];
-    const result = await Effect.gen(function* () {
+  it.live("delivers awkward arguments to a script byte-for-byte", () =>
+    Effect.gen(function* () {
+      const args = ["plain", "with space", "it's", "$HOME", "`date`", "a\nb", "", "wyattjoh+x"];
       const shell = yield* makeLocalShell(undefined);
-      return yield* shell.run(`printf '%s\\0' "$@"`, args);
-    }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
-    expect(result.exitCode).toBe(0);
-    expect(new TextDecoder().decode(result.stdout).split("\0").slice(0, -1)).toEqual(args);
-  });
+      const result = yield* shell.run(`printf '%s\\0' "$@"`, args);
+      expect(result.exitCode).toBe(0);
+      expect(new TextDecoder().decode(result.stdout).split("\0").slice(0, -1)).toEqual(args);
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 });

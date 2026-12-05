@@ -3,11 +3,40 @@ import { lstat, readFile, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { Console, Data, Effect } from "effect";
+import { Console, Context, Data, Effect } from "effect";
+import { CliExit, exitCodeOf } from "./cli.ts";
 import { spawnGit } from "./git-env.ts";
 import { type Reference, updateReferences } from "./table.ts";
 
 class AddError extends Data.TaggedError("AddError")<{ message: string }> {}
+
+/**
+ * Runs Git in a directory with a sanitized environment. The default passes on this process's
+ * environment; tests provide one that carries a fixture environment instead.
+ */
+export const Git = Context.Reference<
+  (args: readonly string[], cwd: string) => ReturnType<typeof spawnGit>
+>("reference-submodules/Git", { defaultValue: () => (args, cwd) => spawnGit(args, cwd) });
+
+const askTerminal = async (question: string): Promise<string | undefined> => {
+  if (!process.stdin.isTTY) return undefined;
+  const readline = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    // Bound unattended prompts as well as Git commands.
+    return await readline.question(question, { signal: AbortSignal.timeout(60_000) });
+  } finally {
+    readline.close();
+  }
+};
+
+/**
+ * Asks the user a question on the terminal and resolves their answer, or undefined when stdin
+ * is not a terminal.
+ */
+export const Prompt = Context.Reference<(question: string) => Promise<string | undefined>>(
+  "reference-submodules/Prompt",
+  { defaultValue: () => askTerminal },
+);
 
 const attempt = <A>(operation: () => Promise<A>) =>
   Effect.tryPromise({
@@ -17,9 +46,14 @@ const attempt = <A>(operation: () => Promise<A>) =>
   });
 const check = (condition: boolean, message: string) =>
   condition ? Effect.void : Effect.fail(new AddError({ message }));
+const runGit = (args: readonly string[], cwd: string) =>
+  Effect.gen(function* () {
+    const spawn = yield* Git;
+    return yield* attempt(() => spawn(args, cwd));
+  });
 const git = (cwd: string, args: readonly string[]) =>
   Effect.gen(function* () {
-    const result = yield* attempt(() => spawnGit(args, cwd));
+    const result = yield* runGit(args, cwd);
     yield* check(result.exitCode === 0, `git ${args[0]} failed: ${result.stderr || result.stdout}`);
     return result.stdout.trim();
   });
@@ -55,11 +89,11 @@ Unrelated changes are left alone. No commits, pushes, or destructive cleanup.
 If Git fails after starting the add, partial state is retained for inspection.
 `;
 
-const program = Effect.gen(function* () {
+const program = Effect.fn("program")(function* (argv: ReadonlyArray<string>, cwd: string) {
   const args = yield* Effect.try({
     try: () =>
       parseArgs({
-        args: process.argv.slice(2),
+        args: [...argv],
         allowPositionals: true,
         strict: true,
         options: {
@@ -96,7 +130,7 @@ const program = Effect.gen(function* () {
     "Invalid repository URL.",
   );
   // Git interprets relative submodule URLs against the host's remote, not its cwd.
-  const url = !inputUrl.includes(":") ? resolve(inputUrl) : inputUrl;
+  const url = !inputUrl.includes(":") ? resolve(cwd, inputUrl) : inputUrl;
   const name =
     options.name ??
     inputUrl
@@ -109,7 +143,7 @@ const program = Effect.gen(function* () {
     "Use --name with a single directory name containing letters, digits, dots, underscores, or hyphens.",
   );
   const path = `.claude/references/${name}`;
-  const root = yield* git(resolve(options.repo ?? process.cwd()), ["rev-parse", "--show-toplevel"]);
+  const root = yield* git(resolve(cwd, options.repo ?? "."), ["rev-parse", "--show-toplevel"]);
   yield* git(root, ["rev-parse", "--verify", "HEAD"]).pipe(
     Effect.mapError(
       () =>
@@ -128,11 +162,9 @@ const program = Effect.gen(function* () {
   const modules = yield* stat(join(root, ".gitmodules"));
   yield* check(!modules || modules.isFile(), ".gitmodules must be a regular file.");
   if (modules) {
-    const entries = yield* attempt(() =>
-      spawnGit(
-        ["config", "--file", ".gitmodules", "--get-regexp", "^submodule\\..*\\.path$"],
-        root,
-      ),
+    const entries = yield* runGit(
+      ["config", "--file", ".gitmodules", "--get-regexp", "^submodule\\..*\\.path$"],
+      root,
     );
     yield* check(
       entries.exitCode === 0 || entries.exitCode === 1,
@@ -159,9 +191,7 @@ const program = Effect.gen(function* () {
     !(yield* stat(resolve(root, moduleDir))),
     `Stored module ${moduleDir} already exists. Inspect partial state before retrying.`,
   );
-  const local = yield* attempt(() =>
-    spawnGit(["config", "--local", "--get", `submodule.${path}.url`], root),
-  );
+  const local = yield* runGit(["config", "--local", "--get", `submodule.${path}.url`], root);
   yield* check(
     local.exitCode === 1,
     `Local configuration for ${path} already exists or could not be read. Inspect it before retrying.`,
@@ -178,7 +208,7 @@ const program = Effect.gen(function* () {
     "CLAUDE.md points outside the repository; update its table manually instead.",
   );
   for (const stagedPath of [".gitmodules", path, docPath]) {
-    const ignored = yield* attempt(() => spawnGit(["check-ignore", "-q", "--", stagedPath], root));
+    const ignored = yield* runGit(["check-ignore", "-q", "--", stagedPath], root);
     yield* check(
       ignored.exitCode === 1,
       `${stagedPath} is ignored or could not be checked. Adjust ignore rules before adding.`,
@@ -254,21 +284,13 @@ const program = Effect.gen(function* () {
     return;
   }
   if (!options.yes) {
-    yield* check(
-      Boolean(process.stdin.isTTY),
-      "Confirmation requires a terminal. Review --dry-run, then use --yes to apply.",
-    );
-    const answer = yield* attempt(async () => {
-      const readline = createInterface({ input: process.stdin, output: process.stdout });
-      try {
-        // Bound unattended prompts as well as Git commands.
-        return await readline.question("Add this reference? [y/N] ", {
-          signal: AbortSignal.timeout(60_000),
-        });
-      } finally {
-        readline.close();
-      }
-    });
+    const ask = yield* Prompt;
+    const answer = yield* attempt(() => ask("Add this reference? [y/N] "));
+    if (answer === undefined) {
+      return yield* new AddError({
+        message: "Confirmation requires a terminal. Review --dry-run, then use --yes to apply.",
+      });
+    }
     if (!/^(y|yes)$/i.test(answer.trim())) {
       yield* Console.log("Cancelled: nothing changed.");
       return;
@@ -334,15 +356,19 @@ const program = Effect.gen(function* () {
   );
 });
 
-if (import.meta.main) {
-  await Effect.runPromise(
-    program.pipe(
-      Effect.catchTag("AddError", (error) =>
-        Effect.gen(function* () {
-          yield* Console.error(error.message);
-          process.exitCode = 1;
-        }),
-      ),
+/**
+ * Runs the add CLI with `argv` (the arguments after the script) from `cwd`. Output goes to
+ * Console, and a failure is reported on stderr and ends in a {@link CliExit} with code 1.
+ */
+export const runAddCli = (argv: ReadonlyArray<string>, cwd: string) =>
+  program(argv, cwd).pipe(
+    Effect.catchTag("AddError", (error) =>
+      Console.error(error.message).pipe(Effect.andThen(Effect.fail(new CliExit({ code: 1 })))),
     ),
+  );
+
+if (import.meta.main) {
+  process.exitCode = await Effect.runPromise(
+    exitCodeOf(runAddCli(process.argv.slice(2), process.cwd())),
   );
 }

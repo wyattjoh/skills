@@ -8,9 +8,10 @@
 
 import { homedir } from "node:os";
 import { BunRuntime, BunServices } from "@effect/platform-bun";
-import { Console, Effect, FileSystem, Path, Schema, Stream } from "effect";
+import { Config, Console, Context, Effect, FileSystem, Layer, Path, Schema, Stream } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { CliExit } from "./cli.ts";
 import { type ExecResult, runProcess, runProcessOk, stdoutText } from "./exec.ts";
 import {
   EXTRACT_SCRIPT,
@@ -116,7 +117,8 @@ const shellHerdr =
  * process runs inside Herdr.
  */
 const localHerdrPane = Effect.fn("localHerdrPane")(function* (sessionId: string) {
-  if (process.env["HERDR_ENV"] !== "1") return undefined;
+  const herdrEnv = yield* Config.String("HERDR_ENV").pipe(Config.withDefault(""));
+  if (herdrEnv !== "1") return undefined;
   const local = yield* makeLocalShell(undefined);
   const herdr = shellHerdr(local);
   const panes = yield* herdrJson(herdr, HerdrPanes, ["pane", "list"]);
@@ -643,13 +645,24 @@ export const beam = Effect.fn("beam")(function* (options: BeamOptions) {
 
 const printJson = (value: unknown) => Console.log(JSON.stringify(value, null, 2));
 
+// The home directory the user's paths are mapped from: $HOME, else the account's home.
+const homeConfig = Config.String("HOME").pipe(Config.withDefault(homedir()));
+
+/**
+ * The {@link Remote} a `beam` command targets, given its SSH destination. Tests swap in a
+ * local stand-in.
+ */
+export const RemoteFor = Context.Reference<
+  (target: string) => Layer.Layer<Remote, never, ChildProcessSpawner.ChildProcessSpawner>
+>("beam-me-up/RemoteFor", { defaultValue: () => Remote.ssh });
+
 const reportFailure = <A, E extends { readonly message: string }, R>(
   effect: Effect.Effect<A, E, R>,
 ) =>
   effect.pipe(
     Effect.catch((error) =>
       Console.error(`beam-me-up: ${error.message}`).pipe(
-        Effect.andThen(Effect.sync(() => void (process.exitCode = 1))),
+        Effect.andThen(Effect.fail(new CliExit({ code: 1 }))),
       ),
     ),
   );
@@ -666,7 +679,7 @@ const inspect = Command.make(
   Effect.fn(function* ({ source }) {
     yield* reportFailure(
       Effect.gen(function* () {
-        const info = yield* inspectSource(source, homedir());
+        const info = yield* inspectSource(source, yield* homeConfig);
         const herdrPane = info.session ? yield* localHerdrPane(info.session.sessionId) : undefined;
         yield* printJson({ ...info, herdrPane });
       }),
@@ -709,11 +722,12 @@ const beamCommand = Command.make(
     ),
   },
   Effect.fn(function* ({ target, ...flags }) {
+    const remoteFor = yield* RemoteFor;
     yield* reportFailure(
-      beam({ ...flags, home: homedir() }).pipe(
-        Effect.flatMap(printJson),
-        Effect.provide(Remote.ssh(target)),
-      ),
+      Effect.gen(function* () {
+        const result = yield* beam({ ...flags, home: yield* homeConfig });
+        yield* printJson(result);
+      }).pipe(Effect.provide(remoteFor(target))),
     );
   }),
 ).pipe(
@@ -727,9 +741,20 @@ const cli = Command.make("beam-me-up").pipe(
   Command.withSubcommands([inspect, beamCommand]),
 );
 
+/**
+ * Runs the CLI with `argv` (the arguments after the script). Env comes from Config, output
+ * goes to Console, and a reported failure ends in a {@link CliExit} with code 1.
+ */
+export const runBeamCli = (argv: ReadonlyArray<string>) =>
+  Command.runWith(cli, { version: "1.0.0" })(argv);
+
 if (import.meta.main) {
-  cli.pipe(
-    Command.run({ version: "1.0.0" }),
+  runBeamCli(process.argv.slice(2)).pipe(
+    Effect.catchTag("CliExit", ({ code }) =>
+      Effect.sync(() => {
+        process.exitCode = code;
+      }),
+    ),
     Effect.provide(BunServices.layer),
     BunRuntime.runMain,
   );

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Schema } from "effect";
+import { Context, Schema } from "effect";
 import {
   choiceProbabilities,
   createServices,
@@ -11,6 +11,15 @@ import {
 } from "./retrieve.ts";
 
 const endpoint = "https://api.typesafe.ai/v1/systemone";
+
+/**
+ * The fetch the CLIs send documentation and TypeSafe requests through; the global fetch unless
+ * a test provides another.
+ */
+export const HttpFetch = Context.Reference<(url: string, init: RequestInit) => Promise<Response>>(
+  "linked-docs/HttpFetch",
+  { defaultValue: () => fetch },
+);
 const entrySchema = Schema.Struct({
   version: Schema.Literal(1),
   requestHash: Schema.String,

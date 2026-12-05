@@ -3,9 +3,10 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Console, Effect, Result } from "effect";
+import { Config, Console, Effect, Result } from "effect";
+import { CliExit, exitCodeOf } from "./cli.ts";
 import { EVALS, PROFILES, grade, type EvalCase, type Grade } from "./evals.ts";
-import { createCachedServices, modelUsage } from "./model-cache.ts";
+import { HttpFetch, createCachedServices, modelUsage } from "./model-cache.ts";
 import { RetrievalError, retrieve, type Policy } from "./retrieve.ts";
 
 /**
@@ -186,7 +187,7 @@ export function summarize(rows: BenchRow[]) {
 export function runBench(
   options: BenchOptions,
   fetcher: (url: string, init: RequestInit) => Promise<Response> = fetch,
-  progress: (row: BenchRow) => void = () => {},
+  progress: (row: BenchRow) => Effect.Effect<void> = () => Effect.void,
 ) {
   return Effect.gen(function* () {
     const source = yield* Effect.tryPromise({
@@ -282,7 +283,7 @@ export function runBench(
             evidence: result?.passages ?? [],
           };
           rows.push(row);
-          progress(row);
+          yield* progress(row);
         }
     }
     return {
@@ -399,15 +400,15 @@ export function parseBenchArgs(argv: string[]) {
   };
 }
 
-const main = Effect.gen(function* () {
+const main = Effect.fn("main")(function* (argv: ReadonlyArray<string>) {
   const args = yield* Effect.try({
-    try: () => parseBenchArgs(Bun.argv.slice(2)),
+    try: () => parseBenchArgs([...argv]),
     catch: (error) =>
       new RetrievalError({ message: error instanceof Error ? error.message : "Invalid arguments" }),
   });
   if (args.help) {
     yield* Console.log(HELP);
-    return;
+    return 0;
   }
   if (!args.run) {
     yield* Console.log(
@@ -426,20 +427,20 @@ const main = Effect.gen(function* () {
         2,
       ),
     );
-    return;
+    return 0;
   }
-  const apiKey = process.env.TYPESAFE_API_KEY;
+  const apiKey = yield* Config.String("TYPESAFE_API_KEY").pipe(Config.withDefault(""));
   if (!apiKey)
     return yield* Effect.fail(
       new RetrievalError({
         message: "TYPESAFE_API_KEY is required; run this benchmark through varlock",
       }),
     );
-  const report = yield* runBench({ ...args, apiKey }, fetch, (row) => {
-    console.log(
+  const report = yield* runBench({ ...args, apiKey }, yield* HttpFetch, (row) =>
+    Console.log(
       `${row.case}\t${row.profile}\t${row.grade?.pass ? "PASS" : "FAIL"}\t${row.metrics.logicalCalls} logical (${row.metrics.logicalChoiceCalls} Choice/${row.metrics.logicalVerifyCalls} Noul), ${row.metrics.calls} fresh, ${row.metrics.modelCacheHits} reused\t${row.metrics.inputTokens} in/${row.metrics.outputTokens} out\t${row.elapsedMs}ms${row.error ? `\t${row.error}` : ""}`,
-    );
-  });
+    ),
+  );
   yield* Effect.tryPromise({
     try: async () => {
       await mkdir(dirname(args.output), { recursive: true });
@@ -461,17 +462,20 @@ const main = Effect.gen(function* () {
       2,
     ),
   );
-  if (!report.complete || report.rows.some((row) => !row.grade?.pass)) process.exitCode = 2;
+  return !report.complete || report.rows.some((row) => !row.grade?.pass) ? 2 : 0;
 });
 
-if (import.meta.main)
-  await Effect.runPromise(
-    main.pipe(
-      Effect.catch((error) =>
-        Effect.gen(function* () {
-          yield* Console.error(error.message);
-          process.exitCode = 1;
-        }),
-      ),
-    ),
+/**
+ * Runs the benchmark CLI with `argv` (the arguments after the script). Env comes from Config,
+ * output goes to Console, and a non-zero exit is a {@link CliExit}: 1 for a failure, 2 for an
+ * incomplete or failing matrix.
+ */
+export const runBenchCli = (argv: ReadonlyArray<string>) =>
+  main(argv).pipe(
+    Effect.catch((error) => Console.error(error.message).pipe(Effect.as(1))),
+    Effect.flatMap((code) => (code === 0 ? Effect.void : Effect.fail(new CliExit({ code })))),
   );
+
+if (import.meta.main) {
+  process.exitCode = await Effect.runPromise(exitCodeOf(runBenchCli(Bun.argv.slice(2))));
+}
