@@ -1,11 +1,11 @@
 ---
 name: effect
-description: Expert guidance for Effect v4 (4.1.4, the npm "latest" dist-tag). Use when writing, reviewing, or refactoring code that imports from 'effect', when a project depends on effect@4.x, or when the user mentions "Effect", "Effect-TS", "Effect v4", "effect 4.0", "Context.Service", "Schema.TaggedError", "effect/unstable", "Yieldable", "forkChild", "Effect.catch", or asks to migrate an Effect v3 codebase to v4. Covers services, layers, error handling, streams, schema, and testing in the v4 API, plus a v3 to v4 migration map.
+description: Expert guidance for Effect v4 (4.2.0, the npm "latest" dist-tag). Use when writing, reviewing, or refactoring code that imports from 'effect', when a project depends on effect@4.x, or when the user mentions "Effect", "Effect-TS", "Effect v4", "effect 4.0", "Context.Service", "Schema.TaggedError", "effect/unstable", "Yieldable", "forkChild", "Effect.catch", or asks to migrate an Effect v3 codebase to v4. Covers services, layers, error handling, streams, schema, and testing in the v4 API, plus a v3 to v4 migration map.
 ---
 
 # Effect v4 Expert
 
-Expert guidance for Effect v4, documented against the stable release `4.1.4` (npm `latest` dist-tag). v4 keeps the
+Expert guidance for Effect v4, documented against the stable release `4.2.0` (npm `latest` dist-tag). v4 keeps the
 core programming model of v3
 (`Effect`, `Layer`, `Schema`, `Stream`) but renames a large amount of the API surface, consolidates most of the
 ecosystem into the `effect` package, and removes Effect subtyping.
@@ -21,7 +21,7 @@ Before starting any v4 work, verify the Effect v4 source exists at `$SKILL_DIR/.
 If it is missing, clone it before proceeding and tell the user you did:
 
 ```bash
-git clone --depth=1 --branch effect@4.1.4 https://github.com/Effect-TS/effect.git "$SKILL_DIR/.source"
+git clone --depth=1 --branch effect@4.2.0 https://github.com/Effect-TS/effect.git "$SKILL_DIR/.source"
 ```
 
 Pin the clone to the release tag this skill documents. If the project installs a different 4.x version, clone that
@@ -41,8 +41,8 @@ node -p "require('./package.json').dependencies?.effect ?? require('./package.js
 - Resolves to `3.x`: the v3 and v4 APIs are not interchangeable, so do not apply the v4 patterns here to v3 code.
   Follow the project's existing v3 code and the v3 source at the matching `effect@3.x` tag. If the user wants to
   upgrade, use [references/migration-from-v3.md](./references/migration-from-v3.md).
-- All ecosystem packages share one version in v4. If `effect` is `4.1.4`, then `@effect/platform-node`,
-  `@effect/sql-pg`, and `@effect/vitest` must also be `4.1.4`. Mismatched versions are a common source of
+- All ecosystem packages share one version in v4. If `effect` is `4.2.0`, then `@effect/platform-node`,
+  `@effect/sql-pg`, and `@effect/vitest` must also be `4.2.0`. Mismatched versions are a common source of
   confusing type errors. For a new project, install `effect@latest` and pin every `@effect/*` package to the same
   version.
 

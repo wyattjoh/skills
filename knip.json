@@ -4,8 +4,7 @@
     "skills/dialkit/references/DialKitPersistence.tsx",
     "plugins/*/tests/**",
     "plugins/coordinate/**",
-    ".claude/worktrees/**",
-    ".scratch/**"
+    ".claude/references/**"
   ],
   "workspaces": {
     ".": {},

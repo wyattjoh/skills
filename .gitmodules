@@ -6,10 +6,9 @@
 	path = .claude/references/catppuccin
 	url = https://github.com/catppuccin/catppuccin.git
 	branch = v0.2.0
-[submodule ".claude/references/effect-v4"]
-	path = .claude/references/effect-v4
+[submodule ".claude/references/effect"]
+	path = .claude/references/effect
 	url = https://github.com/Effect-TS/effect.git
-	branch = effect@4.1.4
 	shallow = true
 [submodule ".claude/references/swift-composable-architecture"]
 	path = .claude/references/swift-composable-architecture

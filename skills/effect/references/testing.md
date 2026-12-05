@@ -1,7 +1,7 @@
 # Testing Effect v4 with @effect/vitest
 
 A pragmatic guide for writing _deterministic_ tests against Effect v4. `@effect/vitest` shares the single ecosystem
-version, so it must be `4.1.4` when `effect` is.
+version, so it must be `4.2.0` when `effect` is.
 
 ## v3 to v4 Changes
 
