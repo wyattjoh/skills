@@ -5,7 +5,7 @@
     "": {
       "name": "agent-toolkit",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -22,7 +22,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@typeonce/effect-machine": "0.46.0",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
       "devDependencies": {
         "@earendil-works/pi-coding-agent": "1.6.0",
@@ -45,8 +45,8 @@
       "name": "@wyattjoh/beam-me-up-skill",
       "version": "1.0.0",
       "dependencies": {
-        "@effect/platform-bun": "4.1.5",
-        "effect": "4.1.5",
+        "@effect/platform-bun": "4.2.0",
+        "effect": "4.2.0",
       },
     },
     "skills/claude-sessions": {
@@ -54,21 +54,21 @@
       "version": "1.0.0",
       "dependencies": {
         "@typesafe-ai/sdk": "^0.6.0",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/clean-storage": {
       "name": "@wyattjoh/clean-storage-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/code-walkthrough": {
       "name": "@wyattjoh/code-walkthrough-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/coordinate": {
@@ -76,7 +76,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@modelcontextprotocol/sdk": "1.32.2",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "zod": "4.6.7",
       },
     },
@@ -84,28 +84,28 @@
       "name": "@wyattjoh/devenv-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/driving-ios-simulator": {
       "name": "@wyattjoh/driving-ios-simulator-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/icon-gen": {
       "name": "@wyattjoh/icon-gen-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/linked-docs": {
       "name": "@wyattjoh/linked-docs-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "marked": "^18.3.0",
       },
     },
@@ -114,7 +114,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@happy-dom/global-registrator": "^21.0.4",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "mermaid": "^12.3.0",
       },
     },
@@ -122,42 +122,42 @@
       "name": "@wyattjoh/name-gen-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/network-topology": {
       "name": "@wyattjoh/network-topology-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/npm-info": {
       "name": "@wyattjoh/npm-info-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/pr-review": {
       "name": "@wyattjoh/pr-review-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/reference-submodules": {
       "name": "@wyattjoh/reference-submodules-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/setup-alchemy": {
       "name": "@wyattjoh/setup-alchemy-skill",
       "version": "1.0.0",
       "dependencies": {
-        "effect": "4.1.5",
+        "effect": "4.2.0",
       },
     },
     "skills/setup-forgejo-renovate": {
@@ -169,7 +169,7 @@
       "version": "1.0.0",
       "dependencies": {
         "commander": "^15.1.0",
-        "effect": "4.1.5",
+        "effect": "4.2.0",
         "yaml": "^2.9.1",
       },
     },
@@ -247,9 +247,9 @@
 
     "@earendil-works/pi-tui": ["@earendil-works/pi-tui@1.6.0", "", { "dependencies": { "get-east-asian-width": "1.6.0", "marked": "18.0.11", "marked-cjk-friendly": "0.1.2" } }, "sha512-nVtWZ4rYr3KHDla3skGAWG5XoITEUJCoEx1AsWv1yKxV7+v86ulD2hxVn/P+COI6jsoeQmj3orqHbCHZwAUsUg=="],
 
-    "@effect/platform-bun": ["@effect/platform-bun@4.1.5", "", { "dependencies": { "@effect/platform-node-shared": "4.1.5" }, "peerDependencies": { "effect": "^4.1.5" } }, "sha512-VzUugWhIKQSWp/xtFrYIrCISDcUXWrCFfxSkqg8ul0DZgo23WRqfz+38Y3mJ2NenUv5kUj14FnjLohm2t8ZGCw=="],
+    "@effect/platform-bun": ["@effect/platform-bun@4.2.0", "", { "dependencies": { "@effect/platform-node-shared": "4.2.0" }, "peerDependencies": { "effect": "^4.2.0" } }, "sha512-cfkZD1TAMFbLqujyMjTrMKiawBS3I6Yaf8piaGXdZvGSyMXYjnGoQaqxi0RB8BG53MWnGnEgprWgQUm/8Rzd9w=="],
 
-    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.1.5", "", { "dependencies": { "@types/ws": "^8.18.2", "ws": "^8.23.0" }, "peerDependencies": { "effect": "^4.1.5" } }, "sha512-JzlrYe4uKaBFTWihBRXo2pDjkUVB39kQpKdGfXdbp7Co5sKT8hbcjOmdB5pg/WOYESdGTddd3fxD4lwlZELbZQ=="],
+    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.2.0", "", { "dependencies": { "@types/ws": "^8.18.2", "ws": "^8.23.1" }, "peerDependencies": { "effect": "^4.2.0" } }, "sha512-jDUwIMXXv+K0cGVg/3P/rFeDNbmPZw1gMwLBXIl8YWo4tExNtE2BI6fSpiFG2ivF8vQ80ee9IZZ0D2YMoTXIEg=="],
 
     "@emnapi/core": ["@emnapi/core@1.11.2", "", { "dependencies": { "@emnapi/wasi-threads": "1.2.2", "tslib": "^2.4.0" } }, "sha512-TC8MkTuZUtcTSiFeuC0ksCh9QIJ5+F21MvZ4Wn4ORfYaFJ/0dsiudv5tVkejgwZlwQ39jL9WWDe2lz8x0WglOA=="],
 
@@ -771,7 +771,7 @@
 
     "ee-first": ["ee-first@1.1.1", "", {}, "sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow=="],
 
-    "effect": ["effect@4.1.5", "", {}, "sha512-xyR20KhQI0vg2gD8ILUSQRTTESEYJ0JKdP+QD8J37xbwPTqXRxFM/l0+vUVD9fuSvoYruoTqyt33C4FZv1s4TQ=="],
+    "effect": ["effect@4.2.0", "", {}, "sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ=="],
 
     "elkjs": ["elkjs@0.12.1", "", {}, "sha512-IhMYKHE4S2vtx0QrhBP3lYOIKDeIiJXBrdq9MGYkuB8ZHqhrBnHNfSUndjXFewrX1CPK8chwq+2NA0K0hliYuw=="],
 
@@ -1111,7 +1111,7 @@
 
     "wrappy": ["wrappy@1.0.2", "", {}, "sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ=="],
 
-    "ws": ["ws@8.23.0", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ=="],
+    "ws": ["ws@8.23.1", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA=="],
 
     "yaml": ["yaml@2.9.1", "", { "bin": { "yaml": "bin.mjs" } }, "sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw=="],
 
@@ -1128,8 +1128,6 @@
     "@earendil-works/pi-tui/marked": ["marked@18.0.11", "", { "bin": { "marked": "bin/marked.js" } }, "sha512-HnslJfsZkRPBDJRHvVtAaWlZHEpSu7u8LgQuJCELjRKuWR+hpq4A7sLq3p8HaI9ypVoXDXxV34CsQJEe1+J5Aw=="],
 
     "@google/genai/ws": ["ws@8.22.1", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-oyL6OPYme/CmiFvNuGzeoxCJ4nOrZE2O1FwM9MWM1AsGri6nLXB2pg+lNA8aLeXMSav0J6eIVS1j6vUPzUtK9g=="],
-
-    "@wyattjoh/alchemy-skill/effect": ["effect@4.2.0", "", {}, "sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ=="],
 
     "body-parser/content-type": ["content-type@2.1.0", "", {}, "sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag=="],
 
