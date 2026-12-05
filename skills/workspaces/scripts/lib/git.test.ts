@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, expect, layer } from "@effect/vitest";
 import { Effect } from "effect";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   currentBranch,
+  GitExec,
   isDirty,
   isGitRepo,
   listStacks,
@@ -56,111 +57,129 @@ afterEach(() => {
   }
 });
 
-describe("repo state helpers", () => {
-  it("reports repo membership, branch, and cleanliness", () => {
-    const repo = makeRepo();
-    expect(isGitRepo(repo)).toBe(true);
-    expect(Effect.runSync(currentBranch(repo))).toBe("main");
-    expect(Effect.runSync(isDirty(repo))).toBe(false);
+const gitLayer = GitExec.layer(process.env);
 
-    writeFileSync(join(repo, "untracked.txt"), "content\n");
-    expect(Effect.runSync(isDirty(repo))).toBe(true);
-  });
+layer(gitLayer)("repo state helpers", (test) => {
+  test.effect("reports repo membership, branch, and cleanliness", () =>
+    Effect.gen(function* () {
+      const repo = makeRepo();
+      expect(yield* isGitRepo(repo)).toBe(true);
+      expect(yield* currentBranch(repo)).toBe("main");
+      expect(yield* isDirty(repo)).toBe(false);
 
-  it("treats a plain directory as not a repo", () => {
-    expect(isGitRepo(makePlainDir())).toBe(false);
-  });
+      writeFileSync(join(repo, "untracked.txt"), "content\n");
+      expect(yield* isDirty(repo)).toBe(true);
+    }),
+  );
+
+  test.effect("treats a plain directory as not a repo", () =>
+    Effect.gen(function* () {
+      expect(yield* isGitRepo(makePlainDir())).toBe(false);
+    }),
+  );
 });
 
-describe("mainWorktree", () => {
-  it("returns the main working tree from the main tree and from a linked worktree", () => {
-    const repo = makeRepo();
-    const linked = join(repo, ".claude", "worktrees", "feature");
-    const add = spawnGit(["-C", repo, "worktree", "add", "-q", "-b", "feature", linked]);
-    expect(add.exitCode).toBe(0);
+layer(gitLayer)("mainWorktree", (test) => {
+  test.effect("returns the main working tree from the main tree and from a linked worktree", () =>
+    Effect.gen(function* () {
+      const repo = makeRepo();
+      const linked = join(repo, ".claude", "worktrees", "feature");
+      const add = spawnGit(["-C", repo, "worktree", "add", "-q", "-b", "feature", linked]);
+      expect(add.exitCode).toBe(0);
 
-    expect(mainWorktree(repo)).toBe(realpathSync(repo));
-    expect(mainWorktree(linked)).toBe(realpathSync(repo));
-  });
+      expect(yield* mainWorktree(repo)).toBe(realpathSync(repo));
+      expect(yield* mainWorktree(linked)).toBe(realpathSync(repo));
+    }),
+  );
 
-  it("returns undefined outside a git repository", () => {
-    expect(mainWorktree(makePlainDir())).toBe(undefined);
-  });
+  test.effect("returns undefined outside a git repository", () =>
+    Effect.gen(function* () {
+      expect(yield* mainWorktree(makePlainDir())).toBe(undefined);
+    }),
+  );
 });
 
-describe("runGitAllowEmpty", () => {
-  it("returns empty output when a config regexp matches nothing", () => {
-    const repo = makeRepo();
-    expect(Effect.runSync(runGitAllowEmpty(repo, ["config", "--get-regexp", "^stack\\."]))).toBe(
-      "",
-    );
-  });
+layer(gitLayer)("runGitAllowEmpty", (test) => {
+  test.effect("returns empty output when a config regexp matches nothing", () =>
+    Effect.gen(function* () {
+      const repo = makeRepo();
+      expect(yield* runGitAllowEmpty(repo, ["config", "--get-regexp", "^stack\\."])).toBe("");
+    }),
+  );
 });
 
-describe("listStacks", () => {
-  it("returns an empty list for a repo without stacks", () => {
-    const repo = makeRepo();
-    expect(Effect.runSync(listStacks(repo))).toEqual([]);
-  });
+layer(gitLayer)("listStacks", (test) => {
+  test.effect("returns an empty list for a repo without stacks", () =>
+    Effect.gen(function* () {
+      const repo = makeRepo();
+      expect(yield* listStacks(repo)).toEqual([]);
+    }),
+  );
 
-  it("parses stacked-prs git config into stacks", () => {
-    const repo = makeRepo();
-    const config = (key: string, value: string) => {
-      const result = spawnGit(["-C", repo, "config", key, value]);
-      expect(result.exitCode).toBe(0);
-    };
-    config("stack.cw/feature.base-branch", "main");
-    config("stack.cw/feature.merge-strategy", "squash");
-    config("stack.other.base-branch", "main");
-    config("branch.cw/feature-1.stack-name", "cw/feature");
-    config("branch.cw/feature-2.stack-name", "cw/feature");
-    config("stack.default-merge-strategy", "squash");
+  test.effect("parses stacked-prs git config into stacks", () =>
+    Effect.gen(function* () {
+      const repo = makeRepo();
+      const config = (key: string, value: string) => {
+        const result = spawnGit(["-C", repo, "config", key, value]);
+        expect(result.exitCode).toBe(0);
+      };
+      config("stack.cw/feature.base-branch", "main");
+      config("stack.cw/feature.merge-strategy", "squash");
+      config("stack.other.base-branch", "main");
+      config("branch.cw/feature-1.stack-name", "cw/feature");
+      config("branch.cw/feature-2.stack-name", "cw/feature");
+      config("stack.default-merge-strategy", "squash");
 
-    expect(Effect.runSync(listStacks(repo))).toEqual([
-      {
-        name: "cw/feature",
-        baseBranch: "main",
-        mergeStrategy: "squash",
-        archived: false,
-        branches: ["cw/feature-1", "cw/feature-2"],
-      },
-      {
-        name: "other",
-        baseBranch: "main",
-        mergeStrategy: undefined,
-        archived: false,
-        branches: [],
-      },
-    ]);
-  });
+      expect(yield* listStacks(repo)).toEqual([
+        {
+          name: "cw/feature",
+          baseBranch: "main",
+          mergeStrategy: "squash",
+          archived: false,
+          branches: ["cw/feature-1", "cw/feature-2"],
+        },
+        {
+          name: "other",
+          baseBranch: "main",
+          mergeStrategy: undefined,
+          archived: false,
+          branches: [],
+        },
+      ]);
+    }),
+  );
 });
 
-describe("trackedWorkflowArtifacts", () => {
-  it("lists committed workflow runtime files", () => {
-    const repo = makeRepo();
-    mkdirSync(join(repo, ".claude", "worktrees"), { recursive: true });
-    writeFileSync(join(repo, ".claude", "worktrees", "leak.txt"), "leak\n");
-    const add = spawnGit(["-C", repo, "add", "-f", ".claude/worktrees/leak.txt"]);
-    expect(add.exitCode).toBe(0);
-    const commit = spawnGit([
-      "-C",
-      repo,
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@example.com",
-      "commit",
-      "-q",
-      "-m",
-      "leak",
-    ]);
-    expect(commit.exitCode).toBe(0);
+layer(gitLayer)("trackedWorkflowArtifacts", (test) => {
+  test.effect("lists committed workflow runtime files", () =>
+    Effect.gen(function* () {
+      const repo = makeRepo();
+      mkdirSync(join(repo, ".claude", "worktrees"), { recursive: true });
+      writeFileSync(join(repo, ".claude", "worktrees", "leak.txt"), "leak\n");
+      const add = spawnGit(["-C", repo, "add", "-f", ".claude/worktrees/leak.txt"]);
+      expect(add.exitCode).toBe(0);
+      const commit = spawnGit([
+        "-C",
+        repo,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-q",
+        "-m",
+        "leak",
+      ]);
+      expect(commit.exitCode).toBe(0);
 
-    expect(Effect.runSync(trackedWorkflowArtifacts(repo))).toEqual([".claude/worktrees/leak.txt"]);
-  });
+      expect(yield* trackedWorkflowArtifacts(repo)).toEqual([".claude/worktrees/leak.txt"]);
+    }),
+  );
 
-  it("returns an empty list for a clean member", () => {
-    const repo = makeRepo();
-    expect(Effect.runSync(trackedWorkflowArtifacts(repo))).toEqual([]);
-  });
+  test.effect("returns an empty list for a clean member", () =>
+    Effect.gen(function* () {
+      const repo = makeRepo();
+      expect(yield* trackedWorkflowArtifacts(repo)).toEqual([]);
+    }),
+  );
 });

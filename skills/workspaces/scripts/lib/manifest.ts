@@ -2,7 +2,7 @@ import { Data, Effect } from "effect";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parse } from "yaml";
-import { mainWorktree } from "./git.ts";
+import { type GitExec, mainWorktree } from "./git.ts";
 
 /**
  * Raised when no `workspace.yaml` is found walking upward from the start
@@ -316,17 +316,20 @@ export const loadManifest = (
  * a plain directory, an ordinary checkout, a hub nested inside a larger
  * repository, or a bare main repository.
  */
-export const resolveHubRoot = (rootDir: string): string => {
-  const main = mainWorktree(rootDir);
-  if (main === undefined || resolve(main) === resolve(rootDir)) return rootDir;
-  if (!existsSync(join(main, MANIFEST_FILENAME))) return rootDir;
-  return main;
-};
+export const resolveHubRoot = (rootDir: string): Effect.Effect<string, never, GitExec> =>
+  Effect.map(mainWorktree(rootDir), (main) => {
+    if (main === undefined || resolve(main) === resolve(rootDir)) return rootDir;
+    if (!existsSync(join(main, MANIFEST_FILENAME))) return rootDir;
+    return main;
+  });
 
 /**
  * Resolves a member's checkout directory against the hub root, which
  * `resolveHubRoot` keeps correct when the workspace directory is a worktree of
  * the hub rather than the hub checkout itself.
  */
-export const resolveMemberPath = (rootDir: string, member: WorkspaceMember): string =>
-  resolve(resolveHubRoot(rootDir), member.path);
+export const resolveMemberPath = (
+  rootDir: string,
+  member: WorkspaceMember,
+): Effect.Effect<string, never, GitExec> =>
+  Effect.map(resolveHubRoot(rootDir), (hubRoot) => resolve(hubRoot, member.path));

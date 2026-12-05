@@ -1,7 +1,7 @@
 import { Data, Effect } from "effect";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type GitCommandError, isDirty, isGitRepo, runGit } from "./git.ts";
+import { type GitCommandError, type GitExec, isDirty, isGitRepo, runGit } from "./git.ts";
 
 /**
  * Raised when the compact flow cannot proceed: the hub is not a clean git
@@ -174,9 +174,9 @@ export const journalSwitches = (root: string): JournalSwitch[] => {
  */
 export const archiveAdrs = (
   root: string,
-): Effect.Effect<ArchivedAdr[], GitCommandError | CompactError> =>
+): Effect.Effect<ArchivedAdr[], GitCommandError | CompactError, GitExec> =>
   Effect.gen(function* () {
-    if (!isGitRepo(root)) {
+    if (!(yield* isGitRepo(root))) {
       return yield* new CompactError({ message: `${root} is not a git repository` });
     }
     if (yield* isDirty(root)) {

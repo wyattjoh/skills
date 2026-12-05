@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
-import { headSha, isGitRepo, trackedWorkflowArtifacts } from "./git.ts";
+import { type GitExec, headSha, isGitRepo, trackedWorkflowArtifacts } from "./git.ts";
 import { parseLock, renderClaudeMd } from "./generate.ts";
 import {
   LOCK_FILENAME,
@@ -209,11 +209,14 @@ const auditMemory = (root: string): AuditFinding[] => {
   return findings;
 };
 
-const auditMembers = (root: string, manifest: WorkspaceManifest): Effect.Effect<AuditFinding[]> =>
+const auditMembers = (
+  root: string,
+  manifest: WorkspaceManifest,
+): Effect.Effect<AuditFinding[], never, GitExec> =>
   Effect.gen(function* () {
     const findings: AuditFinding[] = [];
     for (const member of manifest.members) {
-      const memberPath = resolveMemberPath(root, member);
+      const memberPath = yield* resolveMemberPath(root, member);
       if (!existsSync(memberPath)) {
         findings.push({
           id: "member-missing",
@@ -222,7 +225,7 @@ const auditMembers = (root: string, manifest: WorkspaceManifest): Effect.Effect<
         });
         continue;
       }
-      if (!isGitRepo(memberPath)) {
+      if (!(yield* isGitRepo(memberPath))) {
         findings.push({
           id: "member-not-git",
           level: "error",
@@ -245,7 +248,10 @@ const auditMembers = (root: string, manifest: WorkspaceManifest): Effect.Effect<
     return findings;
   });
 
-const auditLock = (root: string, manifest: WorkspaceManifest): Effect.Effect<AuditFinding[]> =>
+const auditLock = (
+  root: string,
+  manifest: WorkspaceManifest,
+): Effect.Effect<AuditFinding[], never, GitExec> =>
   Effect.gen(function* () {
     const lock = readFileOrNull(join(root, LOCK_FILENAME));
     if (lock === null) return [];
@@ -260,8 +266,8 @@ const auditLock = (root: string, manifest: WorkspaceManifest): Effect.Effect<Aud
         });
         continue;
       }
-      const memberPath = resolveMemberPath(root, member);
-      if (!existsSync(memberPath) || !isGitRepo(memberPath)) continue;
+      const memberPath = yield* resolveMemberPath(root, member);
+      if (!existsSync(memberPath) || !(yield* isGitRepo(memberPath))) continue;
       const sha = yield* Effect.orElseSucceed(headSha(memberPath), () => "");
       if (sha !== "" && sha !== entry.sha) {
         findings.push({
@@ -281,7 +287,7 @@ const auditLock = (root: string, manifest: WorkspaceManifest): Effect.Effect<Aud
  */
 export const auditWorkspace = (
   root: string,
-): Effect.Effect<AuditFinding[], ManifestParseError | ManifestValidationError> =>
+): Effect.Effect<AuditFinding[], ManifestParseError | ManifestValidationError, GitExec> =>
   Effect.gen(function* () {
     const manifest = yield* loadManifest(root);
     const findings = [

@@ -1,5 +1,23 @@
-import { Data, Effect } from "effect";
+import { Context, Data, Effect, Layer } from "effect";
 import { type GitResult, spawnGit } from "./git-env.ts";
+
+/**
+ * Runs git with the given arguments. Every git call in this skill goes through
+ * it, so a test can answer git from a fake instead of a real repository.
+ */
+export class GitExec extends Context.Service<
+  GitExec,
+  { run(args: readonly string[]): Effect.Effect<GitResult> }
+>()("workspaces/GitExec") {
+  /**
+   * The real runner: spawns git through `spawnGit`, which sanitizes `env`
+   * (the caller's environment, read once at the entry point).
+   */
+  static readonly layer = (env: Record<string, string | undefined>) =>
+    Layer.succeed(GitExec, {
+      run: (args) => Effect.sync(() => spawnGit([...args], { env })),
+    });
+}
 
 /**
  * Raised when a git command exits with a failing status. `stderr` carries
@@ -27,15 +45,22 @@ export type StackInfo = {
 // `-C` alone does not pin the repository: an inherited GIT_DIR wins over it.
 // `spawnGit` strips those variables so a skill command invoked from inside a
 // git hook still reads `repo` and not the hook's repository.
-const runGitRaw = (repo: string, args: string[]): GitResult => spawnGit(["-C", repo, ...args]);
+const runGitRaw = (repo: string, args: string[]): Effect.Effect<GitResult, never, GitExec> =>
+  Effect.gen(function* () {
+    const git = yield* GitExec;
+    return yield* git.run(["-C", repo, ...args]);
+  });
 
 /**
  * Runs a git command against `repo` (via `git -C`) and returns trimmed
  * stdout, failing with `GitCommandError` on a non-zero exit.
  */
-export const runGit = (repo: string, args: string[]): Effect.Effect<string, GitCommandError> =>
+export const runGit = (
+  repo: string,
+  args: string[],
+): Effect.Effect<string, GitCommandError, GitExec> =>
   Effect.gen(function* () {
-    const result = runGitRaw(repo, args);
+    const result = yield* runGitRaw(repo, args);
     if (result.exitCode !== 0) {
       return yield* new GitCommandError({
         repo,
@@ -55,9 +80,9 @@ export const runGit = (repo: string, args: string[]): Effect.Effect<string, GitC
 export const runGitAllowEmpty = (
   repo: string,
   args: string[],
-): Effect.Effect<string, GitCommandError> =>
+): Effect.Effect<string, GitCommandError, GitExec> =>
   Effect.gen(function* () {
-    const result = runGitRaw(repo, args);
+    const result = yield* runGitRaw(repo, args);
     if (result.exitCode === 0) return result.stdout.trim();
     if (result.exitCode === 1 && result.stdout.trim() === "") return "";
     return yield* new GitCommandError({
@@ -71,8 +96,11 @@ export const runGitAllowEmpty = (
 /**
  * Returns true when the directory is inside a git work tree.
  */
-export const isGitRepo = (repo: string): boolean =>
-  runGitRaw(repo, ["rev-parse", "--is-inside-work-tree"]).stdout.trim() === "true";
+export const isGitRepo = (repo: string): Effect.Effect<boolean, never, GitExec> =>
+  Effect.map(
+    runGitRaw(repo, ["rev-parse", "--is-inside-work-tree"]),
+    (result) => result.stdout.trim() === "true",
+  );
 
 /**
  * Returns the main working tree of the repository containing `dir`, or
@@ -83,32 +111,32 @@ export const isGitRepo = (repo: string): boolean =>
  * main tree itself. A bare main repository is reported too; the caller decides
  * whether the path it gets back is usable.
  */
-export const mainWorktree = (dir: string): string | undefined => {
-  const result = runGitRaw(dir, ["worktree", "list", "--porcelain"]);
-  if (result.exitCode !== 0) return undefined;
-  for (const line of result.stdout.split("\n")) {
-    if (line.startsWith("worktree ")) return line.slice("worktree ".length).trim();
-  }
-  return undefined;
-};
+export const mainWorktree = (dir: string): Effect.Effect<string | undefined, never, GitExec> =>
+  Effect.map(runGitRaw(dir, ["worktree", "list", "--porcelain"]), (result) => {
+    if (result.exitCode !== 0) return undefined;
+    for (const line of result.stdout.split("\n")) {
+      if (line.startsWith("worktree ")) return line.slice("worktree ".length).trim();
+    }
+    return undefined;
+  });
 
 /**
  * Returns the currently checked-out branch name (or "HEAD" when detached).
  */
-export const currentBranch = (repo: string): Effect.Effect<string, GitCommandError> =>
+export const currentBranch = (repo: string): Effect.Effect<string, GitCommandError, GitExec> =>
   runGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
 
 /**
  * Returns the SHA of the repository's current HEAD.
  */
-export const headSha = (repo: string): Effect.Effect<string, GitCommandError> =>
+export const headSha = (repo: string): Effect.Effect<string, GitCommandError, GitExec> =>
   runGit(repo, ["rev-parse", "HEAD"]);
 
 /**
  * Returns true when the work tree has uncommitted changes (staged, unstaged,
  * or untracked).
  */
-export const isDirty = (repo: string): Effect.Effect<boolean, GitCommandError> =>
+export const isDirty = (repo: string): Effect.Effect<boolean, GitCommandError, GitExec> =>
   Effect.map(runGit(repo, ["status", "--porcelain"]), (output) => output !== "");
 
 /**
@@ -131,7 +159,7 @@ const parseConfigLines = (output: string): Array<{ key: string; value: string }>
  * the metadata lives in the common dir, this works from the hub via
  * `git -C` without entering any worktree.
  */
-export const listStacks = (repo: string): Effect.Effect<StackInfo[], GitCommandError> =>
+export const listStacks = (repo: string): Effect.Effect<StackInfo[], GitCommandError, GitExec> =>
   Effect.gen(function* () {
     const stackConfig = yield* runGitAllowEmpty(repo, ["config", "--get-regexp", "^stack\\."]);
     const branchConfig = yield* runGitAllowEmpty(repo, [
@@ -181,7 +209,9 @@ export const listStacks = (repo: string): Effect.Effect<StackInfo[], GitCommandE
  * never be tracked in a member repo (`.claude/worktrees`). A non-empty
  * result is workspace drift.
  */
-export const trackedWorkflowArtifacts = (repo: string): Effect.Effect<string[], GitCommandError> =>
+export const trackedWorkflowArtifacts = (
+  repo: string,
+): Effect.Effect<string[], GitCommandError, GitExec> =>
   Effect.map(runGitAllowEmpty(repo, ["ls-files", "--", ".claude/worktrees"]), (output) =>
     output.split("\n").filter((line) => line.trim() !== ""),
   );

@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { Effect, Exit } from "effect";
+import { afterEach, describe, expect, it, layer } from "@effect/vitest";
+import { Effect } from "effect";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { archiveAdrs, inventoryAdrs, journalSwitches, parseAdr } from "./compact.ts";
+import { archiveAdrs, CompactError, inventoryAdrs, journalSwitches, parseAdr } from "./compact.ts";
 import { spawnGit } from "./git-env.ts";
+import { GitExec } from "./git.ts";
 
 const created: string[] = [];
 
@@ -130,39 +131,50 @@ describe("journalSwitches", () => {
   });
 });
 
-describe("archiveAdrs", () => {
-  it("moves live ADRs into docs/adr/archive and returns the mapping", () => {
-    const hub = makeHub();
-    mkdirSync(join(hub, "docs/adr"), { recursive: true });
-    writeFileSync(join(hub, "docs/adr/0001-a.md"), "# A\n");
-    writeFileSync(join(hub, "docs/adr/0002-b.md"), "# B\n");
-    commitAll(hub, "seed");
+layer(GitExec.layer(process.env))("archiveAdrs", (test) => {
+  test.effect("moves live ADRs into docs/adr/archive and returns the mapping", () =>
+    Effect.gen(function* () {
+      const hub = makeHub();
+      mkdirSync(join(hub, "docs/adr"), { recursive: true });
+      writeFileSync(join(hub, "docs/adr/0001-a.md"), "# A\n");
+      writeFileSync(join(hub, "docs/adr/0002-b.md"), "# B\n");
+      commitAll(hub, "seed");
 
-    const archived = Effect.runSync(archiveAdrs(hub));
-    expect(archived).toEqual([
-      { number: 1, slug: "a", file: "0001-a.md" },
-      { number: 2, slug: "b", file: "0002-b.md" },
-    ]);
-    expect(existsSync(join(hub, "docs/adr/archive/0001-a.md"))).toBe(true);
-    expect(existsSync(join(hub, "docs/adr/0001-a.md"))).toBe(false);
-    expect(readFileSync(join(hub, "docs/adr/archive/0002-b.md"), "utf8")).toBe("# B\n");
-  });
+      const archived = yield* archiveAdrs(hub);
+      expect(archived).toEqual([
+        { number: 1, slug: "a", file: "0001-a.md" },
+        { number: 2, slug: "b", file: "0002-b.md" },
+      ]);
+      expect(existsSync(join(hub, "docs/adr/archive/0001-a.md"))).toBe(true);
+      expect(existsSync(join(hub, "docs/adr/0001-a.md"))).toBe(false);
+      expect(readFileSync(join(hub, "docs/adr/archive/0002-b.md"), "utf8")).toBe("# B\n");
+    }),
+  );
 
-  it("refuses to run when the hub work tree is dirty", () => {
-    const hub = makeHub();
-    mkdirSync(join(hub, "docs/adr"), { recursive: true });
-    writeFileSync(join(hub, "docs/adr/0001-a.md"), "# A\n");
-    commitAll(hub, "seed");
-    writeFileSync(join(hub, "docs/adr/0001-a.md"), "# A edited\n");
+  test.effect("refuses to run when the hub work tree is dirty", () =>
+    Effect.gen(function* () {
+      const hub = makeHub();
+      mkdirSync(join(hub, "docs/adr"), { recursive: true });
+      writeFileSync(join(hub, "docs/adr/0001-a.md"), "# A\n");
+      commitAll(hub, "seed");
+      writeFileSync(join(hub, "docs/adr/0001-a.md"), "# A edited\n");
 
-    const result = Effect.runSyncExit(archiveAdrs(hub));
-    expect(Exit.isFailure(result)).toBe(true);
-  });
+      expect(yield* Effect.flip(archiveAdrs(hub))).toEqual(
+        new CompactError({
+          message:
+            "hub working tree is dirty; commit or stash first so the compaction is a single reviewable diff",
+        }),
+      );
+    }),
+  );
 
-  it("fails when there are no ADRs to archive", () => {
-    const hub = makeHub();
-    mkdirSync(join(hub, "docs/adr"), { recursive: true });
-    const result = Effect.runSyncExit(archiveAdrs(hub));
-    expect(Exit.isFailure(result)).toBe(true);
-  });
+  test.effect("fails when there are no ADRs to archive", () =>
+    Effect.gen(function* () {
+      const hub = makeHub();
+      mkdirSync(join(hub, "docs/adr"), { recursive: true });
+      expect(yield* Effect.flip(archiveAdrs(hub))).toEqual(
+        new CompactError({ message: "no ADRs found under docs/adr/; nothing to archive" }),
+      );
+    }),
+  );
 });
