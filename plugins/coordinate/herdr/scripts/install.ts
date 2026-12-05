@@ -1,13 +1,24 @@
 // Install the staged mods into a Herdr home. This is the only script that writes a Herdr home,
 // and only `just install` runs it: validation (`just check`) stops at the staged build.
-import { existsSync } from "node:fs";
-import { cp, mkdir, rename } from "node:fs/promises";
+import { cp, lstat, mkdir, rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { MODS, build } from "./build.ts";
 import { root } from "./tools.ts";
 
 type Keys = Record<string, Record<string, unknown>>;
+
+const RETIRED_MODS = ["coordinate-status"];
+
+const pathExists = async (path: string): Promise<boolean> => {
+  try {
+    await lstat(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -50,8 +61,8 @@ const mergeKeys = (live: Keys, ours: Keys): Keys | undefined => {
  * into the home's keys.json. Everything is checked before anything is written.
  * @param stage A stage from build(), laid out as mods/<name>/.
  * @param home The Herdr home to install into.
- * @param options replace: move matching mods already installed to backups first, instead of
- * refusing; backups: where replaced mods and the previous keys.json go.
+ * @param options replace: move matching and retired mods to backups first, instead of refusing;
+ * backups: where replaced mods and the previous keys.json go.
  * @returns The installed mod names.
  */
 export const installStage = async (
@@ -62,13 +73,17 @@ export const installStage = async (
   const keysPath = join(home, "keys.json");
   const live = await readKeys(keysPath);
   const keys = mergeKeys(live, await readKeys(join(root, "keys.json")));
-  const installed = MODS.map((mod) => mod.name).filter((name) =>
-    existsSync(join(home, "mods", name)),
-  );
+  const installed: string[] = [];
+  for (const name of [...MODS.map((mod) => mod.name), ...RETIRED_MODS])
+    if (await pathExists(join(home, "mods", name))) installed.push(name);
   if (installed.length > 0 && !options.replace)
     throw new Error(
-      `Already installed: ${installed.join(", ")}. Run just install --replace to back them up and replace them.`,
+      `Already installed: ${installed.join(", ")}. Run just install --replace to back them up and replace or retire them.`,
     );
+  for (const name of installed) {
+    const destination = join(options.backups, name);
+    if (await pathExists(destination)) throw new Error(`Backup already exists: ${destination}`);
+  }
   if (installed.length > 0 || (keys !== undefined && (await Bun.file(keysPath).exists())))
     await mkdir(options.backups, { recursive: true });
   for (const name of installed) await rename(join(home, "mods", name), join(options.backups, name));

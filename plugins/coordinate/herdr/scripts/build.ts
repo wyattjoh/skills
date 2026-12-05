@@ -12,11 +12,6 @@ import { root, run } from "./tools.ts";
  */
 export const MODS = [
   { name: "coordinate-panel", entry: "src/mods/panel/index.ts", manifest: "panel.mod.json" },
-  {
-    name: "coordinate-status",
-    entry: "src/mods/status-block/index.ts",
-    manifest: "status-block.mod.json",
-  },
 ] as const;
 
 const FLAGS = [
