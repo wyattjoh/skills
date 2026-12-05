@@ -3457,7 +3457,6 @@ export default class Panel extends View {
         if (current !== undefined) this.openDomain(current, cx);
       },
       isActive: (name) => this.isActive(name),
-      attention: this.currentAttention(),
     });
   }
 }

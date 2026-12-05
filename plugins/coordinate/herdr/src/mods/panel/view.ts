@@ -129,8 +129,6 @@ import type {
   DomainOrder,
   DomainPresence,
   DomainSummary,
-  AttentionCounts,
-  DomainAttention,
   EditTarget,
   ItemGroup,
   ItemOrder,
@@ -254,7 +252,6 @@ export type PanelModel = {
   openCurrent: (cx: Context) => void;
   // Whether a domain has a live coordinator: its lease names a terminal Herdr lists live here.
   isActive: (domain: string) => boolean;
-  attention: { counts: AttentionCounts; domains: DomainAttention[] };
 };
 
 /**
@@ -3316,57 +3313,6 @@ const listingBody = (t: Theme, listing: ListingState, model: PanelModel): Elemen
   );
 };
 
-const ATTENTION_SEGMENTS = [
-  ["asks", "asks", "blocked"],
-  ["delegates", "done/idle", "done"],
-  ["queued", "queued", "ansi6"],
-  ["unreachable", "unreachable", "ansi1"],
-] as const;
-
-const attentionStrip = (t: Theme, attention: PanelModel["attention"]): Element | undefined => {
-  const visible = ATTENTION_SEGMENTS.filter(([key]) => attention.counts[key] > 0);
-  if (visible.length === 0) return undefined;
-  const tooltip = attention.domains
-    .filter(({ counts }) => counts.asks + counts.delegates + counts.queued + counts.unreachable > 0)
-    .map(({ domain, counts }) => {
-      const values = [
-        counts.asks > 0 ? `${counts.asks} asks` : undefined,
-        counts.delegates > 0 ? `${counts.delegates} done/idle` : undefined,
-        counts.queued > 0 ? `${counts.queued} queued` : undefined,
-        counts.unreachable > 0
-          ? `${counts.unreachable} unavailable ${counts.unreachable === 1 ? "machine" : "machines"}`
-          : undefined,
-      ].filter((value): value is string => value !== undefined);
-      return `${domain}: ${values.join(", ")}`;
-    });
-  const machineNote =
-    attention.counts.unreachable > 0 &&
-    !attention.domains.some(({ counts }) => counts.unreachable > 0)
-      ? [
-          `${attention.counts.unreachable} unavailable ${attention.counts.unreachable === 1 ? "machine" : "machines"}`,
-        ]
-      : [];
-  return h_flex()
-    .id("attention-strip")
-    .w_full()
-    .flex_none()
-    .px(PANEL.padding)
-    .py(BUTTON_STYLE.gap)
-    .gap(BUTTON_STYLE.gap)
-    .items_center()
-    .children(
-      visible.map(([key, label, tone]) =>
-        div()
-          .id(`attention-${key}`)
-          .flex_none()
-          .text_size(TEXT.label)
-          .text_color(role(t, tone))
-          .child(`${attention.counts[key]} ${label}`),
-      ),
-    )
-    .tooltip([...tooltip, ...machineNote].join(" · "));
-};
-
 const domainScreens = (t: Theme, model: PanelModel): Element =>
   v_flex()
     .id("screens")
@@ -3493,7 +3439,6 @@ const domainScreens = (t: Theme, model: PanelModel): Element =>
  * @returns The element.
  */
 export const panel = (t: Theme, model: PanelModel): Element => {
-  const attention = attentionStrip(t, model.attention);
   // One handler for both side buttons, reading which from the press.
   const sideButton = (event: MouseButtonEvent, cx: Context) => {
     if (event.button !== "back" && event.button !== "forward") return;
@@ -3518,7 +3463,6 @@ export const panel = (t: Theme, model: PanelModel): Element => {
         ),
       ),
     )
-    .when(attention !== undefined, (root) => root.child(attention!))
     .child(
       panelBody({
         hold: letThrough,

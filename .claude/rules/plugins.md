@@ -29,8 +29,7 @@ into `node_modules/.cache/`, and a build that stages each mod under `.scratch/` 
 home. Only `just install [--replace]`, run after the user approves, does: it builds and checks a
 stage, copies every mod into `$HERDR_APP_HOME/mods`, and merges `keys.json`'s bindings into the
 person's `keys.json` when the plugin defines any, refusing a key they already bind elsewhere.
-An installed retired `coordinate-status` also requires `--replace`, which moves it to the same
-backup directory without reinstalling it. Point `HERDR_APP_HOME` at a scratch folder to exercise it.
+Point `HERDR_APP_HOME` at a scratch folder to exercise it.
 
 The mods never write the backlog document or message a terminal: the coordinate CLI is the
 document's only writer. The panel's backlog writes are answers, Dismiss, Change status, Edit and Delete on record text (below), and Start (`coordinate item start --domain <d> [--note-md=<note>] -- <id>`, visible on every item detail, disabled on a done, dismissed or delegated item, with the answer field's textarea as an optional note filling the actions row before it until a request is pending; a non-blank note rides inline, is emptied after exit 0 and when another screen opens, and is kept on a refusal; the watcher turns the recorded request into a `start` event for the coordinator; while a request is pending, the item's row carries a Starting chip and its detail status reads Starting, in the building tone, derived from `startRequested` with no stored status). The Answer button on an item's detail

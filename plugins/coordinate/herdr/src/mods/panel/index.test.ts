@@ -749,7 +749,7 @@ test("one panel snapshot supplies attention, queue, outbox and wiki per refresh"
   expect(view.attention.counts).toEqual({ asks: 1, delegates: 0, queued: 2, unreachable: 1 });
 });
 
-test("attention strip shows nonzero fleet counts and per-domain details on hover", async () => {
+test("breadcrumb sits directly above the panel body with fleet attention", async () => {
   host.files.set(CONFIG_PATH, JSON.stringify({ state_backend: "herdr-doc", state_home: "finbar" }));
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withAsk()));
@@ -758,17 +758,11 @@ test("attention strip shows nonzero fleet counts and per-domain details on hover
     counts: { asks: 2, delegates: 1, queued: 1, unreachable: 1 },
     domains: [{ domain: "alpha", counts: { asks: 2, delegates: 1, queued: 1, unreachable: 1 } }],
   };
-  const strip = get(render(), "attention-strip");
 
-  expect(ids(strip, "attention-")).toEqual([
-    "attention-strip",
-    "attention-asks",
-    "attention-delegates",
-    "attention-queued",
-    "attention-unreachable",
-  ]);
-  expect(text(strip)).toBe("2 asks 1 done/idle 1 queued 1 unreachable");
-  expect(strip.styles.tooltip).toBe("alpha: 2 asks, 1 done/idle, 1 queued, 1 unavailable machine");
+  const root = get(render(), "coordinate-panel");
+  expect(
+    root.children.map((child) => (typeof child === "string" ? child : (child as Node).styles.id)),
+  ).toEqual(["toolbar", "breadcrumb", "panel-body"]);
 });
 
 test("Waiting on you rows use a static accent bar", async () => {
@@ -819,7 +813,7 @@ test("answer-flow cards share an item header while the body expands beneath it",
     typeof child === "string" ? child : (child as Node).styles.id,
   );
 
-  expect(panelChildren).toEqual(["toolbar", "breadcrumb", "attention-strip", "panel-body"]);
+  expect(panelChildren).toEqual(["toolbar", "breadcrumb", "panel-body"]);
   expect(ids(root, "answer-flow-item-title")).toEqual([]);
   expect(get(root, "panel-body").styles.p).toBe(PANEL.padding);
   expect(header.children.map((child) => text(child as Node))).toEqual(["i1", title]);
