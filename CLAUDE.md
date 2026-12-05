@@ -115,17 +115,17 @@ They are for read-only reference only; do not edit files inside these paths.
 | Varlock                 | `varlock@1.25.0` | `.claude/references/varlock`                       | https://github.com/dmno-dev/varlock.git                          | `f6cc5938b2aa5d45a21d4fb3498399fbb0c4054c` |
 
 The `effect-v4` reference is a documentation snapshot of the exact v4 release documented by the
-`effect-ts` skill. Runtime scripts target the current Alchemy-compatible stable release separately from
+`effect` skill. Runtime scripts target the current Alchemy-compatible stable release separately from
 that documentation corpus. For script API changes, use the skill's package manifest and matching installed
 Effect source. The checkout carries upstream `MIGRATION.md`, `migration/`, `LLMS.md`, and `ai-docs/`
 directories.
 
-The `alchemy` and `effect-ts` skills must always target the same Effect release. The source of truth is
+The `alchemy` and `effect` skills must always target the same Effect release. The source of truth is
 upstream alchemy's exact pin (`overrides.effect` in its `pnpm-workspace.yaml`), which
 `skills/alchemy/scripts/build-skill.ts` records as `source.effectVersion` in
 `skills/alchemy/references/manifest.json`. `skills/alchemy/scripts/effect-version.test.ts` fails unless every
-Effect v4 version in `skills/effect-ts/` and the `effect-v4` submodule tag match it, so after regenerating
-the alchemy corpus, bump the `effect-ts` skill and the `effect-v4` submodule together in the same change.
+Effect v4 version in `skills/effect/` and the `effect-v4` submodule tag match it, so after regenerating
+the alchemy corpus, bump the `effect` skill and the `effect-v4` submodule together in the same change.
 
 To populate locally after a fresh clone:
 

@@ -1,5 +1,5 @@
 ---
-name: effect-ts
+name: effect
 description: Expert guidance for Effect v4 (4.1.4, the npm "latest" dist-tag). Use when writing, reviewing, or refactoring code that imports from 'effect', when a project depends on effect@4.x, or when the user mentions "Effect", "Effect-TS", "Effect v4", "effect 4.0", "Context.Service", "Schema.TaggedError", "effect/unstable", "Yieldable", "forkChild", "Effect.catch", or asks to migrate an Effect v3 codebase to v4. Covers services, layers, error handling, streams, schema, and testing in the v4 API, plus a v3 to v4 migration map.
 ---
 

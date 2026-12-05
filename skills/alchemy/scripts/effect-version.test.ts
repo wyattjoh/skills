@@ -1,13 +1,13 @@
 /**
- * The alchemy and effect-ts skills must document the same Effect release:
+ * The alchemy and effect skills must document the same Effect release:
  * alchemy's corpus is generated from an upstream that pins one exact Effect
- * version, and effect-ts is the skill a model reaches for when writing the
+ * version, and effect is the skill a model reaches for when writing the
  * Effect code that alchemy runs. This fails when either side is bumped alone.
  *
  * The alchemy side is `references/manifest.json`, written by
  * `build-skill.ts` from upstream `pnpm-workspace.yaml` `overrides.effect`.
  * Everything else must match it: every Effect v4 version string in the
- * effect-ts skill, and the `.claude/references/effect-v4` submodule tag that
+ * effect skill, and the `.claude/references/effect-v4` submodule tag that
  * skill is audited against.
  */
 import { describe, expect, test } from "bun:test";
@@ -16,14 +16,14 @@ import { join, sep } from "node:path";
 
 const ALCHEMY = new URL("..", import.meta.url).pathname;
 const REPO = join(ALCHEMY, "..", "..");
-const EFFECT_SKILL = join(REPO, "skills", "effect-ts");
+const EFFECT_SKILL = join(REPO, "skills", "effect");
 
 const manifest = JSON.parse(
   await readFile(join(ALCHEMY, "references", "manifest.json"), "utf8"),
 ) as { source: { effectVersion: string } };
 const pin = manifest.source.effectVersion;
 
-/** v4 versions as the effect-ts skill writes them, stable or prerelease (`4.1.4`, `4.0.0-rc.117`). */
+/** v4 versions as the effect skill writes them, stable or prerelease (`4.1.4`, `4.0.0-rc.117`). */
 const V4_VERSION = /\b4\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?\b/g;
 
 /**
@@ -44,16 +44,16 @@ async function effectSkillVersions(): Promise<Array<string>> {
   return [...found];
 }
 
-describe("Effect version shared by the alchemy and effect-ts skills", () => {
+describe("Effect version shared by the alchemy and effect skills", () => {
   test("alchemy's corpus records an exact Effect version", () => {
     expect(pin).toMatch(/^\d+\.\d+\.\d+(-[\w.]+)?$/);
   });
 
-  test("the effect-ts skill documents exactly that version", async () => {
+  test("the effect skill documents exactly that version", async () => {
     expect(await effectSkillVersions()).toEqual([pin]);
   });
 
-  test("the effect-ts frontmatter names that version", async () => {
+  test("the effect frontmatter names that version", async () => {
     const skill = await readFile(join(EFFECT_SKILL, "SKILL.md"), "utf8");
     const description = /^description: (.*)$/m.exec(skill)?.[1] ?? "";
     expect(description.match(V4_VERSION)).toEqual([pin]);

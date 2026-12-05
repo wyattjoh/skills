@@ -145,7 +145,7 @@ Restart Claude Code after adding or changing an agent definition.
 | devenv                        | Answer devenv.sh questions from an indexed local copy of the full documentation    |
 | dialkit                       | Live parameter tweaking and design exploration in React via dialkit                |
 | driving-ios-simulator         | Drive a booted iOS Simulator: tap, swipe, type, read elements, screenshot          |
-| effect-ts                     | Effect v4 patterns: services, layers, error handling, plus the v3 to v4 migration  |
+| effect                        | Effect v4 patterns: services, layers, error handling, plus the v3 to v4 migration  |
 | executing-workflows-manually  | Run Claude Code workflow scripts in harnesses without the Workflow tool            |
 | harness-handoff               | Transfer a live conversation to Pi or Claude Code in a neighboring Herdr pane      |
 | herdr                         | Control terminals with herdr-core (hc) and visible layout with herdr-app           |

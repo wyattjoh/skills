@@ -237,7 +237,7 @@ const program = Effect.gen(function* () {
   }
   const alchemyVersion = presetVars.get("alchemyVersion") ?? "unknown";
 
-  /** The effect-ts skill must document this exact version; see
+  /** The effect skill must document this exact version; see
    *  `effect-version.test.ts`, which fails when the two drift. */
   const wf = join(root, WORKSPACE_FILE);
   if (!existsSync(wf)) {

@@ -650,7 +650,7 @@ from the conceptual pages.
 Alchemy v2 is **pre-release** and moving fast. It builds against the exact
 stable Effect 4 release named in the corpus stats above (peer range `^4.1.4`
 for `effect`, `@effect/platform-bun`, and `@effect/platform-node`, installed
-from the npm `latest` dist-tag, not `effect@rc`); the `effect-ts` skill
+from the npm `latest` dist-tag, not `effect@rc`); the `effect` skill
 documents that same version, so use it for Effect APIs. Unstable modules import
 without an `unstable` segment (for example `effect/http/HttpServerResponse` and
 `effect/http-api/HttpApi`); rewrite any older `effect/unstable/...` or
