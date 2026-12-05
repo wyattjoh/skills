@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { createDocument, itemAdd, readDocument } from "./backlog-doc.ts";
 import { configPath, resolveConfig } from "./config.ts";
-import { cliEnv, eachBackend, failureOf, readState, runWith, tempDir } from "./fixture.ts";
+import { cliEnv, eachBackend, failureOf, hostRun, readState, runWith, tempDir } from "./fixture.ts";
 import { Refused } from "./fleet.ts";
 import { capacityQueuePath, enqueueCapacityWait, readCapacityQueue } from "./capacity-queue.ts";
 import { FAKE_CORE, fakeProc, ok, type RunOutput } from "./proc.ts";
@@ -57,6 +57,7 @@ const DELEGATE = {
 const answers =
   (others: (typeof DELEGATE)[] = [], labelError: string | undefined = undefined) =>
   (argv: readonly string[]): RunOutput => {
+    if (argv[0] === "ps") return hostRun(argv);
     if (argv[0] !== "hc") throw new Error(`unexpected command: ${argv.join(" ")}`);
     const terminals = [COORDINATOR, ...others];
     if (argv[1] === "ls")
@@ -202,7 +203,9 @@ describe("backlog rename", () => {
       endedSkipped: [],
       relabelled: ["t1"],
       unrelabelled: [],
-      warnings: [`keep_running in ${configPath()} lists tracked-prs; change it to clerk`],
+      warnings: [
+        `keep_running in ${configPath(process.env)} lists tracked-prs; change it to clerk`,
+      ],
     });
   });
 

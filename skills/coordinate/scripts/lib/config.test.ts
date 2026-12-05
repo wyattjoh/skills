@@ -152,7 +152,7 @@ describe("resolveConfig", () => {
 
 describe("expandHome", () => {
   it("expands a leading tilde only", () => {
-    expect(expandHome("~/x")).toBe(`${homedir()}/x`);
-    expect(expandHome("/a/~/b")).toBe("/a/~/b");
+    expect(expandHome("~/x", "/home/me")).toBe("/home/me/x");
+    expect(expandHome("/a/~/b", "/home/me")).toBe("/a/~/b");
   });
 });

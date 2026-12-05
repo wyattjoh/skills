@@ -1,5 +1,8 @@
 #!/usr/bin/env bun
 import { join } from "node:path";
+import { Console, Effect } from "effect";
+import { environment } from "./lib/cli-runtime.ts";
+import { Proc } from "./lib/proc.ts";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -21,29 +24,30 @@ export const questionsFromHookInput = (value: unknown): string[] | undefined => 
   return texts.every((question) => question.length > 0) ? texts : undefined;
 };
 
+// Proc needs a budget and the check had none; this one is far past Claude Code's own hook timeout.
+const CHECK_TIMEOUT_MS = 600_000;
+
 /**
  * Check an AskUserQuestion PreToolUse payload against the open backlog asks, for
  * `coordinate hook --type question`. Outside a Herdr terminal it allows the question.
+ * The check runs `coordinate ask-check` through `Proc`, with the Config environment.
  * @param raw The hook's stdin.
- * @param env The environment; HC_TERMINAL_ID marks a Herdr terminal.
  * @returns The hook's exit code: 0 allows the question, 2 blocks it with the message on stderr.
  */
-export const runQuestionHook = async (
-  raw: string,
-  env: Record<string, string | undefined> = process.env,
-): Promise<number> => {
+export const runQuestionHook = Effect.fn("runQuestionHook")(function* (raw: string) {
+  const env = yield* environment;
   if (env.HC_TERMINAL_ID === undefined) return 0;
 
   let input: unknown;
   try {
     input = JSON.parse(raw) as unknown;
   } catch {
-    console.error("could not check AskUserQuestion: invalid hook input");
+    yield* Console.error("could not check AskUserQuestion: invalid hook input");
     return 2;
   }
   const questions = questionsFromHookInput(input);
   if (questions === undefined) {
-    console.error("could not check AskUserQuestion: the hook input has no valid questions");
+    yield* Console.error("could not check AskUserQuestion: the hook input has no valid questions");
     return 2;
   }
 
@@ -53,14 +57,14 @@ export const runQuestionHook = async (
     "ask-check",
     ...questions.flatMap((question) => ["--question", question]),
   ];
-  const child = Bun.spawn(args, {
-    env: { ...env },
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [exitCode, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+  const proc = yield* Proc;
+  // A spawn that fails or overruns reads as a failed check, which blocks the question.
+  const { exitCode, stderr } = yield* proc
+    .run(args, { env: { ...env }, timeoutMs: CHECK_TIMEOUT_MS })
+    .pipe(Effect.orElseSucceed(() => ({ exitCode: 1, stdout: "", stderr: "" })));
   if (exitCode === 0) return 0;
-  console.error(stderr.trim() || "could not check AskUserQuestion against the open backlog asks");
+  yield* Console.error(
+    stderr.trim() || "could not check AskUserQuestion against the open backlog asks",
+  );
   return 2;
-};
+});

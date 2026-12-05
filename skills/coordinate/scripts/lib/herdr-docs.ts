@@ -1,4 +1,5 @@
-import { Effect, Schema } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
+import { environment } from "./cli-runtime.ts";
 import { herdr } from "./herdr.ts";
 import { Proc, resolveHc } from "./proc.ts";
 
@@ -112,23 +113,25 @@ export const parseDocReplies = (
   });
 
 /**
- * The real transport: one `hc connect` process per batch, one JSON-RPC request per line, closed
- * when stdin ends.
- * @param requests Calls.
- * @returns Replies in order.
+ * The real transport: one `hc connect` process per batch, run through `proc`, one JSON-RPC
+ * request per line, closed when stdin ends.
+ * @param proc Runs `hc connect`.
+ * @returns The transport.
  */
-export const hcConnectTransport: DocTransport = (requests) =>
-  Effect.gen(function* () {
-    const input = requests
-      .map((request, index) => JSON.stringify({ jsonrpc: "2.0", id: index + 1, ...request }))
-      .map((line) => `${line}\n`)
-      .join("");
-    const out = yield* herdr(["hc", "connect"], CONNECT_TIMEOUT_MS, input).pipe(
-      Effect.mapError((error) => new DocUnreachable({ message: error.message })),
-      Effect.provide(Proc.layer),
-    );
-    return yield* parseDocReplies(out, requests.length);
-  });
+export const hcConnectTransport =
+  (proc: Proc["Service"]): DocTransport =>
+  (requests) =>
+    Effect.gen(function* () {
+      const input = requests
+        .map((request, index) => JSON.stringify({ jsonrpc: "2.0", id: index + 1, ...request }))
+        .map((line) => `${line}\n`)
+        .join("");
+      const out = yield* herdr(["hc", "connect"], CONNECT_TIMEOUT_MS, input).pipe(
+        Effect.mapError((error) => new DocUnreachable({ message: error.message })),
+        Effect.provideService(Proc, proc),
+      );
+      return yield* parseDocReplies(out, requests.length);
+    });
 
 /**
  * A subscription to document changes on this core.
@@ -203,59 +206,83 @@ export const subscriptionLine = (
 /**
  * The real subscriber: its own long-lived `hc connect` process (a subscribed connection carries
  * only notifications), sending `events.subscribe` with the patterns and reading doc events until
- * closed. A refusal or an ended connection only stops the notices; nothing is retried.
- * @param patterns Document names or prefixes ending in `*`.
- * @param onChange Called with each changed document's name and version.
- * @returns The subscription.
+ * closed. A refusal or an ended connection only stops the notices; nothing is retried. It streams
+ * for as long as the subscription lasts, so it spawns directly rather than through `Proc`, which
+ * runs a program to completion.
+ * @param env The environment `hc connect` runs with.
+ * @returns The subscriber.
  */
-export const hcConnectSubscriber: DocSubscriber = (patterns, onChange) => {
-  let settle: (accepted: boolean) => void = () => {};
-  const ready = new Promise<boolean>((resolve) => {
-    settle = resolve;
-  });
-  let child: ReturnType<typeof Bun.spawn> | undefined;
-  try {
-    child = Bun.spawn(resolveHc(["hc", "connect"], process.env), {
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "ignore",
-      env: process.env,
+export const hcConnectSubscriber =
+  (env: Record<string, string | undefined>): DocSubscriber =>
+  (patterns, onChange) => {
+    let settle: (accepted: boolean) => void = () => {};
+    const ready = new Promise<boolean>((resolve) => {
+      settle = resolve;
     });
-  } catch {
-    settle(false);
-    return { ready, close: () => {} };
-  }
-  const connection = child;
-  const stdin = connection.stdin as import("bun").FileSink;
-  stdin.write(
-    `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "events.subscribe", params: { docs: patterns } })}\n`,
-  );
-  stdin.flush();
-  void (async () => {
-    let buffered = "";
-    const decoder = new TextDecoder();
+    let child: ReturnType<typeof Bun.spawn> | undefined;
     try {
-      for await (const chunk of connection.stdout as ReadableStream<Uint8Array>) {
-        buffered += decoder.decode(chunk, { stream: true });
-        const lines = buffered.split("\n");
-        buffered = lines.pop() ?? "";
-        for (const line of lines) {
-          const read = subscriptionLine(line);
-          if (read === undefined) continue;
-          if ("reply" in read) settle(read.reply);
-          else onChange(read.changed, read.version);
-        }
-      }
+      child = Bun.spawn(resolveHc(["hc", "connect"], env), {
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "ignore",
+        env,
+      });
     } catch {
-      // A closed or failed connection ends the notices; readers keep polling.
-    }
-    settle(false);
-  })();
-  return {
-    ready,
-    close: () => {
       settle(false);
-      connection.kill();
-    },
+      return { ready, close: () => {} };
+    }
+    const connection = child;
+    const stdin = connection.stdin as import("bun").FileSink;
+    stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "events.subscribe", params: { docs: patterns } })}\n`,
+    );
+    stdin.flush();
+    void (async () => {
+      let buffered = "";
+      const decoder = new TextDecoder();
+      try {
+        for await (const chunk of connection.stdout as ReadableStream<Uint8Array>) {
+          buffered += decoder.decode(chunk, { stream: true });
+          const lines = buffered.split("\n");
+          buffered = lines.pop() ?? "";
+          for (const line of lines) {
+            const read = subscriptionLine(line);
+            if (read === undefined) continue;
+            if ("reply" in read) settle(read.reply);
+            else onChange(read.changed, read.version);
+          }
+        }
+      } catch {
+        // A closed or failed connection ends the notices; readers keep polling.
+      }
+      settle(false);
+    })();
+    return {
+      ready,
+      close: () => {
+        settle(false);
+        connection.kill();
+      },
+    };
   };
-};
+
+/**
+ * How coordinate reaches Herdr documents: batched calls and change subscriptions. The real layer
+ * talks to `hc connect` (calls through `Proc`); tests provide in-process fake cores instead.
+ */
+export class HerdrDocs extends Context.Service<
+  HerdrDocs,
+  { transport: DocTransport; subscribe: DocSubscriber }
+>()("coordinate/HerdrDocs") {
+  static readonly layer = Layer.effect(
+    HerdrDocs,
+    Effect.gen(function* () {
+      const proc = yield* Proc;
+      const env = yield* environment;
+      return HerdrDocs.of({
+        transport: hcConnectTransport(proc),
+        subscribe: hcConnectSubscriber(env),
+      });
+    }),
+  );
+}

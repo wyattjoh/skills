@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { Effect } from "effect";
+import { ConfigProvider, Effect, Layer } from "effect";
 import { z } from "zod";
 import {
   askPrompt,
@@ -37,6 +37,8 @@ import {
 import { domainStatusJson } from "./lib/status.ts";
 import { renameCoordinatorTab } from "./lib/tab-title.ts";
 import { updateWaitingIndicatorBestEffort } from "./lib/waiting-indicator.ts";
+import { envProvider, terminalId } from "./lib/cli-runtime.ts";
+import { HerdrDocs } from "./lib/herdr-docs.ts";
 import { Proc } from "./lib/proc.ts";
 import { useStateBackend } from "./lib/state.ts";
 import { citedPage } from "./lib/wiki.ts";
@@ -247,17 +249,23 @@ const jsonResult = (value: JsonObject) => ({
   structuredContent: value,
 });
 
-const run = <A, E>(operation: (config: Config) => Effect.Effect<A, E, Proc>): Promise<A> =>
+// Config reads the server's environment as it is at each call, keeping empty values.
+const run = <A, E>(
+  operation: (config: Config) => Effect.Effect<A, E, Proc | HerdrDocs>,
+): Promise<A> =>
   Effect.runPromise(
     Effect.gen(function* () {
       const config = yield* loadConfig();
-      useStateBackend(config);
+      yield* useStateBackend(config);
       return yield* operation(config);
-    }).pipe(Effect.provide(Proc.layer)),
+    }).pipe(
+      Effect.provide(HerdrDocs.layer.pipe(Layer.provideMerge(Proc.layer))),
+      Effect.provideService(ConfigProvider.ConfigProvider, envProvider({ ...process.env })),
+    ),
   );
 
 const runJsonLines = (
-  operation: (config: Config) => Effect.Effect<readonly string[], unknown, Proc>,
+  operation: (config: Config) => Effect.Effect<readonly string[], unknown, Proc | HerdrDocs>,
 ): Promise<JsonObject> => run(operation).then(parseJsonObject);
 
 const now = (): string => new Date().toISOString();
@@ -710,13 +718,13 @@ const createCoordinateMcpServer = (): McpServer => {
         throw new Refused({ message: "pass exactly one of focusMarkdown or clear" });
       return jsonResult(
         await runJsonLines((config) =>
-          Effect.flatMap(answerDomain(domain), (checkedDomain) =>
+          Effect.flatMap(Effect.zip(answerDomain(domain), terminalId), ([checkedDomain, self]) =>
             focusSet(config, checkedDomain, {
               focus: null,
               markdown: focusMarkdown,
               json: true,
               // Recorded as the user's edit only outside every Herdr terminal, as the CLI does.
-              editedAt: process.env.HC_TERMINAL_ID ? undefined : now(),
+              editedAt: self ? undefined : now(),
             }).pipe(
               Effect.tap(() =>
                 renameCoordinatorTab(checkedDomain, focusMarkdown ?? null).pipe(Effect.ignore),

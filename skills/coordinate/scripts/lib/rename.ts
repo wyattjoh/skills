@@ -12,6 +12,7 @@ import * as hc from "./herdr.ts";
 import { lockPath, watcherAlive } from "./watch-lock.ts";
 import { statePath } from "./watch.ts";
 import { checkHarnessPolicyDomainRename, holdingHarnessPolicyLocks } from "./harness-policy.ts";
+import { environment } from "./cli-runtime.ts";
 
 /**
  * Options for `coordinate backlog rename`.
@@ -246,7 +247,7 @@ export const renameDomain = Effect.fn("renameDomain")(function* (
         relabelled,
         unrelabelled,
         warnings: config.keepRunning.includes(from)
-          ? [`keep_running in ${configPath()} lists ${from}; change it to ${to}`]
+          ? [`keep_running in ${configPath(yield* environment)} lists ${from}; change it to ${to}`]
           : [],
       } satisfies RenameResult;
     }),

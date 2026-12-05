@@ -52,7 +52,7 @@ describe("git", () => {
         run: (argv, options) => {
           expect(options?.env?.GIT_OPTIONAL_LOCKS).toBe("0");
           expect(options?.env?.GIT_DIR).toBe(undefined);
-          return realProc.run(argv, options);
+          return realProc(process.env).run(argv, options);
         },
       }),
     );
@@ -114,7 +114,7 @@ describe("landedOn", () => {
       Proc,
       Proc.of({
         run: (argv, options) =>
-          realProc.run(argv, {
+          realProc(process.env).run(argv, {
             ...options,
             env: { ...options?.env, HOME: home, XDG_CONFIG_HOME: home },
           }),
@@ -249,7 +249,7 @@ describe("landedOn", () => {
       Proc.of({
         run: (argv, options) => {
           if (argv.includes("cherry")) cherryCalls += 1;
-          return realProc.run(argv, options);
+          return realProc(process.env).run(argv, options);
         },
       }),
     );
@@ -270,7 +270,7 @@ describe("landedOn", () => {
       Proc.of({
         run: (argv, options) => {
           if (argv.includes("cherry")) cherryCalls += 1;
-          return realProc.run(argv, options);
+          return realProc(process.env).run(argv, options);
         },
       }),
     );
@@ -297,7 +297,7 @@ describe("landedOn", () => {
       Proc.of({
         run: (argv, options) => {
           if (argv.includes("log")) logCalls += 1;
-          return realProc.run(argv, options);
+          return realProc(process.env).run(argv, options);
         },
       }),
     );

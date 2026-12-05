@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { L } from "./fleet.ts";
 import * as hc from "./herdr.ts";
+import { terminalId } from "./cli-runtime.ts";
 
 /** The longest focus a tab title keeps before it is cut at a word. */
 export const TAB_FOCUS_LIMIT = 40;
@@ -48,8 +49,9 @@ export const coordinatorTabTitle = (domain: string, focus: string | null): strin
 export const renameCoordinatorTab = Effect.fn("renameCoordinatorTab")(function* (
   domain: string,
   focus: string | null,
-  self: string | null = process.env.HC_TERMINAL_ID ?? null,
+  self?: string | null,
 ) {
+  if (self === undefined) self = (yield* terminalId) ?? null;
   const isCoordinator = (terminal: hc.Terminal | undefined) =>
     terminal?.live === true &&
     terminal.labels[L.role] === "coordinator" &&

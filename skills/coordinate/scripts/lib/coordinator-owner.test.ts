@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { createDocument } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
 import { acknowledgeHandoff, resumeWatcher, takeover } from "./coordinator-owner.ts";
-import { failureOf, runWith, tempDir } from "./fixture.ts";
+import { failureOf, hostRun, runWith, tempDir } from "./fixture.ts";
 import { LEASE_TTL_MS, leaseLive, leaseOf, takeLease } from "./lease.ts";
 import { start } from "./lifecycle.ts";
 import { FAKE_CORE, fakeProc, ok } from "./proc.ts";
@@ -75,6 +75,7 @@ const sandbox = async (
     launch(watcher, incumbent, true);
   }
   const fake = fakeProc((argv) => {
+    if (argv[0] === "ps") return hostRun(argv);
     const [, verb, target = ""] = argv;
     if (verb === "get") {
       if (child?.address === target)

@@ -17,6 +17,7 @@ import { HerdrError, LOGIN_PATH_SCRIPT } from "./herdr.ts";
 import { branchState, type BranchState } from "./prs.ts";
 import { scanProcesses, type ProcessTable } from "./processes.ts";
 import { Proc } from "./proc.ts";
+import { environment } from "./cli-runtime.ts";
 
 /**
  * One checkout's inputs, including locally read PRs and creation bases keyed by worktree path.
@@ -149,12 +150,13 @@ export const collectRemoteSweep = Effect.fn("collectRemoteSweep")(function* (
   requests: readonly RemoteSweepRequest[],
 ) {
   const proc = yield* Proc;
+  const env = yield* environment;
   const readonlyProc: Proc["Service"] = {
     run: (argv, options) =>
       proc.run(argv, {
         ...options,
         env: {
-          ...cleanGitEnv(options?.env ?? process.env),
+          ...cleanGitEnv(options?.env ?? env),
           GIT_OPTIONAL_LOCKS: "0",
         },
       }),
@@ -303,7 +305,7 @@ export const readRemoteSweep = Effect.fn("readRemoteSweep")(function* (
           "exec bun run -",
         ].join("\n"),
       ],
-      { env: cleanGitEnv(process.env), timeoutMs: 70_000, stdin: bundle },
+      { env: cleanGitEnv(yield* environment), timeoutMs: 70_000, stdin: bundle },
     )
     .pipe(Effect.mapError((error) => failed("spawn", error.message)));
   if (out.exitCode !== 0)

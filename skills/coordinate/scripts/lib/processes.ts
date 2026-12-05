@@ -4,6 +4,7 @@ import { shellWord as word } from "./git-env.ts";
 import { inside } from "./git.ts";
 import * as hc from "./herdr.ts";
 import { Platform, Proc, type SpawnError } from "./proc.ts";
+import { environment } from "./cli-runtime.ts";
 
 const HERDR_CORE = new Set(["hc", "herdr-core"]);
 const HERDR_CORE_ARGS = /(?:^|\/)(?:hc|herdr-core) (?:hold|connect)(?:\s|$)/;
@@ -108,8 +109,6 @@ export const herdrCorePids = (held: readonly Held[], ps: readonly PsRow[]): Set<
   ]);
 };
 
-const ENV = (): Record<string, string> => ({ ...process.env }) as Record<string, string>;
-
 const parseProcCwds = (text: string): Held[] =>
   text.split("\n").flatMap((line): Held[] => {
     const match = /\/proc\/(\d+)\/cwd -> (.*)$/.exec(line);
@@ -134,7 +133,7 @@ const readProcCwds = Effect.fn("readProcCwds")(function* () {
       "-c",
       'for link in /proc/[0-9]*/cwd; do [ -L "$link" ] || continue; target=$(readlink "$link" 2>/dev/null) || continue; printf "%s -> %s\\n" "$link" "$target"; done',
     ],
-    { timeoutMs: 30_000, env: ENV() },
+    { timeoutMs: 30_000 },
   );
   if (result.exitCode !== 0)
     return yield* new hc.HerdrError({
@@ -159,7 +158,10 @@ const PS_ARGV = ["ps", "-axww", "-o", "pid=,ppid=,lstart=,args="];
 const readPs = Effect.fn("readPs")(function* () {
   const proc = yield* Proc;
   // lstart is printed in the locale's words; the C locale keeps it parseable.
-  const ps = yield* proc.run(PS_ARGV, { timeoutMs: 30_000, env: { ...ENV(), LC_ALL: "C" } });
+  const ps = yield* proc.run(PS_ARGV, {
+    timeoutMs: 30_000,
+    env: { ...(yield* environment), LC_ALL: "C" },
+  });
   if (ps.exitCode !== 0)
     return yield* new hc.HerdrError({
       command: "ps",
@@ -192,7 +194,6 @@ export const scanProcesses = Effect.fn("scanProcesses")(function* () {
   } else {
     const lsof = yield* proc.run(["lsof", "-d", "cwd,txt", "-Fpcfn"], {
       timeoutMs: 30_000,
-      env: ENV(),
     });
     // lsof exits 1 when some processes could not be read; its output is still complete for ours.
     if (lsof.exitCode > 1 || lsof.stdout === "")
@@ -290,7 +291,6 @@ const signal = Effect.fn("signal")(function* (name: string, rows: readonly PsRow
   // kill exits non-zero when one pid already exited; the next ps read says what still runs.
   yield* proc.run(["kill", `-${name}`, ...rows.map((row) => row.pid)], {
     timeoutMs: 10_000,
-    env: ENV(),
   });
 });
 

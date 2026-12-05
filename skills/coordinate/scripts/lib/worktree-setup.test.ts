@@ -71,7 +71,7 @@ const fakeHerdr: Proc["Service"] = {
       if (argv[0] !== "hc" || argv[1] !== "exec") throw new Error(`unexpected ${argv.join(" ")}`);
       const [, wrapper, ...rest] = argv.slice(argv.indexOf("--") + 2);
       const done = Bun.spawnSync(["sh", "-c", wrapper ?? "", ...rest], {
-        env: cleanGitEnv(),
+        env: cleanGitEnv(process.env),
         stdout: "pipe",
         stderr: "pipe",
       });
@@ -119,7 +119,7 @@ describe("parseSetup", () => {
 });
 
 describe("runWorktreeSetup on this machine", () => {
-  const here = localSetupHost(realProc);
+  const here = localSetupHost(realProc(process.env));
 
   it("runs nothing and makes no log without a declaration", async () => {
     const dir = worktree(undefined);

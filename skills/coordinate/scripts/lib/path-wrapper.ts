@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
+import { environment } from "./cli-runtime.ts";
 
 /**
  * The comment line that marks `~/.local/bin/coordinate` as this wrapper, so a rerun can tell it
@@ -123,4 +124,4 @@ export const ensurePathWrapper = (
  * @returns Its lines.
  */
 export const pathWrapper = (skillDir: string) =>
-  Effect.sync(() => ensurePathWrapper(process.env, skillDir));
+  Effect.map(environment, (env) => ensurePathWrapper(env, skillDir));

@@ -568,7 +568,11 @@ describe("watch lock", () => {
   it("takes the lock once and frees it on release", async () => {
     const state = tempDir();
     made.push(state);
-    expect(await Effect.runPromise(acquireLock(state, "app", process.pid))).toEqual({ ok: true });
+    expect(
+      await Effect.runPromise(
+        acquireLock(state, "app", process.pid).pipe(Effect.provide(Proc.layer)),
+      ),
+    ).toEqual({ ok: true });
     expect(readFileSync(lockPath(state, "app"), "utf8")).toBe(`${process.pid}\n`);
     await Effect.runPromise(releaseLock(state, "app", process.pid));
     expect(existsSync(lockPath(state, "app"))).toBe(false);
@@ -579,7 +583,11 @@ describe("watch lock", () => {
     made.push(state);
     mkdirSync(join(state, "watch"), { recursive: true });
     writeFileSync(lockPath(state, "app"), "999999\n");
-    expect(await Effect.runPromise(acquireLock(state, "app", process.pid))).toEqual({ ok: true });
+    expect(
+      await Effect.runPromise(
+        acquireLock(state, "app", process.pid).pipe(Effect.provide(Proc.layer)),
+      ),
+    ).toEqual({ ok: true });
   });
 });
 

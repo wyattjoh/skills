@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Schema } from "effect";
+import { environment } from "./cli-runtime.ts";
 
 /**
  * One finished subprocess.
@@ -53,7 +54,10 @@ export class Proc extends Context.Service<
     ): Effect.Effect<RunOutput, SpawnError>;
   }
 >()("coordinate/Proc") {
-  static readonly layer = Layer.sync(Proc, () => realProc);
+  static readonly layer = Layer.effect(
+    Proc,
+    Effect.map(environment, (env) => realProc(env)),
+  );
 }
 
 /**
@@ -66,12 +70,14 @@ export const Platform = Context.Reference<NodeJS.Platform>("coordinate/Platform"
 });
 
 /**
- * The real subprocess runner, used by `Proc.layer`.
+ * The real subprocess runner, used by `Proc.layer` with the environment Config reads.
+ * @param defaultEnv The environment a program gets when its call passes none.
+ * @returns The runner.
  */
-export const realProc: Proc["Service"] = {
+export const realProc = (defaultEnv: Record<string, string | undefined>): Proc["Service"] => ({
   run: (argv, options) =>
     Effect.tryPromise({
-      try: () => bunRun(argv, options ?? {}),
+      try: () => bunRun(argv, options ?? {}, defaultEnv),
       catch: (cause) =>
         cause instanceof SpawnError
           ? cause
@@ -80,7 +86,7 @@ export const realProc: Proc["Service"] = {
               message: cause instanceof Error ? cause.message : String(cause),
             }),
     }),
-};
+});
 
 /**
  * The argv to spawn: `hc` becomes the hc `COORDINATE_HC` names when it is set (the Backlog
@@ -101,9 +107,10 @@ export const resolveHc = (
 const bunRun = async (
   argv: readonly string[],
   options: Partial<RunOptions>,
+  defaultEnv: Record<string, string | undefined>,
 ): Promise<RunOutput> => {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const env = options.env ?? { ...process.env };
+  const env = options.env ?? { ...defaultEnv };
   const child = Bun.spawn(resolveHc(argv, env), {
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     env,

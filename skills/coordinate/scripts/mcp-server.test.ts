@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { createDocument } from "./lib/backlog-doc.ts";
 import { loadConfig } from "./lib/config.ts";
 import { useStateBackend } from "./lib/state.ts";
+import { coordinateLayer } from "./coordinate.ts";
 
 const DOMAIN = "mcp-spike";
 const CLI_PATH = fileURLToPath(new URL("./coordinate.ts", import.meta.url));
@@ -120,7 +121,7 @@ describe("coordinate MCP stdio server", () => {
 
     const configEffect = loadConfig(configPath);
     const loaded = await Effect.runPromise(configEffect);
-    useStateBackend(loaded);
+    await Effect.runPromise(useStateBackend(loaded).pipe(Effect.provide(coordinateLayer)));
     await Effect.runPromise(createDocument(loaded, DOMAIN));
 
     hcPath = join(root, "hc");

@@ -1,5 +1,17 @@
 #!/usr/bin/env bun
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Stdio, Terminal } from "effect";
+import {
+  Cause,
+  ConfigProvider,
+  Console,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Stdio,
+  Terminal,
+} from "effect";
 import { Argument, CliConfig, CliError, Command, Flag, GlobalFlag } from "effect/cli";
 import { ChildProcessSpawner } from "effect/process";
 import { join } from "node:path";
@@ -95,6 +107,16 @@ import {
   stopCoordinator,
 } from "./lib/lifecycle.ts";
 import { Proc } from "./lib/proc.ts";
+import { HerdrDocs } from "./lib/herdr-docs.ts";
+import {
+  CliExit,
+  environment,
+  envProvider,
+  envVar,
+  ProcessExit,
+  Stdin,
+  terminalId,
+} from "./lib/cli-runtime.ts";
 import { localMachine } from "./lib/delegate-capacity.ts";
 import { inspectPlacement, placementLines } from "./lib/placement.ts";
 import { domainRepos, domainStatus, domainStatusJson } from "./lib/status.ts";
@@ -155,60 +177,73 @@ const reportedFailure = (cause: Cause.Cause<unknown>): unknown => {
 };
 
 /**
+ * A command's lines with the exit code to end on, for a command that prints its result and still
+ * exits non-zero (wiki lint problems, a spawn that is not ready).
+ */
+class LinesWithExit {
+  constructor(
+    readonly lines: readonly string[],
+    readonly code: number,
+  ) {}
+}
+
+/**
+ * Print a refusal made before the command runs, and exit 1.
+ * @param message The whole stderr line.
+ * @returns The failure.
+ */
+const refuse = (message: string) =>
+  Effect.andThen(Console.error(message), Effect.fail(new CliExit({ code: 1 })));
+
+/**
  * Run one command at the CLI boundary: print its lines, exit 0; a `Refused` exits 1; anything else exits 2.
+ * The exit is a `CliExit` failure, which only the entry point turns into the process's exit code.
  * From a coordinator's terminal it first prints the watcher-down banner to stderr, whatever the
  * outcome, unless `banner` is false (`watch`, `item answer`, and `status`, which prints it itself).
  * @param build The command, given the config.
  * @param banner Check for the watcher-down banner.
  */
-const main = async <E extends { message: string }>(
-  build: (config: Config) => Effect.Effect<readonly string[], E, Proc>,
+const execute = <E extends { message: string }>(
+  build: (config: Config) => Effect.Effect<readonly string[] | LinesWithExit, E, Proc | HerdrDocs>,
   banner = true,
-): Promise<void> => {
-  const exit = await Effect.runPromiseExit(
-    loadConfig().pipe(
-      Effect.tap((config) => Effect.sync(() => useStateBackend(config))),
-      Effect.flatMap((config) =>
-        build(config).pipe(
-          Effect.ensuring(
-            banner
-              ? Effect.map(watcherBanner(config), (line) => {
-                  if (line) console.error(line);
-                })
-              : Effect.void,
+) =>
+  Effect.gen(function* () {
+    const exit = yield* Effect.exit(
+      loadConfig().pipe(
+        Effect.tap(useStateBackend),
+        Effect.flatMap((config) =>
+          build(config).pipe(
+            Effect.ensuring(
+              banner
+                ? Effect.flatMap(watcherBanner(config), (line) =>
+                    line ? Console.error(line) : Effect.void,
+                  )
+                : Effect.void,
+            ),
           ),
         ),
       ),
-      Effect.provide(Proc.layer),
-    ),
-  );
-  if (Exit.isSuccess(exit)) {
-    if (exit.value.length > 0) console.log(exit.value.join("\n"));
-    return;
-  }
-  const failure = reportedFailure(exit.cause) as { message: string } | undefined;
-  if (failure instanceof Refused) {
-    console.error(`refused: ${failure.message}`);
-    process.exit(1);
-  }
-  // A write that lost a race outside the three-attempt retry (rename, policy-with-domains) is a
-  // refusal to run again, like one inside it.
-  if (failure instanceof StoreConflict) {
-    console.error(
-      `refused: ${failure.location} changed while the command ran; run the command again`,
     );
-    process.exit(1);
-  }
-  console.error(
-    `could not check: ${failure ? `${failure.constructor.name}: ${failure.message}` : Cause.pretty(exit.cause)}`,
-  );
-  process.exit(2);
-};
-
-const execute = <E extends { message: string }>(
-  build: (config: Config) => Effect.Effect<readonly string[], E, Proc>,
-  banner = true,
-) => Effect.promise(() => main(build, banner));
+    if (Exit.isSuccess(exit)) {
+      const { lines, code } =
+        exit.value instanceof LinesWithExit ? exit.value : { lines: exit.value, code: 0 };
+      if (lines.length > 0) yield* Console.log(lines.join("\n"));
+      if (code !== 0) return yield* new CliExit({ code });
+      return;
+    }
+    const failure = reportedFailure(exit.cause) as { message: string } | undefined;
+    if (failure instanceof Refused) return yield* refuse(`refused: ${failure.message}`);
+    // A write that lost a race outside the three-attempt retry (rename, policy-with-domains) is a
+    // refusal to run again, like one inside it.
+    if (failure instanceof StoreConflict)
+      return yield* refuse(
+        `refused: ${failure.location} changed while the command ran; run the command again`,
+      );
+    yield* Console.error(
+      `could not check: ${failure ? `${failure.constructor.name}: ${failure.message}` : Cause.pretty(exit.cause)}`,
+    );
+    return yield* new CliExit({ code: 2 });
+  });
 
 const writeWatchLine = (line: string): Promise<void> =>
   new Promise((complete, reject) => {
@@ -218,12 +253,12 @@ const writeWatchLine = (line: string): Promise<void> =>
     });
   });
 
-const createWatchTerminalRenderer = (): ((view: WatchView) => void) => {
+const createWatchTerminalRenderer = (noColor: boolean): ((view: WatchView) => void) => {
   process.stdout.on("error", () => undefined);
   const renderer = createWatchViewWriter(
     (output) => process.stdout.write(output, () => undefined),
     {
-      ansi: process.stdout.isTTY === true && process.env.NO_COLOR === undefined,
+      ansi: process.stdout.isTTY === true && !noColor,
       columns: process.stdout.columns ?? 100,
       rows: process.stdout.rows ?? 24,
     },
@@ -635,7 +670,7 @@ const startCommand = Command.make(
   ({ domain }) =>
     execute((config) =>
       Effect.gen(function* () {
-        yield* preflightStart(config, domain, process.env);
+        yield* preflightStart(config, domain, yield* environment);
         const lines = [...(yield* start(config, domain))];
         lines.push("", ...(yield* domainStatus(config, domain, false, Date.now())));
         lines.push(
@@ -661,8 +696,8 @@ const takeoverCommand = Command.make(
     execute(
       (config) =>
         Effect.gen(function* () {
-          yield* preflightStart(config, domain, process.env);
-          return yield* takeover(config, domain, process.env.HC_TERMINAL_ID);
+          yield* preflightStart(config, domain, yield* environment);
+          return yield* takeover(config, domain, yield* terminalId);
         }),
       false,
     ),
@@ -685,7 +720,9 @@ const handoffAckCommand = Command.make(
   ({ domain, token, report: handoffReport }) =>
     execute(
       (config) =>
-        acknowledgeHandoff(config, domain, token, handoffReport, process.env.HC_TERMINAL_ID),
+        Effect.flatMap(terminalId, (self) =>
+          acknowledgeHandoff(config, domain, token, handoffReport, self),
+        ),
       false,
     ),
 ).pipe(
@@ -812,22 +849,19 @@ const delegateCommand = Command.make(
     const brief = Option.getOrUndefined(options.brief);
     const skill = Option.getOrUndefined(options.skill);
     if (brief === undefined && skill === undefined) {
-      console.error(
+      return refuse(
         "refused: pass --brief <path>, --skill <name> (an installed skill such as implement, implement-spec or retro), or both",
       );
-      process.exit(1);
     }
     if (skill !== undefined && (skill === "" || /\s/.test(skill) || skill.startsWith("/"))) {
-      console.error(
+      return refuse(
         `refused: --skill takes a bare skill name such as implement or pr-review, not "${skill}" (no spaces, no leading /; the script adds the prefix)`,
       );
-      process.exit(1);
     }
     if (skill === "coordinate") {
-      console.error(
+      return refuse(
         "refused: --skill coordinate starts a coordinator, which only coordinate spawn does",
       );
-      process.exit(1);
     }
     const message: DelegateFirstMessage =
       skill === undefined
@@ -900,8 +934,8 @@ const spawnCommand = Command.make(
       }).pipe(
         Effect.map((result) => {
           // Not ready within the bound exits 1; the terminal is left running.
-          if (result.status !== "ready") process.exitCode = 1;
-          return options.json ? [JSON.stringify(result, null, 2)] : spawnOutput(result);
+          const lines = options.json ? [JSON.stringify(result, null, 2)] : spawnOutput(result);
+          return new LinesWithExit(lines, result.status === "ready" ? 0 : 1);
         }),
       ),
     ),
@@ -1139,7 +1173,7 @@ const statusCommand = Command.make(
           if (options.json && options.resume)
             return yield* new Refused({ message: "--json does not combine with --resume" });
           if (options.json) return yield* domainStatusJson(config, domain);
-          const owner = process.env.HC_TERMINAL_ID;
+          const owner = yield* terminalId;
           if (options.resume && !owner)
             return yield* new Refused({
               message:
@@ -1288,7 +1322,7 @@ const boundaryAddCommand = Command.make(
             message: "checkouts are recorded only on owned paths; drop --adjacent",
           });
         const domain = yield* answerDomain(Option.getOrUndefined(options.domain));
-        const outsideTerminal = !process.env.HC_TERMINAL_ID;
+        const outsideTerminal = !(yield* terminalId);
         if (machine !== undefined && checkout !== undefined)
           return yield* checkoutAdd(config, domain, {
             path: options.path,
@@ -1313,8 +1347,9 @@ const boundaryAddCommand = Command.make(
 
 // The time to record a backlog change at as the user's edit: only outside every Herdr terminal (the
 // Backlog panel). A coordinator's own edits record nothing; it made them.
-const editedAt = (): string | undefined =>
-  process.env.HC_TERMINAL_ID ? undefined : new Date().toISOString();
+const editedAt: Effect.Effect<string | undefined> = Effect.map(terminalId, (self) =>
+  self ? undefined : new Date().toISOString(),
+);
 
 const boundaryRmCommand = Command.make(
   "rm",
@@ -1346,7 +1381,7 @@ const boundaryRmCommand = Command.make(
             machine,
             json: options.json,
           });
-        const outsideTerminal = !process.env.HC_TERMINAL_ID;
+        const outsideTerminal = !(yield* terminalId);
         return yield* boundaryRm(config, domain, {
           path: options.path,
           adjacent: options.adjacent,
@@ -1376,14 +1411,16 @@ const boundaryReplaceCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        boundaryReplace(config, domain, {
-          from: options.path,
-          to: options.next,
-          adjacent: options.adjacent,
-          json: options.json,
-          editedAt: editedAt(),
-        }),
+      Effect.flatMap(
+        Effect.zip(answerDomain(Option.getOrUndefined(options.domain)), editedAt),
+        ([domain, at]) =>
+          boundaryReplace(config, domain, {
+            from: options.path,
+            to: options.next,
+            adjacent: options.adjacent,
+            json: options.json,
+            editedAt: at,
+          }),
       ),
     ),
 ).pipe(
@@ -1455,8 +1492,10 @@ const policyRmCommand = Command.make(
   },
   (options) =>
     execute((config) =>
-      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        policyRm(config, domain, { id: options.id, json: options.json, editedAt: editedAt() }),
+      Effect.flatMap(
+        Effect.zip(answerDomain(Option.getOrUndefined(options.domain)), editedAt),
+        ([domain, at]) =>
+          policyRm(config, domain, { id: options.id, json: options.json, editedAt: at }),
       ),
     ),
 ).pipe(
@@ -1489,7 +1528,7 @@ const policyReplaceCommand = Command.make(
         const wiki = Option.getOrUndefined(options.wiki);
         if (wiki !== undefined) yield* citedPage(config, domain, wiki);
         return yield* policyReplace(config, domain, {
-          editedAt: editedAt(),
+          editedAt: yield* editedAt,
           id: options.id,
           text: Option.getOrUndefined(options.text),
           markdown: Option.getOrUndefined(options.md),
@@ -1532,22 +1571,23 @@ const focusCommand = Command.make(
     const text = Option.getOrUndefined(options.text);
     const markdown = Option.getOrUndefined(options.md);
     if ([text !== undefined, markdown !== undefined, options.clear].filter(Boolean).length !== 1) {
-      console.error("refused: pass exactly one of --md, <text> or --clear");
-      process.exit(1);
+      return refuse("refused: pass exactly one of --md, <text> or --clear");
     }
     return execute((config) =>
-      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        focusSet(config, domain, {
-          focus: text ?? null,
-          markdown,
-          json: options.json,
-          editedAt: editedAt(),
-        }).pipe(
-          // The coordinator's tab follows its focus; a missing tab or window leaves the focus set.
-          Effect.tap(() =>
-            renameCoordinatorTab(domain, markdown ?? text ?? null).pipe(Effect.ignore),
+      Effect.flatMap(
+        Effect.zip(answerDomain(Option.getOrUndefined(options.domain)), editedAt),
+        ([domain, at]) =>
+          focusSet(config, domain, {
+            focus: text ?? null,
+            markdown,
+            json: options.json,
+            editedAt: at,
+          }).pipe(
+            // The coordinator's tab follows its focus; a missing tab or window leaves the focus set.
+            Effect.tap(() =>
+              renameCoordinatorTab(domain, markdown ?? text ?? null).pipe(Effect.ignore),
+            ),
           ),
-        ),
       ),
     );
   },
@@ -2048,8 +2088,10 @@ const hookCommand = Command.make(
   "hook",
   { type: choiceFlag("type", ["question"], "which hook: question checks AskUserQuestion") },
   () =>
-    Effect.promise(async () => {
-      process.exitCode = await runQuestionHook(await Bun.stdin.text());
+    Effect.gen(function* () {
+      const stdin = yield* Stdin;
+      const code = yield* runQuestionHook(yield* stdin);
+      if (code !== 0) return yield* new CliExit({ code });
     }),
 ).pipe(
   Command.withDescription(
@@ -2085,8 +2127,7 @@ const itemAnswerCommand = Command.make(
   },
   (options) => {
     if (Option.isSome(options.answer) === Option.isSome(options.md)) {
-      console.error("refused: pass exactly one of <answer> or --md");
-      process.exit(1);
+      return refuse("refused: pass exactly one of <answer> or --md");
     }
     return execute(
       (config) =>
@@ -2261,7 +2302,7 @@ const itemEditCommand = Command.make(
                 ? { field: "title", value: title }
                 : { field: "outcome", value: outcome ?? "" },
           json: options.json,
-          editedAt: editedAt(),
+          editedAt: yield* editedAt,
         });
       }),
     ),
@@ -2547,7 +2588,7 @@ const findingEditCommand = Command.make(
           field: picked[0],
           value: picked[1] ?? "",
           json: options.json,
-          editedAt: editedAt(),
+          editedAt: yield* editedAt,
         });
       }),
     ),
@@ -2693,20 +2734,26 @@ const wikiLintCommand = Command.make(
         const now = new Date();
         const result = yield* lintWiki(config, domain, { shared: options.shared, now });
         // Problems exit 1: fix the pages (or close the findings) and lint again.
-        if (result.problems.length > 0) process.exitCode = 1;
         const marked =
           options.mark && result.problems.length === 0 ? now.toISOString().slice(0, 10) : null;
         if (marked !== null) yield* markLint(config, domain, marked);
+        const code = result.problems.length > 0 ? 1 : 0;
         if (options.json)
-          return [JSON.stringify(options.mark ? { ...result, marked } : result, null, 2)];
-        return [
-          ...lintLines(result),
-          ...(marked === null
-            ? []
-            : [
-                `recorded the last lint as ${marked}; the watcher's next lint-due is ${LINT_INTERVAL_DAYS} days later`,
-              ]),
-        ];
+          return new LinesWithExit(
+            [JSON.stringify(options.mark ? { ...result, marked } : result, null, 2)],
+            code,
+          );
+        return new LinesWithExit(
+          [
+            ...lintLines(result),
+            ...(marked === null
+              ? []
+              : [
+                  `recorded the last lint as ${marked}; the watcher's next lint-due is ${LINT_INTERVAL_DAYS} days later`,
+                ]),
+          ],
+          code,
+        );
       }),
     ),
 ).pipe(
@@ -2734,29 +2781,36 @@ const wikiCommitCommand = Command.make(
           message: options.message,
           now: new Date(),
         }).pipe(
-          Effect.map((result) => {
-            if (options.json) {
-              if (result.problems.length > 0) process.exitCode = 1;
-              return [JSON.stringify(result, null, 2)];
-            }
-            for (const { kind, message } of result.warnings)
-              console.error(`warning: ${kind}: ${message}`);
-            if (result.warnings.length > 0)
-              console.error(`wiki lint: ${result.warnings.length} warnings in ${result.path}`);
-            if (result.problems.length > 0) {
-              // Lint refuses the commit: exit 1 with the problems, as `wiki lint` prints them.
-              process.exitCode = 1;
-              console.error(
-                `refused: wiki lint found ${result.problems.length} problems in ${result.path}, nothing committed`,
-              );
-              return result.problems.map((problem) => `${problem.kind}: ${problem.message}`);
-            }
-            return [
-              result.committed === null
-                ? `nothing to commit in ${result.path}`
-                : `committed ${result.committed} in ${result.path}: ${options.message.trim()}`,
-            ];
-          }),
+          Effect.flatMap(
+            Effect.fnUntraced(function* (result) {
+              if (options.json)
+                return new LinesWithExit(
+                  [JSON.stringify(result, null, 2)],
+                  result.problems.length > 0 ? 1 : 0,
+                );
+              for (const { kind, message } of result.warnings)
+                yield* Console.error(`warning: ${kind}: ${message}`);
+              if (result.warnings.length > 0)
+                yield* Console.error(
+                  `wiki lint: ${result.warnings.length} warnings in ${result.path}`,
+                );
+              if (result.problems.length > 0) {
+                // Lint refuses the commit: exit 1 with the problems, as `wiki lint` prints them.
+                yield* Console.error(
+                  `refused: wiki lint found ${result.problems.length} problems in ${result.path}, nothing committed`,
+                );
+                return new LinesWithExit(
+                  result.problems.map((problem) => `${problem.kind}: ${problem.message}`),
+                  1,
+                );
+              }
+              return [
+                result.committed === null
+                  ? `nothing to commit in ${result.path}`
+                  : `committed ${result.committed} in ${result.path}: ${options.message.trim()}`,
+              ];
+            }),
+          ),
         ),
       ),
     ),
@@ -3013,13 +3067,14 @@ const watchCommand = Command.make(
               message: `--role must be one of ${WATCH_ROLES.join(", ")}, not ${options.role}`,
             });
           const domain = yield* resolveDomain(domainFlag);
-          const owner = ownerFlag ?? process.env.HC_TERMINAL_ID;
+          const self = yield* terminalId;
+          const owner = ownerFlag ?? self;
           if (options.arm) {
             if (!owner)
               return yield* new Refused({
                 message: "HC_TERMINAL_ID is unset: run this in the coordinator terminal",
               });
-            if (owner !== process.env.HC_TERMINAL_ID)
+            if (owner !== self)
               return yield* new Refused({
                 message: "run watch --arm from the watcher owner's terminal",
               });
@@ -3030,7 +3085,7 @@ const watchCommand = Command.make(
               return yield* new Refused({
                 message: "HC_TERMINAL_ID is unset: run this in the coordinator terminal",
               });
-            if (owner !== process.env.HC_TERMINAL_ID)
+            if (owner !== self)
               return yield* new Refused({
                 message: "run watch --stop from the watcher owner's terminal",
               });
@@ -3049,7 +3104,9 @@ const watchCommand = Command.make(
             now: () => Date.now(),
             follow: options.follow || options.deliver,
             emit: writeWatchLine,
-            render: options.deliver ? createWatchTerminalRenderer() : undefined,
+            render: options.deliver
+              ? createWatchTerminalRenderer((yield* envVar("NO_COLOR")) !== undefined)
+              : undefined,
           });
         }),
       false,
@@ -3073,7 +3130,7 @@ const reposFor = (paths: readonly string[], domain: string | undefined, config: 
     if (paths.length === 0) return yield* domainRepos(config, yield* resolveDomain(domain));
     const repos: string[] = [];
     for (const path of paths) {
-      const checkout = yield* mainCheckout(absolutePath(path));
+      const checkout = yield* mainCheckout(absolutePath(path, yield* environment));
       if (checkout && !repos.includes(checkout)) repos.push(checkout);
       if (!checkout) return yield* new Refused({ message: `${path} is not a Git checkout` });
     }
@@ -3150,8 +3207,9 @@ const sweepRemoveCommand = Command.make(
       Effect.gen(function* () {
         const domain = Option.getOrUndefined(options.domain);
         // A machine:/path worktree lives on another machine; only paths here are resolved here.
+        const env = yield* environment;
         const targets = options.worktrees.map((path) =>
-          remoteTarget(path) === undefined ? absolutePath(path) : path,
+          remoteTarget(path) === undefined ? absolutePath(path, env) : path,
         );
         const repos: string[] = [];
         for (const path of targets) {
@@ -3340,17 +3398,44 @@ const cliLayer = (args: readonly string[]) =>
 export const runCoordinateCli = (args: readonly string[]) =>
   Command.run(program, { version: "0.0.0" }).pipe(Effect.provide(cliLayer(normalizeArgs(args))));
 
-if (import.meta.main) {
-  const cliExit = await Effect.runPromiseExit(runCoordinateCli(process.argv.slice(2)));
-  if (Exit.isFailure(cliExit)) {
-    const failure = reportedFailure(cliExit.cause);
-    if (failure instanceof CliError.ShowHelp) {
-      process.exitCode = failure.errors.length > 0 ? 1 : 0;
-    } else {
-      console.error(
-        `could not check: ${failure instanceof Error ? `${failure.constructor.name}: ${failure.message}` : Cause.pretty(cliExit.cause)}`,
+/**
+ * Run the CLI with an explicit argv to its exit code: success is exit 0, every other ending a
+ * `CliExit` (a usage error 1, help 0, an unexpected failure 2 with its message on stderr). The
+ * entry point runs this; tests run it in-process with fake layers.
+ * @param args Arguments after the program name.
+ * @returns The CLI effect.
+ */
+export const runCli = (args: readonly string[]) =>
+  runCoordinateCli(args).pipe(
+    Effect.catchCause((cause) => {
+      const failure = reportedFailure(cause);
+      if (failure instanceof CliExit) return Effect.fail(failure);
+      if (failure instanceof CliError.ShowHelp)
+        return failure.errors.length > 0 ? Effect.fail(new CliExit({ code: 1 })) : Effect.void;
+      return Effect.andThen(
+        Console.error(
+          `could not check: ${failure instanceof Error ? `${failure.constructor.name}: ${failure.message}` : Cause.pretty(cause)}`,
+        ),
+        Effect.fail(new CliExit({ code: 2 })),
       );
-      process.exitCode = 2;
-    }
+    }),
+  );
+
+/**
+ * The real services the CLI runs on: subprocesses and Herdr documents through `hc`.
+ */
+export const coordinateLayer = HerdrDocs.layer.pipe(Layer.provideMerge(Proc.layer));
+
+if (import.meta.main) {
+  const exit = await Effect.runPromiseExit(
+    runCli(process.argv.slice(2)).pipe(
+      Effect.provide(coordinateLayer),
+      Effect.provideService(ProcessExit, (code) => process.exit(code)),
+      Effect.provideService(ConfigProvider.ConfigProvider, envProvider(process.env)),
+    ),
+  );
+  if (Exit.isFailure(exit)) {
+    const failure = reportedFailure(exit.cause);
+    process.exit(failure instanceof CliExit ? failure.code : 2);
   }
 }

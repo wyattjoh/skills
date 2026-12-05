@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { Effect, Schema } from "effect";
 import { cleanGitEnv } from "./git-env.ts";
 import { Proc, type RunOutput } from "./proc.ts";
+import { environment } from "./cli-runtime.ts";
 
 /**
  * A git command that had to succeed did not.
@@ -40,7 +41,7 @@ export const git = Effect.fn("git")(function* (
   return yield* proc
     .run(["git", "-c", "commit.gpgsign=false", ...args], {
       cwd: dir,
-      env: { ...cleanGitEnv(process.env), GIT_OPTIONAL_LOCKS: "0" },
+      env: { ...cleanGitEnv(yield* environment), GIT_OPTIONAL_LOCKS: "0" },
       timeoutMs: 60_000,
       stdin,
     })

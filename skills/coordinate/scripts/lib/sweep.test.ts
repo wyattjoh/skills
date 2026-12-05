@@ -760,7 +760,7 @@ describe("read-only report", () => {
           if (argv[0] === "git") {
             if (argv.includes("cherry")) cherryCalls += 1;
             if (argv.includes("log")) logCalls += 1;
-            return realProc.run(argv, options);
+            return realProc(process.env).run(argv, options);
           }
           if (isCoreNameRead(argv)) return Effect.succeed(coreStatus(FAKE_CORE));
           return Effect.succeed(answer(argv));

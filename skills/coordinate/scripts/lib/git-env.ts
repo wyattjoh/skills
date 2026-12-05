@@ -39,9 +39,7 @@ const GIT_CONFIG_ENV_PREFIX = "GIT_CONFIG_";
  * @param env Base environment.
  * @returns The sanitized environment.
  */
-export const cleanGitEnv = (
-  env: Record<string, string | undefined> = process.env,
-): Record<string, string> =>
+export const cleanGitEnv = (env: Record<string, string | undefined>): Record<string, string> =>
   Object.fromEntries(
     Object.entries(env).filter(
       (entry): entry is [string, string] =>

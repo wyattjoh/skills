@@ -438,7 +438,8 @@ const setupWorld = () => {
     Proc,
     Proc.of({
       run: (argv, runOptions) => {
-        if (argv[0] === "git" || argv[0] === "sh") return realProc.run(argv, runOptions);
+        if (argv[0] === "git" || argv[0] === "sh")
+          return realProc(process.env).run(argv, runOptions);
         calls.push([...argv]);
         return Effect.succeed(isCoreNameRead(argv) ? coreStatus(FAKE_CORE) : answer(argv));
       },

@@ -15,6 +15,7 @@ import {
   StoreUnreadable,
 } from "./state-store.ts";
 import { watcherInfo } from "./watch-terminal.ts";
+import { environment } from "./cli-runtime.ts";
 
 const label = (key: StateKey): string => {
   switch (key.kind) {
@@ -235,10 +236,10 @@ export const migrateState = Effect.fn("migrateState")(function* (
   to: StateBackend,
   now: Date = new Date(),
 ) {
-  const home = homeStore(config);
+  const home = yield* homeStore(config);
   if (home === undefined || config.stateHome === undefined)
     return yield* new Refused({
-      message: `state migrate needs state_home in ${configPath()}, the Herdr machine name of the home`,
+      message: `state migrate needs state_home in ${configPath(yield* environment)}, the Herdr machine name of the home`,
     });
   const files = filesStore(config.stateDir);
   if (!(yield* home.archivesHere))
@@ -303,6 +304,6 @@ export const migrateState = Effect.fn("migrateState")(function* (
       ? `cleared: the documents on ${config.stateHome} now hold null (Herdr keeps each name as a tombstone)`
       : `backup: the source files moved to ${copied}, read-only`,
     `archives, session state, the wiki lint clock and watcher files stay files in ${config.stateDir}`,
-    `next: set "state_backend": "${to}" in ${configPath()} (migrate does not edit the config)`,
+    `next: set "state_backend": "${to}" in ${configPath(yield* environment)} (migrate does not edit the config)`,
   ];
 });

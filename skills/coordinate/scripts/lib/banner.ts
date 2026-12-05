@@ -3,6 +3,7 @@ import type { Config } from "./config.ts";
 import { L } from "./fleet.ts";
 import * as hc from "./herdr.ts";
 import { watcherInfo } from "./watch-terminal.ts";
+import { environment } from "./cli-runtime.ts";
 
 /**
  * The line a coordinator's command shows when its domain has live delegates and no watcher, or
@@ -10,11 +11,12 @@ import { watcherInfo } from "./watch-terminal.ts";
  * runs only when no watcher holds the pid file or the holder marked itself stale; any failure of
  * the check reads as no banner.
  * @param config Config.
- * @param env Environment (`HC_TERMINAL_ID`).
+ * @param envOverride Environment (`HC_TERMINAL_ID`); the Config environment when omitted.
  * @returns The banner line, or undefined.
  */
 export const watcherBanner = Effect.fn("watcherBanner")(
-  function* (config: Config, env: Record<string, string | undefined> = process.env) {
+  function* (config: Config, envOverride?: Record<string, string | undefined>) {
+    const env = envOverride ?? (yield* environment);
     const address = env.HC_TERMINAL_ID;
     if (!address) return undefined;
     const own = yield* hc.get(address);

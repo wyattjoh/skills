@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { Effect } from "effect";
 import { configPath, currentFolder, type Config } from "./config.ts";
@@ -14,6 +13,7 @@ import {
   type WatchRole,
 } from "./watch.ts";
 import { MANAGER_DOMAIN } from "./wiki.ts";
+import { environment, envVar, homeOf } from "./cli-runtime.ts";
 
 /**
  * One watcher event as displayed in the terminal's append-only log.
@@ -378,7 +378,7 @@ const watcherName = (domain: string): string => `watch-${domainNamePart(domain, 
  * @param domain Domain to watch.
  * @param owner Coordinator terminal address, passed explicitly to the child.
  * @param replace Stop existing watcher terminals and replace the process holding the watch lock.
- * @param env Environment: a set `COORDINATE_CONFIG` is passed on, since Herdr starts the watcher's
+ * @param envOverride Environment: a set `COORDINATE_CONFIG` is passed on, since Herdr starts the watcher's
  * terminal with its own environment, and a watcher reading another config would watch other state.
  * @returns The resulting watcher state.
  */
@@ -387,8 +387,9 @@ export const armWatcher = Effect.fn("armWatcher")(function* (
   domain: string,
   owner: string,
   replace = false,
-  env: Record<string, string | undefined> = process.env,
+  envOverride?: Record<string, string | undefined>,
 ) {
+  const env = envOverride ?? (yield* environment);
   yield* checkDomainName(domain);
   const coordinator = yield* hc.get(owner);
   if (
@@ -410,7 +411,7 @@ export const armWatcher = Effect.fn("armWatcher")(function* (
   }
 
   const envPath = env.COORDINATE_CONFIG
-    ? Bun.which("env", { PATH: env.PATH ?? process.env.PATH ?? "" })
+    ? Bun.which("env", { PATH: env.PATH ?? (yield* envVar("PATH")) ?? "" })
     : undefined;
   if (env.COORDINATE_CONFIG && envPath === null)
     return {
@@ -438,7 +439,7 @@ export const armWatcher = Effect.fn("armWatcher")(function* (
     .run({
       name: watcherName(domain),
       // A removed current folder cannot host the watcher terminal; home always exists.
-      cwd: coordinator.cwd || currentFolder() || homedir(),
+      cwd: coordinator.cwd || currentFolder() || homeOf(env),
       labels: { [WATCHER_DOMAIN_LABEL]: domain, [L.role]: "watcher" },
       parent: owner,
       outliveParent: false,

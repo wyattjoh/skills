@@ -122,30 +122,32 @@ import {
   validDelegateRoleName,
   resolveMachineForLaunch,
 } from "./harness-policy.ts";
+import { environment, envVar, terminalId } from "./cli-runtime.ts";
 
-const loginShell = (): string => {
+const loginShell = Effect.map(envVar("SHELL"), (shell): string => {
   try {
-    return userInfo().shell ?? process.env.SHELL ?? "/bin/sh";
+    return userInfo().shell ?? shell ?? "/bin/sh";
   } catch {
-    return process.env.SHELL ?? "/bin/sh";
+    return shell ?? "/bin/sh";
   }
-};
+});
 
 /**
  * Make sure the domain's backlog exists, take its coordinator lease for this terminal (refused
  * while another coordinator's lease is live), then label this terminal as the domain's coordinator.
  * @param config Config.
  * @param domain Domain.
- * @param env Environment (`HC_TERMINAL_ID`).
+ * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @param now Milliseconds since the epoch, for the lease.
  * @returns Lines to print.
  */
 export const start = Effect.fn("start")(function* (
   config: Config,
   domain: string,
-  env: Record<string, string | undefined> = process.env,
+  envOverride?: Record<string, string | undefined>,
   now: number = Date.now(),
 ) {
+  const env = envOverride ?? (yield* environment);
   yield* checkDomainName(domain);
   const address = env.HC_TERMINAL_ID;
   if (!address)
@@ -178,13 +180,14 @@ export const start = Effect.fn("start")(function* (
 /**
  * Stop this coordinator without ending its delegates.
  * @param config Config.
- * @param env Environment (`HC_TERMINAL_ID`).
+ * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @returns Lines describing stopped coordination and work left running.
  */
 export const stopCoordinator = Effect.fn("stopCoordinator")(function* (
   config: Config,
-  env: Record<string, string | undefined> = process.env,
+  envOverride?: Record<string, string | undefined>,
 ) {
+  const env = envOverride ?? (yield* environment);
   const { terminal, domain } = yield* ownCoordinator(env);
   return yield* withCoordinatorClaim(
     config,
@@ -377,7 +380,7 @@ export const launchInOwnSpace = Effect.fn("launchInOwnSpace")(function* (spec: {
       parent: spec.parent,
       outliveParent: true,
       notifyParent: false,
-      argv: inLoginShell(spec.shell ?? loginShell(), spec.argv),
+      argv: inLoginShell(spec.shell ?? (yield* loginShell), spec.argv),
     })
     .pipe(Effect.tapError(() => hc.closeSpace(made.space).pipe(Effect.ignore)));
   // The space came with a placeholder shell; close its pane so the agent has the tab to itself.
@@ -474,7 +477,7 @@ const spawnFolder = Effect.fn("spawnFolder")(function* (config: Config, options:
       : undefined;
   // The spelling `backlog boundary add` stores (a symlink kept), so a path is not listed twice
   // and the coordinator starts in the folder its Boundary names.
-  const folder = owned ?? normalizeBoundary(options.cwd ?? "");
+  const folder = owned ?? normalizeBoundary(options.cwd ?? "", yield* environment);
   if (!existsSync(folder)) return yield* new Refused({ message: `${folder} does not exist` });
   return folder;
 });
@@ -634,16 +637,17 @@ const awaitWatcher = Effect.fn("awaitWatcher")(function* (
  * the new coordinator to arm the domain's watcher, and leaves the terminal running either way.
  * @param config Config.
  * @param options Spawn options.
- * @param env Environment (`HC_TERMINAL_ID`).
+ * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @param wait Readiness bound, poll interval and sleep, injectable for tests.
  * @returns What started and whether it became ready.
  */
 export const spawn = Effect.fn("spawn")(function* (
   config: Config,
   options: SpawnOptions,
-  env: Record<string, string | undefined> = process.env,
+  envOverride?: Record<string, string | undefined>,
   wait: SpawnWait = SPAWN_WAIT,
 ) {
+  const env = envOverride ?? (yield* environment);
   const { domain } = options;
   yield* checkDomainName(domain);
   if (!env.HC_TERMINAL_ID)
@@ -806,7 +810,7 @@ const launch = Effect.fn("launch")(function* (spec: {
     parent: spec.parent,
     outliveParent: true,
     notifyParent: false,
-    argv: inLoginShell(loginShell(), spec.argv),
+    argv: inLoginShell(yield* loginShell, spec.argv),
     machine: undefined,
   });
   const tab = (yield* hc.get(address).pipe(Effect.catch(() => Effect.succeed(undefined))))?.labels[
@@ -1094,7 +1098,7 @@ export const delegate = Effect.fn("delegate")(function* (
 
     let linkedWorktree: { cwd: string; checkout: string; branch: string | undefined } | undefined;
     if (options.worktree !== undefined) {
-      const cwd = real(absolutePath(options.worktree));
+      const cwd = real(absolutePath(options.worktree, yield* environment));
       const checkout = existsSync(cwd) ? yield* mainCheckout(cwd) : undefined;
       const entries = checkout === undefined ? [] : yield* worktrees(checkout);
       const entry = entries.slice(1).find((candidate) => real(candidate.path) === cwd);
@@ -1129,11 +1133,11 @@ export const delegate = Effect.fn("delegate")(function* (
         }
       | undefined;
     if (remote !== undefined) {
-      const repo = yield* mainCheckout(absolutePath(options.repo ?? "."));
+      const repo = yield* mainCheckout(absolutePath(options.repo ?? ".", yield* environment));
       if (!repo) return yield* new Refused({ message: `${options.repo} is not a Git checkout` });
       const { backlog } = yield* readDocument(config, domain);
       const key =
-        [repo, normalizeBoundary(options.repo ?? ".")].find(
+        [repo, normalizeBoundary(options.repo ?? ".", yield* environment)].find(
           (candidate) => backlog.boundary.checkouts?.[candidate]?.[remote] !== undefined,
         ) ?? repo;
       const checkoutThere = yield* remoteCheckout(backlog.boundary, key, remote);
@@ -1247,7 +1251,7 @@ export const delegate = Effect.fn("delegate")(function* (
       branch = linkedWorktree.branch;
       lines.push(`existing worktree ${cwd}${branch ? ` on ${branch}` : " (detached HEAD)"}`);
     } else if (options.repo !== undefined) {
-      const repo = yield* mainCheckout(absolutePath(options.repo));
+      const repo = yield* mainCheckout(absolutePath(options.repo, yield* environment));
       if (!repo) return yield* new Refused({ message: `${options.repo} is not a Git checkout` });
       checkout = repo;
       branch = `${config.branchPrefix}${options.name}`;
@@ -1268,7 +1272,7 @@ export const delegate = Effect.fn("delegate")(function* (
       // After the name and collision checks, so a refused start changes nothing in the repo.
       if (yield* excludeScratch(cwd)) lines.push("added .scratch/ to the repo's info/exclude");
     } else {
-      cwd = real(absolutePath(options.cwd ?? "."));
+      cwd = real(absolutePath(options.cwd ?? ".", yield* environment));
       if (!existsSync(cwd)) return yield* new Refused({ message: `${cwd} does not exist` });
     }
 
@@ -1281,7 +1285,7 @@ export const delegate = Effect.fn("delegate")(function* (
     let message = options.message;
     const briefSource = message.kind === "brief" ? message.path : message.brief;
     if (briefSource !== undefined && away !== undefined) {
-      const source = absolutePath(briefSource);
+      const source = absolutePath(briefSource, yield* environment);
       if (!existsSync(source)) return yield* new Refused({ message: `no brief at ${source}` });
       brief = join(scratch, "BRIEF.md");
       const content = yield* Effect.promise(() => readFile(source, "utf8"));
@@ -1297,7 +1301,7 @@ export const delegate = Effect.fn("delegate")(function* (
       );
       message = message.kind === "brief" ? { kind: "brief", path: brief } : { ...message, brief };
     } else if (briefSource !== undefined) {
-      const source = absolutePath(briefSource);
+      const source = absolutePath(briefSource, yield* environment);
       if (!existsSync(source)) return yield* new Refused({ message: `no brief at ${source}` });
       brief = join(scratch, "BRIEF.md");
       const destination = brief;
@@ -1396,7 +1400,7 @@ export const delegate = Effect.fn("delegate")(function* (
       tabLabel,
       spaceName: `${domain} [${options.task}]`,
       labels,
-      parent: coordinatorTerminal?.address ?? process.env.HC_TERMINAL_ID,
+      parent: coordinatorTerminal?.address ?? (yield* terminalId),
       argv,
       ownSpace: options.space,
       coordinatorSpace: coordinatorTerminal?.labels["herdr.space"],
@@ -1569,13 +1573,14 @@ export const sendTo = Effect.fn("sendTo")(function* (
  * under when that one lives, else any live coordinator of its domain. With none, nothing is sent and
  * it still succeeds, since the delegate's turn ends either way.
  * @param text One line.
- * @param env Environment (`HC_TERMINAL_ID`).
+ * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @returns Lines to print.
  */
 export const notifyCoordinator = Effect.fn("notifyCoordinator")(function* (
   text: string,
-  env: Record<string, string | undefined> = process.env,
+  envOverride?: Record<string, string | undefined>,
 ) {
+  const env = envOverride ?? (yield* environment);
   const caller = yield* callerRole(env);
   if (caller.kind === "coordinator")
     return yield* new Refused({
@@ -1872,7 +1877,7 @@ export const resumeDelegate = Effect.fn("resumeDelegate")(function* (
     tabLabel: task,
     spaceName: `${record.domain} [${task}]`,
     labels,
-    parent: coordinatorTerminal?.address ?? process.env.HC_TERMINAL_ID,
+    parent: coordinatorTerminal?.address ?? (yield* terminalId),
     machine: away,
     shell,
     argv: agentArgv({

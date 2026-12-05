@@ -1,8 +1,9 @@
-import { availableParallelism, homedir } from "node:os";
+import { availableParallelism } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { Effect, Schema } from "effect";
 import { docNameProblem } from "./herdr-docs.ts";
 import { PRODUCTION_PREFIX } from "./state-herdr.ts";
+import { environment, homeOf } from "./cli-runtime.ts";
 
 /**
  * Which CLI answers pull-request questions for a remote host.
@@ -185,10 +186,7 @@ export const currentFolder = (): string | undefined => {
  * @param env Environment (`PWD`, to name the missing folder).
  * @returns The absolute path.
  */
-export const absolutePath = (
-  path: string,
-  env: Record<string, string | undefined> = process.env,
-): string => {
+export const absolutePath = (path: string, env: Record<string, string | undefined>): string => {
   if (isAbsolute(path)) return resolve(path);
   const folder = currentFolder();
   if (folder !== undefined) return resolve(folder, path);
@@ -202,18 +200,19 @@ export const absolutePath = (
 /**
  * Expand a leading `~`.
  * @param path A path that may start with `~`.
+ * @param home The home folder `~` stands for.
  * @returns The absolute path.
  */
-export const expandHome = (path: string): string =>
-  path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+export const expandHome = (path: string, home: string): string =>
+  path === "~" ? home : path.startsWith("~/") ? join(home, path.slice(2)) : path;
 
 /**
  * Where the config file lives: `COORDINATE_CONFIG`, else `~/.config/coordinate/config.json`.
  * @param env Environment to read.
  * @returns The path.
  */
-export const configPath = (env: Record<string, string | undefined> = process.env): string =>
-  expandHome(env.COORDINATE_CONFIG ?? "~/.config/coordinate/config.json");
+export const configPath = (env: Record<string, string | undefined>): string =>
+  expandHome(env.COORDINATE_CONFIG ?? "~/.config/coordinate/config.json", homeOf(env));
 
 /**
  * Resolve parsed JSON into a full config.
@@ -266,6 +265,7 @@ export const resolveConfig = Effect.fn("resolveConfig")(function* (
       path,
       message: "home_state_dir must be an absolute path on the home machine",
     });
+  const env = yield* environment;
   const statePrefix = file.state_prefix ?? PRODUCTION_PREFIX;
   const prefixProblem = docNameProblem(`${statePrefix}domains`);
   if (prefixProblem !== undefined)
@@ -283,9 +283,15 @@ export const resolveConfig = Effect.fn("resolveConfig")(function* (
     maxFleetDelegates: file.max_fleet_delegates ?? Math.max(2, Math.floor(cores / 4)),
     maxFleetDelegatesOverride: file.max_fleet_delegates,
     maxFleetDelegatesByMachine: { ...file.max_fleet_delegates_by_machine },
-    backlogDir: absolutePath(expandHome(file.backlog_dir ?? "~/.config/coordinate/backlogs")),
+    backlogDir: absolutePath(
+      expandHome(file.backlog_dir ?? "~/.config/coordinate/backlogs", homeOf(env)),
+      env,
+    ),
     // Resolved, so paths built on it by string (backlog-store/paths.ts) never double a slash.
-    stateDir: absolutePath(expandHome(file.state_dir ?? "~/.local/state/coordinate")),
+    stateDir: absolutePath(
+      expandHome(file.state_dir ?? "~/.local/state/coordinate", homeOf(env)),
+      env,
+    ),
     keepRunning: [...(file.keep_running ?? [])],
     delegateClaudeArgs: [...(file.delegate_claude_args ?? [])],
     delegatePiArgs: [...(file.delegate_pi_args ?? [])],
@@ -302,7 +308,8 @@ export const resolveConfig = Effect.fn("resolveConfig")(function* (
  * @param path File to read.
  * @returns The config.
  */
-export const loadConfig = Effect.fn("loadConfig")(function* (path: string = configPath()) {
+export const loadConfig = Effect.fn("loadConfig")(function* (pathOverride?: string) {
+  const path = pathOverride ?? configPath(yield* environment);
   const handle = Bun.file(path);
   const exists = yield* Effect.promise(() => handle.exists());
   if (!exists) return yield* resolveConfig({}, path);

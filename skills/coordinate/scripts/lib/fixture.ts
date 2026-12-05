@@ -12,7 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe } from "vitest";
-import { Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer } from "effect";
+import { envProvider } from "./cli-runtime.ts";
 import { spawnGit } from "./git-env.ts";
 import type { StateBackend } from "./config.ts";
 import { type FakeDocCores, fakeDocCores, fileDocTransport } from "./herdr-docs-fake.ts";
@@ -112,7 +113,8 @@ export type CliResult = {
 };
 
 /**
- * A sandboxed CLI on one backend: the state dir, a runner, and (herdr-doc) the fake cores file.
+ * A sandboxed CLI on one backend: the state dir, its environment, a runner, and (herdr-doc) the fake
+ * cores file.
  * @param made The calling test file's `removeAfterAll` list, which gets each state dir.
  * @returns A sandbox factory taking the backend, a temp dir prefix, extra terminals and lists.
  */
@@ -171,7 +173,7 @@ export const backendSandbox =
     };
     const startOtherDomain = (domain: "web" | "ops") =>
       run(["start", domain], { ...env, HC_TERMINAL_ID: `t-${domain}` });
-    return { state, run, outside, cores, setCores, startOtherDomain };
+    return { state, env, run, outside, cores, setCores, startOtherDomain };
   };
 
 /**
@@ -223,7 +225,21 @@ export const commitFile = (
 };
 
 /**
- * Run an effect that needs `Proc` with the real layer, or a given one.
+ * Run `effect` with Config reading the process environment as it is when it runs, so a test that
+ * sets a variable (HC_TERMINAL_ID) first sees it; Effect's default provider keeps a snapshot.
+ * @param effect Effect.
+ * @returns The effect, reading the current process environment.
+ */
+export const withProcessEnv = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.suspend(() =>
+    effect.pipe(
+      Effect.provideService(ConfigProvider.ConfigProvider, envProvider({ ...process.env })),
+    ),
+  );
+
+/**
+ * Run an effect that needs `Proc` with the real layer, or a given one, reading the process
+ * environment as it is now.
  * @param effect Effect.
  * @param layer Proc layer.
  * @returns Its value.
@@ -231,7 +247,7 @@ export const commitFile = (
 export const runWith = <A, E>(
   effect: Effect.Effect<A, E, Proc>,
   layer: Layer.Layer<Proc> = Proc.layer,
-): Promise<A> => Effect.runPromise(effect.pipe(Effect.provide(layer)));
+): Promise<A> => Effect.runPromise(withProcessEnv(effect.pipe(Effect.provide(layer))));
 
 /**
  * Run an effect and return its failure (or "no failure").
@@ -244,10 +260,12 @@ export const failureOf = <A, E>(
   layer: Layer.Layer<Proc> = Proc.layer,
 ): Promise<E | "no failure"> =>
   Effect.runPromise(
-    effect.pipe(
-      Effect.flip,
-      Effect.catch(() => Effect.succeed("no failure" as const)),
-      Effect.provide(layer),
+    withProcessEnv(
+      effect.pipe(
+        Effect.flip,
+        Effect.catch(() => Effect.succeed("no failure" as const)),
+        Effect.provide(layer),
+      ),
     ),
   ) as Promise<E | "no failure">;
 
@@ -266,7 +284,7 @@ export const gitAndFake = (
     Proc,
     Proc.of({
       run: (argv, options) => {
-        if (argv[0] === "git") return realProc.run(argv, options);
+        if (argv[0] === "git") return realProc(process.env).run(argv, options);
         calls.push([...argv]);
         if (isCoreNameRead(argv)) return Effect.succeed(coreStatus(FAKE_CORE));
         return Effect.succeed(answer(argv));
@@ -275,6 +293,26 @@ export const gitAndFake = (
   );
   const layer = Layer.merge(proc, Layer.succeed(Platform, "darwin"));
   return { layer, calls };
+};
+
+/**
+ * Run a program on this host, as `Proc` would, for a scripted `Proc` to pass a read through (the
+ * watcher lock's `ps -p` check).
+ * @param argv Program and arguments.
+ * @returns Its output.
+ */
+export const hostRun = (argv: readonly string[]): RunOutput => {
+  const done = Bun.spawnSync([...argv], {
+    env: process.env,
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: 5_000,
+  });
+  return {
+    exitCode: done.exitCode ?? 1,
+    stdout: done.stdout.toString(),
+    stderr: done.stderr.toString(),
+  };
 };
 
 /**
@@ -508,6 +546,32 @@ const fakeDocServer = (): string => {
 };
 
 /**
+ * What `cliEnv` set up for a state dir's stubs, so the in-process runner (`cli-fixture.ts`)
+ * answers `hc` and `herdr-app` exactly as the stub scripts do.
+ */
+export type StubSpec = {
+  bin: string;
+  docs: string;
+  labels: Record<string, string>;
+  getError: string | undefined;
+  terminals: Record<string, unknown>;
+  lists: Record<string, unknown[]>;
+};
+
+const stubSpecs = new Map<string, StubSpec>();
+
+/**
+ * The stubs `cliEnv` last wrote for an environment's state dir (its `COORDINATE_CONFIG`'s folder).
+ * @param env An environment `cliEnv` returned.
+ * @returns The spec.
+ */
+export const stubSpecOf = (env: Record<string, string | undefined>): StubSpec => {
+  const spec = stubSpecs.get(join(env.COORDINATE_CONFIG ?? "", ".."));
+  if (spec === undefined) throw new Error("the environment was not made by cliEnv");
+  return spec;
+};
+
+/**
  * An environment for spawning the coordinate CLI against `state`: a config file naming it, a stub
  * `hc`, a stub `herdr-app`, and stub `lsof`, `ps` and `kill` first on PATH, and `HC_TERMINAL_ID=t1`. The stub's `hc get` answers t1 with `labels`,
  * or, given `getError`, fails the way herdr-core reports an error; `hc get` answers each address in
@@ -546,6 +610,7 @@ export const cliEnv = (
   const docs = join(state, "herdr-docs.json");
   const bin = join(state, "bin");
   mkdirSync(bin, { recursive: true });
+  stubSpecs.set(state, { bin, docs, labels, getError, terminals, lists });
   const got =
     getError === undefined
       ? `printf '%s' '${JSON.stringify({ address: "t1", state: "live", labels })}'`

@@ -1,13 +1,13 @@
-import { homedir } from "node:os";
 import { relative } from "node:path";
 import { Effect } from "effect";
 import type { Config } from "./config.ts";
-import { hcConnectSubscriber, hcConnectTransport } from "./herdr-docs.ts";
+import { HerdrDocs } from "./herdr-docs.ts";
 import { coreName, execOn, type HerdrError, readFileOn } from "./herdr.ts";
 import { Proc } from "./proc.ts";
 import { filesStore } from "./state-files.ts";
 import { herdrStore } from "./state-herdr.ts";
 import { BacklogError, type StateStore, StoreOffline } from "./state-store.ts";
+import { homeDir } from "./cli-runtime.ts";
 
 const registered = new Map<string, StateStore>();
 
@@ -49,7 +49,7 @@ export const homeArchivePath = (
   paths: HomePaths,
   domain: string,
   remoteHome: string,
-  home: string = homedir(),
+  home: string,
 ): string => {
   const inside = relativeToHome(paths.stateDir, home);
   const stateDir =
@@ -70,7 +70,7 @@ export const archiveAppendScript = (
   paths: HomePaths,
   domain: string,
   lines: readonly string[],
-  home: string = homedir(),
+  home: string,
 ): string => {
   const payload = Buffer.from(lines.map((line) => `${line}\n`).join("")).toString("base64");
   const dir = homeBacklogsDir(paths, home);
@@ -82,10 +82,13 @@ export const archiveAppendScript = (
  * payload, so concurrent appends from several machines never overwrite each other.
  */
 const appendArchiveOn =
-  (paths: HomePaths) => (home: string, domain: string, lines: readonly string[]) =>
-    execOn(home, archiveAppendScript(paths, domain, lines), 60).pipe(
+  (paths: HomePaths, proc: Proc["Service"]) =>
+  (home: string, domain: string, lines: readonly string[]) =>
+    Effect.flatMap(homeDir, (here) =>
+      execOn(home, archiveAppendScript(paths, domain, lines, here), 60),
+    ).pipe(
       Effect.asVoid,
-      Effect.provide(Proc.layer),
+      Effect.provideService(Proc, proc),
       Effect.mapError(homeFailure(home, domain, "append to")),
     );
 
@@ -106,43 +109,46 @@ const homeFailure =
  * Read a domain's archive on the home with spec A's paged remote file reader. Without
  * `home_state_dir`, the home user's HOME is read first to place this machine's state path.
  */
-const readArchiveOn = (paths: HomePaths) => (home: string, domain: string) =>
+const readArchiveOn = (paths: HomePaths, proc: Proc["Service"]) => (home: string, domain: string) =>
   Effect.gen(function* () {
     const remoteHome =
       paths.homeStateDir === undefined ? (yield* execOn(home, 'printf %s "$HOME"', 30)).trim() : "";
-    return yield* readFileOn(home, homeArchivePath(paths, domain, remoteHome));
-  }).pipe(Effect.provide(Proc.layer), Effect.mapError(homeFailure(home, domain, "read")));
+    return yield* readFileOn(home, homeArchivePath(paths, domain, remoteHome, yield* homeDir));
+  }).pipe(Effect.provideService(Proc, proc), Effect.mapError(homeFailure(home, domain, "read")));
+
+/**
+ * The herdr-doc store on the config's `state_home`, whichever backend the config selects, so
+ * `state migrate` can reach it before the config is switched. It reaches the home through the
+ * `HerdrDocs` and `Proc` it is given.
+ * @param config Loaded config.
+ * @returns The store, or undefined when the config names no home.
+ */
+export const homeStore = Effect.fn("homeStore")(function* (config: Config) {
+  if (config.stateHome === undefined) return undefined;
+  const docs = yield* HerdrDocs;
+  const proc = yield* Proc;
+  return herdrStore({
+    home: config.stateHome,
+    prefix: config.statePrefix,
+    transport: docs.transport,
+    subscribe: docs.subscribe,
+    self: coreName().pipe(Effect.provideService(Proc, proc)),
+    stateDir: config.stateDir,
+    appendRemote: appendArchiveOn(config, proc),
+    readRemote: readArchiveOn(config, proc),
+  });
+});
 
 /**
  * Use the backend the config selects for its state directory. `main` calls this once after
  * loading the config; until then, and for any other state directory, the store is files.
  * @param config Loaded config.
  */
-export const useStateBackend = (config: Config): void => {
-  const home = config.stateBackend === "herdr-doc" ? homeStore(config) : undefined;
+export const useStateBackend = Effect.fn("useStateBackend")(function* (config: Config) {
+  const home = config.stateBackend === "herdr-doc" ? yield* homeStore(config) : undefined;
   if (home === undefined) registered.delete(config.stateDir);
   else registered.set(config.stateDir, home);
-};
-
-/**
- * The herdr-doc store on the config's `state_home`, whichever backend the config selects, so
- * `state migrate` can reach it before the config is switched.
- * @param config Loaded config.
- * @returns The store, or undefined when the config names no home.
- */
-export const homeStore = (config: Config): StateStore | undefined =>
-  config.stateHome === undefined
-    ? undefined
-    : herdrStore({
-        home: config.stateHome,
-        prefix: config.statePrefix,
-        transport: hcConnectTransport,
-        subscribe: hcConnectSubscriber,
-        self: coreName().pipe(Effect.provide(Proc.layer)),
-        stateDir: config.stateDir,
-        appendRemote: appendArchiveOn(config),
-        readRemote: readArchiveOn(config),
-      });
+});
 
 /**
  * Use `store` for a state directory's shared documents, as `useStateBackend` does for the

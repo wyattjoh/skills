@@ -74,7 +74,6 @@ export const forgeKind = Effect.fn("forgeKind")(function* (
   const status = yield* proc
     .run(["forgejo", "--agent", "auth", "status", "--host", host], {
       timeoutMs: 20_000,
-      env: { ...process.env } as Record<string, string>,
     })
     .pipe(Effect.option);
   if (
@@ -245,8 +244,6 @@ export const parseForgejoChecks = (text: string): PullRequest["checks"] => {
   return "pass";
 };
 
-const ENV = (): Record<string, string> => ({ ...process.env }) as Record<string, string>;
-
 /**
  * What `gh` prints when it has no login (exit 4) or its token is rejected.
  */
@@ -299,7 +296,7 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
           "--limit",
           "50",
         ];
-  const out = yield* proc.run(argv, { timeoutMs: 60_000, env: ENV() }).pipe(
+  const out = yield* proc.run(argv, { timeoutMs: 60_000 }).pipe(
     Effect.mapError((error) => {
       if (kind !== "github") return fail(error.message);
       if (error.timedOut === true)
@@ -340,7 +337,7 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
               "--jq",
               ".[] | [.number, .html_url, .head.ref, .head.sha, .base.ref] | @tsv",
             ],
-            { timeoutMs: 60_000, env: ENV() },
+            { timeoutMs: 60_000 },
           )
           .pipe(
             Effect.flatMap((result) =>
@@ -378,7 +375,7 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
                 "--jq",
                 ".[] | [.sha, .commit.tree.sha] | @tsv",
               ],
-              { timeoutMs: 60_000, env: ENV() },
+              { timeoutMs: 60_000 },
             )
             .pipe(
               Effect.flatMap((result) => {
@@ -411,7 +408,6 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
             ["gh", "pr", "view", String(pr.number), "-R", label, "--json", "statusCheckRollup"],
             {
               timeoutMs: 30_000,
-              env: ENV(),
             },
           )
           .pipe(
@@ -443,7 +439,7 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
             "--repo",
             repo.slug,
           ],
-          { timeoutMs: 30_000, env: ENV() },
+          { timeoutMs: 30_000 },
         )
         .pipe(
           Effect.map((checks) => ({ ...pr, checks: parseForgejoChecks(checks.stdout) })),

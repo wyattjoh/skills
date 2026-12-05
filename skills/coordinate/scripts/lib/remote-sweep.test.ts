@@ -91,7 +91,7 @@ describe("collectRemoteSweep", () => {
               Object.keys(options?.env ?? {}).filter((key) => key.startsWith("GIT_CONFIG_")),
             ).toEqual([]);
             return argv[0] === "git"
-              ? realProc.run(argv, options)
+              ? realProc(process.env).run(argv, options)
               : Effect.succeed(processOutput(argv));
           },
         }),
@@ -166,7 +166,7 @@ describe("collectRemoteSweep", () => {
           run: (argv, options) =>
             argv[0] === "lsof" || argv.includes("status") || argv.includes("rev-list")
               ? Effect.succeed({ exitCode: 2, stdout: "", stderr: "cannot read" })
-              : realProc.run(argv, options),
+              : realProc(process.env).run(argv, options),
         }),
       );
       const result = await Effect.runPromise(
@@ -194,7 +194,9 @@ describe("collectRemoteSweep", () => {
         Proc,
         Proc.of({
           run: (argv, options) =>
-            argv[0] === "git" ? realProc.run(argv, options) : Effect.succeed(processOutput(argv)),
+            argv[0] === "git"
+              ? realProc(process.env).run(argv, options)
+              : Effect.succeed(processOutput(argv)),
         }),
       );
       const result = await Effect.runPromise(
@@ -278,7 +280,7 @@ describe("readRemoteSweep", () => {
           run: (argv, options) => {
             count += 1;
             return Effect.gen(function* () {
-              const out = yield* realProc.run(argv.slice(argv.indexOf("--") + 1), {
+              const out = yield* realProc(process.env).run(argv.slice(argv.indexOf("--") + 1), {
                 ...options,
                 cwd: folder,
                 env: { ...cleanGitEnv(process.env), BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },

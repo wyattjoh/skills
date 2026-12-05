@@ -10,6 +10,7 @@ import { expandHome, type Config } from "./config.ts";
 import { Refused } from "./fleet.ts";
 import { parseRemote } from "./forge.ts";
 import { changedFiles, gitOk, gitTry, inside, real, remoteUrl } from "./git.ts";
+import { homeDir } from "./cli-runtime.ts";
 
 /**
  * The only domain whose coordinator writes the shared wiki.
@@ -425,16 +426,18 @@ export const boundaryCheckouts = Effect.fn("boundaryCheckouts")(function* (
  * Where a cover's globs are matched: the repo's checkout, or the expanded, real `root`.
  * @param cover The cover.
  * @param checkouts Boundary checkouts by slug or path.
+ * @param home The home folder `~` stands for.
  * @returns Its label and folder, the folder undefined when no checkout matches.
  */
 export const coverFolder = (
   cover: Cover,
   checkouts: ReadonlyMap<string, string>,
+  home: string,
 ): { label: string; folder: string | undefined } => {
-  if ("root" in cover) return { label: cover.root, folder: real(expandHome(cover.root)) };
+  if ("root" in cover) return { label: cover.root, folder: real(expandHome(cover.root, home)) };
   const key =
     cover.repo.startsWith("/") || cover.repo.startsWith("~")
-      ? real(expandHome(cover.repo))
+      ? real(expandHome(cover.repo, home))
       : normalizeSlug(cover.repo);
   return { label: cover.repo, folder: checkouts.get(key) };
 };
@@ -718,9 +721,10 @@ const collectWikiLint = Effect.fn("collectWikiLint")(function* (
           page.file,
         );
   const checkouts = yield* boundaryCheckouts(yield* coverBoundaries(config, target, backlog));
+  const home = yield* homeDir;
   for (const page of pages)
     for (const cover of page.meta?.covers ?? []) {
-      const { label, folder } = coverFolder(cover, checkouts);
+      const { label, folder } = coverFolder(cover, checkouts, home);
       // A repo outside every Boundary (a shared page covering another domain's repo) has no
       // checkout here to check its globs against, so it is skipped rather than flagged.
       if (folder === undefined) continue;
@@ -782,8 +786,9 @@ export const settledWikiPages = Effect.fn("settledWikiPages")(function* (
   if (changed === undefined || changed.files.length === 0) return [];
   const { checkouts } = yield* repoCheckouts(changed.top);
   const absolute = changed.files.map((file) => join(changed.top, file));
+  const home = yield* homeDir;
   const matches = (cover: Cover): boolean => {
-    const { folder } = coverFolder(cover, checkouts);
+    const { folder } = coverFolder(cover, checkouts, home);
     if (folder === undefined) return false;
     const globs = cover.globs.map((glob) => new Bun.Glob(glob));
     return absolute.some(
@@ -890,20 +895,22 @@ type CoveringPage = { file: string; description: string; globs: string[] };
  * @param meta The page's frontmatter.
  * @param checkouts The repo's checkout keyed by its slug and real path, or undefined for a folder.
  * @param cwd The folder's real path, for a `--cwd` delegate.
+ * @param home The home folder `~` stands for.
  * @returns The globs, in covers order.
  */
 const coveringGlobs = (
   meta: PageMeta,
   checkouts: ReadonlyMap<string, string> | undefined,
   cwd: string | undefined,
+  home: string,
 ): string[] | undefined => {
   const globs = meta.covers.flatMap((cover) => {
     if ("root" in cover) {
-      const { folder } = coverFolder(cover, new Map());
+      const { folder } = coverFolder(cover, new Map(), home);
       return cwd !== undefined && folder !== undefined && inside(cwd, folder) ? cover.globs : [];
     }
     if (checkouts === undefined) return [];
-    return coverFolder(cover, checkouts).folder !== undefined ? cover.globs : [];
+    return coverFolder(cover, checkouts, home).folder !== undefined ? cover.globs : [];
   });
   return globs.length === 0 ? undefined : [...new Set(globs)];
 };
@@ -927,10 +934,11 @@ export const writeDelegateWiki = Effect.fn("writeDelegateWiki")(function* (
     "repo" in input.place
       ? { ...(yield* repoCheckouts(real(input.place.repo))), cwd: undefined }
       : { label: real(input.place.cwd), checkouts: undefined, cwd: real(input.place.cwd) };
+  const home = yield* homeDir;
   const sections = (yield* existingWikis(config, domain)).flatMap((wiki) => {
     const covering = wiki.pages.flatMap((page): CoveringPage[] => {
       if (page.meta === undefined) return [];
-      const globs = coveringGlobs(page.meta, checkouts, cwd);
+      const globs = coveringGlobs(page.meta, checkouts, cwd, home);
       return globs === undefined
         ? []
         : [{ file: join(wiki.path, page.file), description: page.meta.description, globs }];

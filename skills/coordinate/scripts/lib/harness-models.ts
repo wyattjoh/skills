@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { inLoginShell } from "./harness.ts";
 import type { DelegateHarness } from "./harness-policy.ts";
 import { Proc } from "./proc.ts";
+import { envVar } from "./cli-runtime.ts";
 
 /**
  * Models offered for one harness, including whether the user may enter a custom model ID.
@@ -65,7 +66,7 @@ export const readHarnessModelCatalog = Effect.fn("readHarnessModelCatalog")(func
   const proc = yield* Proc;
   const cwd = resolve(directory);
   const result = yield* proc
-    .run(inLoginShell(process.env.SHELL ?? "/bin/sh", ["/bin/sh", "-c", MODEL_COMMAND]), {
+    .run(inLoginShell((yield* envVar("SHELL")) ?? "/bin/sh", ["/bin/sh", "-c", MODEL_COMMAND]), {
       cwd,
       timeoutMs: MODEL_LIST_TIMEOUT_MS,
     })

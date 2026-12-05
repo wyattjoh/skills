@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
 import { Effect } from "effect";
+import { withProcessEnv } from "./fixture.ts";
 import { Proc } from "./proc.ts";
 import {
   parsePiModelIds,
@@ -63,7 +64,7 @@ const writeExecutable = (path: string, contents: string): void => {
 };
 
 const runRealCatalog = (cwd: string) =>
-  Effect.runPromise(readHarnessModelCatalog(cwd).pipe(Effect.provide(Proc.layer)));
+  Effect.runPromise(withProcessEnv(readHarnessModelCatalog(cwd).pipe(Effect.provide(Proc.layer))));
 
 test("parses unique provider/model IDs from Pi's model table", () => {
   expect(parsePiModelIds(PI_MODELS)).toEqual(["openai/gpt-5", "anthropic/claude-sonnet-4"]);

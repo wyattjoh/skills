@@ -230,8 +230,6 @@ const readRemotes = Effect.fn("readRemotes")(function* (
   return places;
 });
 
-const ENV = (): Record<string, string> => ({ ...process.env }) as Record<string, string>;
-
 /**
  * A folder's real path, or for a folder that is gone, its real parent joined with its name.
  * @param path Folder.
@@ -620,7 +618,7 @@ export const landedBranches = Effect.fn("landedBranches")(function* (
 const sizeMb = Effect.fn("sizeMb")(function* (path: string) {
   const proc = yield* Proc;
   const out = yield* proc
-    .run(["du", "-sk", path], { timeoutMs: 30_000, env: ENV() })
+    .run(["du", "-sk", path], { timeoutMs: 30_000 })
     .pipe(Effect.catch(() => Effect.succeed({ exitCode: 1, stdout: "", stderr: "" })));
   return Math.floor(Number(out.stdout.split(/\s/)[0] ?? "0") / 1024);
 });

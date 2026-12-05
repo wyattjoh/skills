@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { terminalId } from "./cli-runtime.ts";
 import { Proc } from "./proc.ts";
 
 /**
@@ -136,8 +137,6 @@ const coreError = (command: string, text: string, exitCode: number): HerdrError 
   });
 };
 
-const ENV = (): Record<string, string> => ({ ...process.env }) as Record<string, string>;
-
 /**
  * Run an `hc` or `herdr-app` command and return stdout, mapping failures to `HerdrError`.
  * @param argv Program and arguments.
@@ -153,7 +152,7 @@ export const herdr = Effect.fn("herdr")(function* (
   const proc = yield* Proc;
   const command = argv.slice(0, 3).join(" ");
   const out = yield* proc
-    .run(argv, { timeoutMs, env: ENV(), ...(stdin === undefined ? {} : { stdin }) })
+    .run(argv, { timeoutMs, ...(stdin === undefined ? {} : { stdin }) })
     .pipe(
       Effect.mapError(
         (error) => new HerdrError({ command, kind: "spawn", message: error.message }),
@@ -500,6 +499,7 @@ export type RunSpec = {
  * @returns The new terminal's address.
  */
 export const run = Effect.fn("hc.run")(function* (spec: RunSpec) {
+  const self = yield* terminalId;
   const flags = [
     ...(spec.outliveParent ? ["--outlive-parent"] : []),
     ...(spec.notifyParent ? [] : ["--no-notify"]),
@@ -511,7 +511,7 @@ export const run = Effect.fn("hc.run")(function* (spec: RunSpec) {
       ? ["--no-parent"]
       : spec.machine === undefined
         ? ["--parent", spec.parent, ...flags]
-        : spec.parent === process.env.HC_TERMINAL_ID
+        : spec.parent === self
           ? flags
           : ["--no-parent"];
   const argv = [

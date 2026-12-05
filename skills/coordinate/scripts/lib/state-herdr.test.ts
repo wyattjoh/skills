@@ -20,6 +20,7 @@ import { storeConformance } from "./state-store-conformance.ts";
 import { CLAIM_TTL_MS, herdrStore } from "./state-herdr.ts";
 import { LEASE_TTL_MS, renewLease, takeLease } from "./lease.ts";
 import { keys, type StateKey, type StateStore } from "./state-store.ts";
+import { realProc } from "./proc.ts";
 
 const noRemote = () => Effect.die(new Error("this test touches no remote archive"));
 const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);
@@ -479,7 +480,7 @@ const written = new Set<string>();
 const recording: DocTransport = (requests) => {
   for (const request of requests)
     if (request.method === "doc.set") written.add(request.params.name);
-  return hcConnectTransport(requests);
+  return hcConnectTransport(realProc(process.env))(requests);
 };
 if (realCore) {
   afterAll(async () => {
@@ -488,7 +489,7 @@ if (realCore) {
       recording(names.map((name) => ({ method: "doc.get", params: { name } }))),
     );
     await run(
-      hcConnectTransport(
+      hcConnectTransport(realProc(process.env))(
         names.flatMap((name, index) => {
           const reply = current[index];
           if (reply?.ok !== true) return [];
@@ -510,7 +511,9 @@ describe.runIf(realCore)("herdr-doc real core", () => {
 
   test("hears a document set on this core through its own subscription connection", async () => {
     const heard: string[] = [];
-    const subscription = hcConnectSubscriber([`${prefix}f*`], (name) => heard.push(name));
+    const subscription = hcConnectSubscriber(process.env)([`${prefix}f*`], (name) =>
+      heard.push(name),
+    );
     try {
       expect(await subscription.ready).toBe(true);
       const name = `${prefix}fa`;

@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { Effect, Option } from "effect";
 import {
@@ -90,6 +89,7 @@ import {
   type StoreOffline,
   type StoreUnreadable,
 } from "./state-store.ts";
+import { environment, homeOf } from "./cli-runtime.ts";
 
 export { BacklogError };
 
@@ -856,10 +856,14 @@ export const itemUpdate = Effect.fn("itemUpdate")(function* (
  * @param home Home directory for `~`.
  * @returns The stored form; an empty or multi-line path is returned as given, for the op to refuse.
  */
-export const normalizeBoundary = (path: string, home: string = homedir()): string => {
+export const normalizeBoundary = (
+  path: string,
+  env: Record<string, string | undefined>,
+  home: string = homeOf(env),
+): string => {
   if (path.trim() === "" || /[\r\n]/.test(path)) return path.trim() === "" ? "" : path;
   const expanded = path === "~" ? home : path.startsWith("~/") ? join(home, path.slice(2)) : path;
-  const absolute = absolutePath(expanded);
+  const absolute = absolutePath(expanded, env);
   return absolute === "/" ? absolute : absolute.replace(/\/+$/, "");
 };
 
@@ -875,7 +879,7 @@ export const boundaryAdd = Effect.fn("boundaryAdd")(function* (
   domain: string,
   input: { path: string; adjacent: boolean; json: boolean; outsideTerminal: boolean },
 ) {
-  const path = normalizeBoundary(input.path);
+  const path = normalizeBoundary(input.path, yield* environment);
   const list: BoundaryList = input.adjacent ? "adjacent" : "owned";
   if (path.startsWith("/") && !/[\r\n]/.test(path) && !existsSync(path))
     return yield* new Refused({ message: `${path} does not exist` });
@@ -910,7 +914,7 @@ export const boundaryRm = Effect.fn("boundaryRm")(function* (
     editedAt?: string | undefined;
   },
 ) {
-  const path = normalizeBoundary(input.path);
+  const path = normalizeBoundary(input.path, yield* environment);
   const list: BoundaryList = input.adjacent ? "adjacent" : "owned";
   let boundary: Backlog["boundary"] | undefined;
   yield* change(config, domain, (backlog) => {
@@ -952,8 +956,8 @@ export const boundaryReplace = Effect.fn("boundaryReplace")(function* (
     editedAt: string | undefined;
   },
 ) {
-  const from = normalizeBoundary(input.from);
-  const to = normalizeBoundary(input.to);
+  const from = normalizeBoundary(input.from, yield* environment);
+  const to = normalizeBoundary(input.to, yield* environment);
   const list: BoundaryList = input.adjacent ? "adjacent" : "owned";
   if (to.startsWith("/") && !/[\r\n]/.test(to) && !existsSync(to))
     return yield* new Refused({ message: `${to} does not exist` });
@@ -1001,7 +1005,7 @@ export const checkoutAdd = Effect.fn("checkoutAdd")(function* (
     outsideTerminal: boolean;
   },
 ) {
-  const path = normalizeBoundary(input.path);
+  const path = normalizeBoundary(input.path, yield* environment);
   const problem = machineProblem(input.machine);
   if (problem) return yield* new Refused({ message: problem });
   const core = yield* localMachine();
@@ -1048,7 +1052,7 @@ export const checkoutRm = Effect.fn("checkoutRm")(function* (
   domain: string,
   input: { path: string; machine: string; json: boolean },
 ) {
-  const path = normalizeBoundary(input.path);
+  const path = normalizeBoundary(input.path, yield* environment);
   const problem = machineProblem(input.machine);
   if (problem) return yield* new Refused({ message: problem });
   let boundary: Backlog["boundary"] | undefined;

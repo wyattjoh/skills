@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Predicate } from "effect";
 import { CliOutput, type HelpDoc } from "effect/cli";
-import { runCoordinateCli } from "./coordinate.ts";
+import { coordinateLayer, runCoordinateCli } from "./coordinate.ts";
 
 const helpCache = new Map<string, Promise<HelpDoc.HelpDoc>>();
 const helpFor = (path: string[]): Promise<HelpDoc.HelpDoc> => {
@@ -13,6 +13,7 @@ const helpFor = (path: string[]): Promise<HelpDoc.HelpDoc> => {
   let help: HelpDoc.HelpDoc | undefined;
   const pending = Effect.runPromiseExit(
     runCoordinateCli([...path, "--help"]).pipe(
+      Effect.provide(coordinateLayer),
       Effect.provideService(CliOutput.Presenter, {
         present: (event) =>
           Effect.sync(() => {

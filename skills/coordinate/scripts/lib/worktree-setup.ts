@@ -5,6 +5,7 @@ import { cleanGitEnv } from "./git-env.ts";
 import * as hc from "./herdr.ts";
 import type { Proc, SpawnError } from "./proc.ts";
 import { remoteProc } from "./remote-launch.ts";
+import { environment } from "./cli-runtime.ts";
 
 // A repo declares the commands that prepare a fresh worktree (install dependencies, hooks) in a
 // committed file; `delegate --repo` runs them in the new worktree, on whichever machine it is,
@@ -155,7 +156,7 @@ export const runWorktreeSetup = Effect.fn("runWorktreeSetup")(function* (
   const { commands } = parsed;
   if (commands.length === 0) return [];
   const log = `${worktree}/${SETUP_LOG}`;
-  const env = cleanGitEnv();
+  const env = cleanGitEnv(yield* environment);
   for (const [index, command] of commands.entries()) {
     const failed = (why: string) =>
       new Refused({

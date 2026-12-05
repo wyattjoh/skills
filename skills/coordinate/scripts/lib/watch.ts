@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Effect, Option, Result } from "effect";
+import { Console, Effect, Option, Result } from "effect";
 import { editsClear, findingAdd, readDocument } from "./backlog-doc.ts";
 import {
   blockerDomains,
@@ -64,6 +64,7 @@ import {
   sameDigest,
   type BacklogDigest,
 } from "./fleet-digest.ts";
+import { ProcessExit } from "./cli-runtime.ts";
 
 /**
  * What the watcher remembers about one delegate terminal.
@@ -1438,11 +1439,13 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
   yield* clearStale(config.stateDir, options.domain);
   const release = releaseLock(config.stateDir, options.domain, pid);
   let unfollow = () => {};
+  const console = yield* Console.Console;
+  const exitProcess = yield* ProcessExit;
   const onSignal = () => {
     unfollow();
     releaseLockSync(config.stateDir, options.domain, pid);
     console.log("stopped");
-    process.exit(0);
+    exitProcess(0);
   };
   process.once("SIGTERM", onSignal);
   process.once("SIGINT", onSignal);
