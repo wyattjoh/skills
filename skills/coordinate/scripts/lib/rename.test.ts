@@ -324,7 +324,7 @@ eachBackend("coordinate backlog rename (CLI)", (backend) => {
     ]).toEqual([null, "clerk"]);
     // Files only: no backlog file of the old name is left beside the new one.
     if (backend === "files") expect(listing(join(state, "backlogs"))).toEqual(["clerk.json"]);
-  }, 30_000);
+  }, 120_000);
 
   it("exits 1 with the cause when refused", async () => {
     const state = dir();
@@ -334,5 +334,5 @@ eachBackend("coordinate backlog rename (CLI)", (backend) => {
       1,
       "refused: tracked-prs is already named tracked-prs\n",
     ]);
-  }, 30_000);
+  }, 120_000);
 });

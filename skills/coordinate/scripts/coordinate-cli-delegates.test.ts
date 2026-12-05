@@ -59,7 +59,7 @@ eachBackend("coordinate CLI harness policy", () => {
     );
     const calls = readFileSync(join(state, "bin", "calls.log"), "utf8").split("\n");
     expect(calls.filter((call) => call.includes("fix-a"))).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate CLI delegate --skill", () => {
@@ -94,7 +94,7 @@ eachBackend("coordinate CLI delegate --skill", () => {
       "refused: --skill coordinate starts a coordinator, which only coordinate spawn does\n",
     );
     expect(existsSync(join(state, "bin", "calls.log"))).toBe(false);
-  }, 30_000);
+  }, 120_000);
 
   it("refuses a name with a leading slash or a space before any launch", () => {
     const state = tempDir("coordinate-skill-name-cli-");
@@ -134,7 +134,7 @@ eachBackend("coordinate CLI delegate --skill", () => {
       ],
     ]);
     expect(existsSync(join(state, "bin", "calls.log"))).toBe(false);
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate CLI delegate help", () => {
@@ -341,7 +341,7 @@ eachBackend("coordinate CLI harness policy", () => {
     expect(lonely.stderr).toBe(
       "refused: --default-machine and --no-default-machine need --machines\n",
     );
-  }, 30_000);
+  }, 120_000);
 });
 
 const ENDED = (cwd: string) => ({
@@ -439,7 +439,7 @@ eachBackend("coordinate CLI verify verdicts and resume counts", () => {
       reason: null,
       at: "<iso>",
     });
-  }, 60_000);
+  }, 240_000);
 
   it("refuses an unknown delegate and a verdict that is not exactly one of --ok or --problem", () => {
     const { state, worktree, run } = setup("coordinate-verify-refuse-");
@@ -461,7 +461,7 @@ eachBackend("coordinate CLI verify verdicts and resume counts", () => {
       [1, "", 'refused: --problem needs a reason: --problem "<why>"\n'],
     ]);
     expect(existsSync(join(state, "sessions"))).toBe(false);
-  }, 60_000);
+  }, 240_000);
 
   it("records a verdict for a live delegate by name and shows it in status --json", () => {
     const { run } = setup("coordinate-verify-live-");
@@ -510,7 +510,7 @@ eachBackend("coordinate CLI verify verdicts and resume counts", () => {
       },
     ]);
     expect(parsed.ended).toEqual([]);
-  }, 60_000);
+  }, 240_000);
 
   it("counts each resume of a session across end and resume, in ended records and status", () => {
     const { state, worktree, run } = setup("coordinate-resume-count-");
@@ -567,7 +567,7 @@ eachBackend("coordinate CLI verify verdicts and resume counts", () => {
     expect(text.split("\n")[1]).toBe(
       `  fix-a ended ${record.ended_at.slice(0, 10)} · no branch · problem: needed a second resume · resumed 2x · resume: coordinate resume fix-a`,
     );
-  }, 60_000);
+  }, 240_000);
 
   it("names another machine beside an ended remote delegate, never this one", () => {
     const { state, worktree, run } = setup("coordinate-status-machine-");
@@ -593,5 +593,5 @@ eachBackend("coordinate CLI verify verdicts and resume counts", () => {
       ["fix-a", null],
       ["fix-r", "fake-remote"],
     ]);
-  }, 60_000);
+  }, 240_000);
 });

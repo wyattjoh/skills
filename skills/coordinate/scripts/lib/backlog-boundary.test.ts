@@ -773,7 +773,7 @@ eachBackend("coordinate CLI", () => {
       boundary: { owned: [], adjacent: [state] },
       policies: [{ id: "p1", text: "ship it", at: "2026-11-01" }],
     });
-  }, 30_000);
+  }, 120_000);
 });
 
 describe("status without a readable document", () => {

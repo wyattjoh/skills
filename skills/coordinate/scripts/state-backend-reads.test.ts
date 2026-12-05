@@ -78,7 +78,7 @@ describe.each<StateBackend>(["files", "herdr-doc"])("backlog list on %s", (backe
       ],
     });
     if (backend === "herdr-doc") expect(JSON.stringify(box.cores().docs)).toBe(before);
-  }, 60_000);
+  }, 240_000);
 });
 
 describe.each<StateBackend>(["files", "herdr-doc"])("attention on %s", (backend) => {
@@ -205,7 +205,7 @@ describe.each<StateBackend>(["files", "herdr-doc"])("attention on %s", (backend)
     expect(stateSnapshot(box.state, keys.queue("app"))).toBe(beforeQueue);
     expect(readFileSync(join(box.state, "watch", "app.json"), "utf8")).toBe(beforeWatcher);
     if (beforeDocs !== undefined) expect(JSON.stringify(box.cores().docs)).toBe(beforeDocs);
-  }, 60_000);
+  }, 240_000);
 });
 
 describe("backlog list off the home", () => {
@@ -243,5 +243,5 @@ describe("backlog list off the home", () => {
     const down = box.run(["backlog", "list", "--json"], box.outside);
     expect([down.exit, down.stdout]).toEqual([2, ""]);
     expect(down.stderr.includes(`the state home ${FAKE_HOME} is unreachable`)).toBe(true);
-  }, 60_000);
+  }, 240_000);
 });

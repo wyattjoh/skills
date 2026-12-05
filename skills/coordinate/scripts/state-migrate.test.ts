@@ -229,7 +229,7 @@ describe("coordinate state migrate", () => {
     expect(run(["state", "migrate", "--to", "herdr-doc"]).exit).toBe(0);
     backend("herdr-doc");
     expect(views(box)).toEqual(before);
-  }, 180_000);
+  }, 720_000);
 
   it("refuses with exit 1 while a watcher, a delegate or a queued retry is live, moving nothing", () => {
     const watching = sandbox(
@@ -274,7 +274,7 @@ describe("coordinate state migrate", () => {
       ],
     ]);
     expect(watching.cores().docs[FAKE_CORE]).toBeUndefined();
-  }, 120_000);
+  }, 480_000);
 
   it("refuses away from the home, whose archive files it cannot move", () => {
     const box = sandbox({}, {}, "homebase");
@@ -285,7 +285,7 @@ describe("coordinate state migrate", () => {
       "",
       "refused: archives stay files on the state home homebase; run coordinate state migrate on that machine\n",
     ]);
-  }, 60_000);
+  }, 240_000);
 
   it("refuses to overwrite a different document already on the target", () => {
     const box = sandbox();
@@ -300,7 +300,7 @@ describe("coordinate state migrate", () => {
       `refused: herdr-doc://${FAKE_CORE}/cs.b.app already holds a different document; nothing was moved, so compare it with backlog app and remove the stale one\n`,
     ]);
     expect(readdirSync(join(box.state, "backlogs"))).toEqual(["app.json"]);
-  }, 60_000);
+  }, 240_000);
 
   it("writes nothing to the home when a later document is refused", () => {
     const box = sandbox();
@@ -317,7 +317,7 @@ describe("coordinate state migrate", () => {
       documents: Object.keys(box.cores().docs[FAKE_CORE] ?? {}),
       files: readdirSync(join(box.state, "backlogs")).toSorted(),
     }).toEqual({ documents: [], files: ["app.json", `${long}.json`] });
-  }, 60_000);
+  }, 240_000);
 
   it("skips a document the target already holds, as after an interrupted run", () => {
     const box = sandbox();
@@ -343,5 +343,5 @@ describe("coordinate state migrate", () => {
         "",
       ].join("\n"),
     });
-  }, 60_000);
+  }, 240_000);
 });

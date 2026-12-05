@@ -2339,7 +2339,7 @@ eachBackend("watch --follow (CLI)", () => {
       await child.exited;
     }
     expect(existsSync(lockPath(state, "app"))).toBe(false);
-  }, 30_000);
+  }, 120_000);
 });
 
 const settledLine = (name: string, address: string, retro = "") =>

@@ -742,5 +742,5 @@ eachBackend("coordinate CLI Markdown flags", () => {
       second?.outcome,
       second?.outcomeMarkdown,
     ]).toEqual(["free `x`", "- n", null, "- ok"]);
-  }, 60_000);
+  }, 240_000);
 });

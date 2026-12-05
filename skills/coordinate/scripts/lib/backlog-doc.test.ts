@@ -1439,7 +1439,7 @@ eachBackend("backlog policies (CLI)", () => {
       "refused: no policy p9 in app\n",
     ]);
     expect(stateSnapshot(state, APP)).toBe(beforeUnknown);
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("retros (CLI)", () => {
@@ -1561,7 +1561,7 @@ eachBackend("retros (CLI)", () => {
       "",
       "refused: no retro r9 in app\n",
     ]);
-  }, 30_000);
+  }, 120_000);
 });
 
 describe("coordinator lease", () => {
@@ -1872,7 +1872,7 @@ describe("retention", () => {
       Array.from({ length: 60 }, (_, index) => `i${index + 1}`).toSorted(),
     );
     expect(readdirSync(join(path, "..")).toSorted()).toEqual(["app.archive.jsonl", "app.json"]);
-  }, 45_000);
+  }, 180_000);
 });
 
 describe("backlog-store", () => {
@@ -1952,7 +1952,7 @@ eachBackend("coordinate CLI", () => {
       0,
       readState(state, APP),
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("parses finding add and finding close flags", async () => {
     const { state, cfg } = await started((made) => cliState(made));
@@ -2003,7 +2003,7 @@ eachBackend("coordinate CLI", () => {
       '  Invalid value for flag --kind: "bug". Expected: "issue" | "opportunity"',
     ]);
     expect(stateSnapshot(state, APP)).toBe(before);
-  }, 30_000);
+  }, 120_000);
 
   it("runs item update with every ask flag, and exits 1 with no write on a bad rec", async () => {
     const { cfg, state } = await started((made) => cliState(made));
@@ -2073,7 +2073,7 @@ eachBackend("coordinate CLI", () => {
       readState(state, APP).items[0].ask,
       readState(state, APP).items[0].decided.map((entry: { text: string }) => entry.text),
     ]).toEqual([0, null, null, ["scope is api only", 'Re "Which?": a']]);
-  }, 30_000);
+  }, 120_000);
 });
 
 const cli = join(import.meta.dirname, "..", "coordinate.ts");
@@ -2117,7 +2117,7 @@ eachBackend("single-record CLI reads and refusals", () => {
       1,
       "refused: no item or finding i99 in app\n",
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("lists open ask ids when the supplied one does not match", async () => {
     const { state } = await prepared();
@@ -2133,7 +2133,7 @@ eachBackend("single-record CLI reads and refusals", () => {
       1,
       "refused: f2 has no open ask a99; open ask ids: a3, a4\n",
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("names the matching command when the record id has the other kind", async () => {
     const { state } = await prepared();
@@ -2154,7 +2154,7 @@ eachBackend("single-record CLI reads and refusals", () => {
       [1, 'refused: i1 is an item; use coordinate item close i1 --outcome-md "<outcome>"\n'],
       [1, 'refused: i1 is an item; use coordinate item answer i1 --ask-id <ask-id> "<answer>"\n'],
     ]);
-  }, 30_000);
+  }, 120_000);
 });
 
 const mutations = (): string[][] => [
@@ -2194,7 +2194,7 @@ eachBackend("coordinator-only mutations", () => {
         "app",
       ]),
     ).toEqual([0, "added f3: flaky test\n"]);
-  }, 30_000);
+  }, 120_000);
 
   it("lets another domain's coordinator route an item in with --domain", async () => {
     const { state } = await prepared();
@@ -2207,7 +2207,7 @@ eachBackend("coordinator-only mutations", () => {
       "fix login",
       "rotate keys (from web)",
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("lets the domain's coordinator run them, with or without --domain", async () => {
     const { state } = await prepared();
@@ -2223,7 +2223,7 @@ eachBackend("coordinator-only mutations", () => {
       "login v2",
       "done",
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("records an answer from outside a terminal with --domain, and nothing else", async () => {
     const { state } = await prepared();
@@ -2269,7 +2269,7 @@ eachBackend("coordinator-only mutations", () => {
       readState(state, APP).items[0].ask,
       readState(state, APP).items[0].decided.map((d: { text: string }) => d.text),
     ]).toEqual([null, ['Re "Which provider?": -none-']]);
-  }, 30_000);
+  }, 120_000);
 
   it("promotes and closes findings from outside a terminal with --domain", async () => {
     const { state } = await prepared();
@@ -2319,7 +2319,7 @@ eachBackend("coordinator-only mutations", () => {
       ["f2", "acted", "promoted to i4"],
       ["f3", "dismissed", "Dismissed from the Backlog panel"],
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("runs finding promote with --title and --json, and refuses unknown or closed findings with no write", async () => {
     const { state } = await prepared();
@@ -2349,7 +2349,7 @@ eachBackend("coordinator-only mutations", () => {
       [1, "refused: i1 is an item; use coordinate item show i1\n"],
     ]);
     expect(stateSnapshot(state, APP)).toBe(before);
-  }, 30_000);
+  }, 120_000);
 
   it("allows boundary edits from outside a terminal with --domain", async () => {
     const { state } = await prepared();
@@ -2405,7 +2405,7 @@ eachBackend("coordinator-only mutations", () => {
       1,
       `refused: ${missing} is not in the owned Boundary\n`,
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("refuses an answer from a delegate or another non-coordinator terminal, even with --domain", async () => {
     const { state } = await prepared();
@@ -2432,7 +2432,7 @@ eachBackend("coordinator-only mutations", () => {
       ],
     ]);
     expect(stateSnapshot(state, APP)).toBe(before);
-  }, 30_000);
+  }, 120_000);
 
   it("closes an item from outside a terminal with --domain, and refuses it without", async () => {
     const { state } = await prepared();
@@ -2461,7 +2461,7 @@ eachBackend("coordinator-only mutations", () => {
     expect([readState(state, APP).items[0].status, readState(state, APP).items[0].outcome]).toEqual(
       ["dismissed", "Dismissed from the answer flow"],
     );
-  }, 30_000);
+  }, 120_000);
 
   it("changes only an item's status from outside a terminal with --domain", async () => {
     const { state } = await prepared();
@@ -2507,7 +2507,7 @@ eachBackend("coordinator-only mutations", () => {
       spawn(outside, ["item", "update", "--status", "open", "--domain", "app", "--", "i1"]),
     ).toEqual([0, "updated i1 [open] fix login\n"]);
     expect(readState(state, APP).items[0].status).toBe("open");
-  }, 30_000);
+  }, 120_000);
 
   it("treats a -md flag beside --status as a full update from outside a terminal", async () => {
     const { state } = await prepared();
@@ -2535,7 +2535,7 @@ eachBackend("coordinator-only mutations", () => {
       ]),
     );
     expect(stateSnapshot(state, APP)).toBe(before);
-  }, 30_000);
+  }, 120_000);
 
   it("refuses a status change from a delegate terminal, even with --domain", async () => {
     const { state } = await prepared();
@@ -2556,7 +2556,7 @@ eachBackend("coordinator-only mutations", () => {
       "refused: only a coordinator changes the backlog, and terminal t1 is not labelled as one; a delegate records what it notices with coordinate finding add\n",
     ]);
     expect(stateSnapshot(state, APP)).toBe(before);
-  }, 30_000);
+  }, 120_000);
 
   it("refuses every other mutation from outside a terminal", async () => {
     const { state } = await prepared();
@@ -2572,7 +2572,7 @@ eachBackend("coordinator-only mutations", () => {
       others.map(() => 2),
     );
     expect(stateSnapshot(state, APP)).toBe(before);
-  }, 30_000);
+  }, 120_000);
 
   it("accepts the panel's edits from outside a terminal and records each for the watcher", async () => {
     const { state } = await prepared();
@@ -2629,7 +2629,7 @@ eachBackend("coordinator-only mutations", () => {
       ["decision", null],
       ["policy", null],
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("accepts the panel's exact argv, including Markdown that starts with a dash", async () => {
     const { state } = await prepared();
@@ -2681,7 +2681,7 @@ eachBackend("coordinator-only mutations", () => {
       "policy",
       "adjacent",
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("records nothing for the coordinator's own edits, and refuses bad edit flags", async () => {
     const { state } = await prepared();
@@ -2719,7 +2719,7 @@ eachBackend("coordinator-only mutations", () => {
       ],
     ]);
     expect(stateSnapshot(state, APP)).toBe(before);
-  }, 30_000);
+  }, 120_000);
 
   it("refuses an edit from a delegate terminal, even with --domain", async () => {
     const { state } = await prepared();
@@ -2730,7 +2730,7 @@ eachBackend("coordinator-only mutations", () => {
       "refused: only a coordinator changes the backlog, and terminal t1 is not labelled as one; a delegate records what it notices with coordinate finding add\n",
     ]);
     expect(stateSnapshot(state, APP)).toBe(before);
-  }, 30_000);
+  }, 120_000);
 
   it("exits 2 when the caller's role cannot be checked", async () => {
     const { state } = await prepared();
@@ -2755,5 +2755,5 @@ eachBackend("coordinator-only mutations", () => {
       [2, "could not check: HerdrError: herdr-core is not answering\n"],
     ]);
     expect(stateSnapshot(state, APP)).toBe(before);
-  }, 30_000);
+  }, 120_000);
 });

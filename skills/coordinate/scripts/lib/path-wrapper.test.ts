@@ -65,7 +65,7 @@ eachBackend("coordinate PATH wrapper", () => {
     expect(second.exit).toBe(0);
     expect(second.last).toBe("no delegate of app has been quiet for 24h");
     expect(readFileSync(target, "utf8")).toBe(script);
-  }, 30_000);
+  }, 120_000);
 
   it("runs the CLI through the written wrapper", () => {
     const { target, start } = sandbox(true);
@@ -76,7 +76,7 @@ eachBackend("coordinate PATH wrapper", () => {
       stderr: "pipe",
     });
     expect([result.exitCode, result.stdout.toString().split("\n")[0]]).toEqual([0, "DESCRIPTION"]);
-  }, 30_000);
+  }, 120_000);
 
   it("leaves a coordinate that is not this wrapper alone", () => {
     const { localBin, target, start } = sandbox(true);
@@ -88,7 +88,7 @@ eachBackend("coordinate PATH wrapper", () => {
       `short name coordinate unavailable: ${target} exists and is not this wrapper; left it alone`,
     );
     expect(readFileSync(target, "utf8")).toBe("#!/bin/sh\necho mine\n");
-  }, 30_000);
+  }, 120_000);
 
   it("leaves the short name alone when another coordinate is on PATH", () => {
     const { home, target, run } = sandbox(true);
@@ -101,7 +101,7 @@ eachBackend("coordinate PATH wrapper", () => {
       `short name coordinate unavailable: ${join(other, "coordinate")} is another coordinate on PATH; left it alone`,
     );
     expect(existsSync(target)).toBe(false);
-  }, 30_000);
+  }, 120_000);
 
   it("keeps an existing wrapper whose CLI exists, even in another skill folder", () => {
     const { home, localBin, target, start } = sandbox(true);
@@ -115,7 +115,7 @@ eachBackend("coordinate PATH wrapper", () => {
     expect(result.exit).toBe(0);
     expect(result.last).toBe("no delegate of app has been quiet for 24h");
     expect(readFileSync(target, "utf8")).toBe(kept);
-  }, 30_000);
+  }, 120_000);
 
   it("replaces an existing wrapper whose CLI is gone", () => {
     const { localBin, target, start } = sandbox(true);
@@ -127,7 +127,7 @@ eachBackend("coordinate PATH wrapper", () => {
       `replaced ${target}: its CLI /gone/coordinate/scripts/coordinate.ts is gone; coordinate now runs ${skillDir}/scripts/coordinate.ts`,
     );
     expect(readFileSync(target, "utf8")).toBe(wrapperScript(bun, skillDir));
-  }, 30_000);
+  }, 120_000);
 
   it("skips writing when ~/.local/bin is not on PATH", () => {
     const { localBin, target, start } = sandbox(false);
@@ -137,7 +137,7 @@ eachBackend("coordinate PATH wrapper", () => {
       `short name coordinate unavailable: ${localBin} is not on PATH; add it and run coordinate start again`,
     );
     expect(existsSync(target)).toBe(false);
-  }, 30_000);
+  }, 120_000);
 
   it("writes the wrapper from status --resume too", () => {
     const { target, run, start } = sandbox(true);
@@ -149,7 +149,7 @@ eachBackend("coordinate PATH wrapper", () => {
       `wrote ${target}: coordinate now runs ${skillDir}/scripts/coordinate.ts; allowlist prefix: coordinate *`,
     );
     expect(readFileSync(target, "utf8")).toBe(wrapperScript(bun, skillDir));
-  }, 30_000);
+  }, 120_000);
 });
 
 describe("wrapperScript", () => {

@@ -99,7 +99,7 @@ eachBackend("coordinate CLI stop", () => {
     expect(readState(state, keys.queue("app")).entries).toEqual([]);
     const calls = readFileSync(join(state, "bin", "calls.log"), "utf8").split("\n");
     expect(calls.filter((call) => call === "kill t2").length).toBe(0);
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate CLI spawn", () => {
@@ -177,7 +177,7 @@ eachBackend("coordinate CLI spawn", () => {
     expect(readFileSync(join(state, "bin", "app-calls.log"), "utf8")).toBe(
       `do space.new {"name":"tasks","folder":"${cwd}","focus":false}\nls\ndo tab.rename {"id":"tab9","name":"Tasks · No active focus"}\n`,
     );
-  }, 30_000);
+  }, 120_000);
 
   it("prints the same fields as JSON with --json", () => {
     const state = tempDir("coordinate-spawn-cli-json-");
@@ -217,7 +217,7 @@ eachBackend("coordinate CLI spawn", () => {
       status: "ready",
       timeoutMs: 120_000,
     });
-  }, 30_000);
+  }, 120_000);
 
   it("refuses with exit 1 from a plain shell, launching nothing", () => {
     const state = tempDir("coordinate-spawn-cli-shell-");
@@ -234,7 +234,7 @@ eachBackend("coordinate CLI spawn", () => {
         "refused: spawn runs from a coordinator terminal, and HC_TERMINAL_ID is unset: this is not a Herdr terminal\n",
     });
     expect(existsSync(join(state, "bin", "calls.log"))).toBe(false);
-  }, 30_000);
+  }, 120_000);
 
   it("exits 1 with the last state when the new terminal ends before its watcher is armed", () => {
     const state = tempDir("coordinate-spawn-cli-gone-");
@@ -257,7 +257,7 @@ eachBackend("coordinate CLI spawn", () => {
       stdout: `created backlog ${join(state, "backlogs", "tasks.json")}\nowned: added ${state}\nstarted coordinator tasks-coordinator for tasks (t-watch) in its own space sp9, claude session ${session}\nnot ready: tasks-coordinator (t-watch) is gone, it ended before arming its watcher\n`,
       stderr: "",
     });
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate CLI item start", () => {
@@ -351,7 +351,7 @@ eachBackend("coordinate CLI item start", () => {
       "",
       `refused: start already requested for i1 at ${item.startRequested.at}, so the note was not recorded\n`,
     ]);
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate watch delivery", () => {
@@ -384,7 +384,7 @@ eachBackend("coordinate watch delivery", () => {
     expect(run(["watch", "--domain", "app", "--role", "boss"]).stderr).toBe(
       "refused: --role must be one of coordinator, manager, not boss\n",
     );
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate status --resume", (backend) => {
@@ -414,7 +414,7 @@ eachBackend("coordinate status --resume", (backend) => {
           .split("\n")
           .filter((line) => line.startsWith("run ")),
       ).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 });
 
 // Each call runs from its own folder, removed before the CLI starts: the shell cd's into it,
@@ -485,7 +485,7 @@ eachBackend("coordinate CLI from a removed current folder", () => {
     ).toEqual([["f2", "acted"]]);
     expect(backlog.focus).toBe("steady");
     expect(backlog.boundary.owned).toEqual([state]);
-  }, 30_000);
+  }, 120_000);
 
   it("exits 2 naming the removed folder when a relative path needs it", () => {
     const state = tempDir("coordinate-removed-cwd-rel-");
@@ -509,5 +509,5 @@ eachBackend("coordinate CLI from a removed current folder", () => {
       "",
       `could not check: MissingFolder: ${join(state, "removed-2")} no longer exists, so the relative path "relative-state" cannot be resolved: cd to an existing folder or pass an absolute path\n`,
     ]);
-  }, 30_000);
+  }, 120_000);
 });

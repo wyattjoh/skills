@@ -25,7 +25,7 @@ describe("coordinate CLI on the herdr-doc backend", () => {
         (item) => item.title,
       ),
     ).toEqual(["fix parser"]);
-  }, 60_000);
+  }, 240_000);
 
   it("names every document under state_prefix, so a test namespace never touches cs. names", () => {
     const { state, run, cores } = sandbox("herdr-doc", "coordinate-backend-prefix-");
@@ -46,7 +46,7 @@ describe("coordinate CLI on the herdr-doc backend", () => {
       "ct9f8e7d.domains",
       "ct9f8e7d.k.app",
     ]);
-  }, 60_000);
+  }, 240_000);
 
   it("refuses with exit 1 after three lost write races", () => {
     const { run, cores, setCores } = sandbox("herdr-doc", "coordinate-backend-race-");
@@ -63,7 +63,7 @@ describe("coordinate CLI on the herdr-doc backend", () => {
     ]);
     // Each attempt lost to the other writer once.
     expect(cores().docs[FAKE_HOME]?.["cs.b.app"]?.version).toBe(before + 3);
-  }, 60_000);
+  }, 240_000);
 
   it("exits 2 naming the home when it is unreachable, for reads and writes", () => {
     const { run, setCores } = sandbox("herdr-doc", "coordinate-backend-offline-");
@@ -82,7 +82,7 @@ describe("coordinate CLI on the herdr-doc backend", () => {
       [2, "", refusal],
       [2, "", refusal],
     ]);
-  }, 60_000);
+  }, 240_000);
 
   it("refuses a domain whose document name would pass Herdr's 32-character limit", () => {
     const { run } = sandbox("herdr-doc", "coordinate-backend-long-");
@@ -92,5 +92,5 @@ describe("coordinate CLI on the herdr-doc backend", () => {
       1,
       `refused: domain ${domain} cannot be stored in the herdr-doc backend: cs.b.${domain} is 35 characters, over Herdr's 32-character document name limit\n`,
     ]);
-  }, 60_000);
+  }, 240_000);
 });

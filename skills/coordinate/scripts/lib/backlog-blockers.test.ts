@@ -309,5 +309,5 @@ eachBackend("coordinate item update --blocked-by", () => {
       ["- i1 [open, blocked] Ship login", "  - blocked by ops:i1 [open]"].join("\n"),
     ]);
     expect(open("ops")).toEqual([0, ["- i1 [open] Migrate db", "  - blocks app:i1"].join("\n")]);
-  }, 30_000);
+  }, 120_000);
 });

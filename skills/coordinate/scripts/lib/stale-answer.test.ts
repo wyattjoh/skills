@@ -96,7 +96,7 @@ eachBackend("coordinate stale answer protection", () => {
     expect(item.ask.questionMarkdown).toBe("Original question?");
     expect(item.ask.contextMarkdown).toBe("Updated context");
     expect(item.answered).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 
   it("accepts a matching full ask snapshot and preserves unguarded CLI behavior", async () => {
     const { state, run } = await started();
@@ -126,5 +126,5 @@ eachBackend("coordinate stale answer protection", () => {
     item = readState(state, keys.backlog("app")).items[0];
     expect(item.ask).toBeNull();
     expect(item.answered).toHaveLength(2);
-  }, 30_000);
+  }, 120_000);
 });

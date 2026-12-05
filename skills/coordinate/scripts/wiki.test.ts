@@ -79,7 +79,7 @@ eachBackend("coordinate wiki path", () => {
       shared: false,
       path: wiki,
     });
-  }, 30_000);
+  }, 120_000);
 
   it("lets only the manager coordinator create the shared wiki", () => {
     const app = sandbox();
@@ -93,7 +93,7 @@ eachBackend("coordinate wiki path", () => {
     expect(manager.run(["wiki", "path", "--shared"]).stdout).toBe(`${shared}\n`);
     expect(log(shared)).toEqual(["start the shared wiki"]);
     expect(readFileSync(join(shared, "index.md"), "utf8")).toBe("# shared wiki\n");
-  }, 30_000);
+  }, 120_000);
 
   it("prints an existing shared wiki's path to any coordinator for reading", () => {
     const app = sandbox();
@@ -103,7 +103,7 @@ eachBackend("coordinate wiki path", () => {
       stdout: `${app.state}/wiki/_shared\n`,
       stderr: "",
     });
-  }, 30_000);
+  }, 120_000);
 });
 
 const page = (fields: Record<string, unknown>, body: string): string =>
@@ -172,7 +172,7 @@ eachBackend("coordinate wiki lint", () => {
       pages: 2,
       problems: [],
     });
-  }, 30_000);
+  }, 120_000);
 
   it("reports each problem with an exact message and exits 1", () => {
     const { state, run, wiki, root } = linted();
@@ -241,7 +241,7 @@ eachBackend("coordinate wiki lint", () => {
         (problem: { kind: string; message: string }) => `${problem.kind}: ${problem.message}`,
       ),
     ).toEqual(expected);
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate wiki lint --mark", () => {
@@ -277,7 +277,7 @@ eachBackend("coordinate wiki lint --mark", () => {
     expect(shared.stderr).toContain(
       "refused: --mark records the domain wiki's lint clock; run it without --shared\n",
     );
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate wiki commit", () => {
@@ -327,7 +327,7 @@ eachBackend("coordinate wiki commit", () => {
         warnings: [],
       },
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("commits a clean changed page and warns about stale findings and covers on unchanged pages", () => {
     const { state, repo, run, wiki } = linted();
@@ -383,7 +383,7 @@ eachBackend("coordinate wiki commit", () => {
         `wiki lint: 2 warnings in ${wiki}`,
       ].join("\n")}\n`,
     );
-  }, 30_000);
+  }, 120_000);
 
   it("refuses to delete a page that unchanged pages still link to", () => {
     const { run, wiki } = linted();
@@ -399,7 +399,7 @@ eachBackend("coordinate wiki commit", () => {
       stderr: `refused: wiki lint found 2 problems in ${wiki}, nothing committed\n`,
     });
     expect(log(wiki)).toEqual(["add both pages", "start the app wiki"]);
-  }, 30_000);
+  }, 120_000);
 
   it("prints the problems as JSON when lint refuses the commit", () => {
     const { run, wiki } = linted();
@@ -414,7 +414,7 @@ eachBackend("coordinate wiki commit", () => {
         warnings: [],
       },
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("refuses the shared wiki to any coordinator but the manager", () => {
     const { run, state } = linted();
@@ -424,7 +424,7 @@ eachBackend("coordinate wiki commit", () => {
     expect(refused.stderr).toContain(
       'refused: only the manager coordinator writes the shared wiki; request the change as an item in the manager domain: coordinate item add "<change> (from app)" --domain manager\n',
     );
-  }, 30_000);
+  }, 120_000);
 });
 
 const DELEGATE_TERMINALS = {
@@ -548,7 +548,7 @@ eachBackend("coordinate delegate WIKI.md", () => {
     expect(launched.slice(launched.indexOf("Read "))).toBe(
       `Read ${join(scratch, "BRIEF.md")} and do what it says. The wiki pages that cover this work are listed in ${join(scratch, "WIKI.md")}; open the ones your task touches.`,
     );
-  }, 30_000);
+  }, 120_000);
 
   it("matches root covers containing a --cwd delegate's folder for a pi skill start", () => {
     const { run, wiki, shared, firstMessage } = launching();
@@ -619,7 +619,7 @@ eachBackend("coordinate delegate WIKI.md", () => {
     expect(launched.slice(launched.indexOf("/skill:"))).toBe(
       `/skill:implement the ticket The wiki pages that cover this work are listed in ${join(scratch, "WIKI.md")}; open the ones your task touches.`,
     );
-  }, 30_000);
+  }, 120_000);
 
   it("writes no WIKI.md and adds no pointer when no page covers the delegate", () => {
     const { state, run, wiki, firstMessage } = launching();
@@ -660,7 +660,7 @@ eachBackend("coordinate delegate WIKI.md", () => {
     expect(launched.slice(launched.indexOf("/implement-spec"))).toBe(
       `/implement-spec spec 1 Also read ${join(scratch, "BRIEF.md")} and follow its Boundary, Stop points and Report sections.`,
     );
-  }, 30_000);
+  }, 120_000);
 
   it("starts a delegate with any skill name, such as pr-review", () => {
     const { state, run, firstMessage } = launching();
@@ -688,7 +688,7 @@ eachBackend("coordinate delegate WIKI.md", () => {
     expect([started.exit, started.stderr]).toEqual([0, ""]);
     const launched = firstMessage();
     expect(launched.slice(launched.indexOf("/pr-review"))).toBe("/pr-review 42");
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate backlog policy add --wiki", () => {
@@ -751,7 +751,7 @@ eachBackend("coordinate backlog policy add --wiki", () => {
     expect(
       run(["backlog", "policy", "replace", "p1", "poll every 10s", "--at", "2026-11-24"]).stdout,
     ).toBe("replaced policy p1: poll every 10s (wiki: [[poll-interval]])\n");
-  }, 30_000);
+  }, 120_000);
 
   it("refuses a page missing from both wikis and leaves the backlog unchanged", () => {
     const { state, run, wiki } = linted();
@@ -766,7 +766,7 @@ eachBackend("coordinate backlog policy add --wiki", () => {
       });
     expect(stateSnapshot(state, keys.backlog("app"))).toBe(before);
     expect(existsSync(shared)).toBe(false);
-  }, 30_000);
+  }, 120_000);
 
   it("refuses a citation when no wiki exists yet, without creating one", () => {
     const { state, run } = sandbox();
@@ -779,7 +779,7 @@ eachBackend("coordinate backlog policy add --wiki", () => {
     });
     expect(existsSync(join(state, "wiki"))).toBe(false);
     expect(JSON.parse(run(["backlog", "show", "--json"]).stdout).policies).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 });
 
 // Run the CLI as the Backlog panel does: outside every Herdr terminal, HC_TERMINAL_ID unset.
@@ -819,7 +819,7 @@ eachBackend("coordinate wiki list and show", () => {
       stderr: `refused: no page [[poll-interval]] in the app wiki (${state}/wiki/app)\n`,
     });
     expect(existsSync(join(state, "wiki"))).toBe(false);
-  }, 30_000);
+  }, 120_000);
 
   it("lists pages in index order with their frontmatter and the last lint, from outside a terminal", () => {
     const box = sandbox();
@@ -917,7 +917,7 @@ eachBackend("coordinate wiki list and show", () => {
         stdout: "",
         stderr: `refused: no page [[${ref}]] in the app wiki (${wiki})\n`,
       });
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate backlog policy replace --wiki", () => {
@@ -978,5 +978,5 @@ eachBackend("coordinate backlog policy replace --wiki", () => {
     expect(run(["backlog", "policy", "replace", "p1", "rule 3", "--at", "2026-11-25"]).stdout).toBe(
       "replaced policy p1: rule 3 (wiki: [[new-reason]])\n",
     );
-  }, 30_000);
+  }, 120_000);
 });

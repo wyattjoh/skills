@@ -716,5 +716,5 @@ eachBackend("coordinate item attach and detach CLI", () => {
       [1, `refused: t4 runs session ${SESSION}, not s-other\n`],
     ]);
     expect(readState(state, keys.backlog("app")).items[0].delegates).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 });

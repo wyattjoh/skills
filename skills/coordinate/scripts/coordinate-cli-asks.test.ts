@@ -89,7 +89,7 @@ eachBackend("coordinate CLI waiting indicator refresh", () => {
     expect(labelCalls[0]).toContain('"count":2');
     expect(labelCalls[1]).toContain('"count":1');
     expect(labelCalls[2]).toBe("label t9 coordinate.indicator.waiting= --json");
-  }, 30_000);
+  }, 120_000);
 
   it("keeps an item answer successful when updating the label fails", () => {
     const state = tempDir("coordinate-indicator-best-effort-");
@@ -150,7 +150,7 @@ eachBackend("coordinate CLI waiting indicator refresh", () => {
     writeFileSync(hcPath, hcScript);
     expect(run(["item", "answer", "i1", "Yes", "--domain", "app"]).exit).toBe(0);
     expect(readState(state, keys.backlog("app")).items[0].answered[0].answer).toBe("Yes");
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate CLI asks", () => {
@@ -286,7 +286,7 @@ eachBackend("coordinate CLI asks", () => {
     });
     expect(backlog.findings[0]?.asks).toEqual([]);
     expect(backlog.findings[0]?.answered).toMatchObject([{ id: "a3", answer: "Drop" }]);
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate Discuss answers", () => {
@@ -366,5 +366,5 @@ eachBackend("coordinate Discuss answers", () => {
     const answered = backlog().items[0];
     expect(answered.ask).toBe(null);
     expect(answered.answered[0]).toMatchObject({ discuss: null, answer: "C" });
-  }, 60_000);
+  }, 240_000);
 });

@@ -313,7 +313,7 @@ describe("readRemoteSweep", () => {
       rmSync(repo, { recursive: true, force: true });
       rmSync(folder, { recursive: true, force: true });
     }
-  }, 20_000);
+  }, 80_000);
 
   it("fails closed on missing linked-worktree facts", async () => {
     const wire: RemoteSweepWire = {

@@ -15,7 +15,7 @@ describe("coordinate CLI on the herdr-doc backend", () => {
       1,
       `refused: app's archive is a file on the state home that holds herdr-doc://${FAKE_HOME}/cs.b.app; run coordinate backlog rename on that machine\n`,
     ]);
-  }, 60_000);
+  }, 240_000);
 
   it("renames a domain on the home itself, moving its documents and its index entry", () => {
     const { state, run, cores } = sandbox("herdr-doc", "coordinate-backend-home-");
@@ -31,7 +31,7 @@ describe("coordinate CLI on the herdr-doc backend", () => {
       { domains: ["web"] },
     ]);
     expect((docs["cs.b.web"] as { value: { domain: string } }).value.domain).toBe("web");
-  }, 60_000);
+  }, 240_000);
 
   it("retries a rename that loses a write race, and refuses with exit 1 after three", () => {
     const { state, run, cores, setCores, startOtherDomain } = sandbox(
@@ -68,7 +68,7 @@ describe("coordinate CLI on the herdr-doc backend", () => {
       "",
       `refused: herdr-doc://${FAKE_CORE}/cs.b.api kept changing: 3 attempts lost a write race; run the command again\n`,
     ]);
-  }, 60_000);
+  }, 240_000);
 
   it("refuses a rename whose old backlog changed after the copy, keeping that edit", () => {
     const { state, run, cores, setCores } = sandbox("herdr-doc", "coordinate-backend-rename-edit-");
@@ -93,5 +93,5 @@ describe("coordinate CLI on the herdr-doc backend", () => {
       edited,
       stored.version + 1,
     ]);
-  }, 60_000);
+  }, 240_000);
 });

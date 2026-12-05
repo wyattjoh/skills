@@ -54,7 +54,7 @@ eachBackend("watcher-down banner", () => {
     const shown = run(cliEnv(state, COORDINATOR, undefined, {}, members([self, delegate])), SHOW);
     expect(shown).toEqual({ exit: 0, stdout: quiet.stdout, stderr: BANNER });
     expect(JSON.parse(shown.stdout).domain).toBe("app");
-  }, 30_000);
+  }, 120_000);
 
   it("keeps a refusal's exit code and message", async () => {
     const state = await domain();
@@ -64,12 +64,12 @@ eachBackend("watcher-down banner", () => {
       stdout: "",
       stderr: `${BANNER}refused: title is empty\n`,
     });
-  }, 30_000);
+  }, 120_000);
 
   it("is absent with no live delegate", async () => {
     const state = await domain();
     expect(run(cliEnv(state, COORDINATOR, undefined, {}, members([self])), SHOW).stderr).toBe("");
-  }, 30_000);
+  }, 120_000);
 
   it("is absent while a watcher holds the domain's pid file", async () => {
     const state = await domain();
@@ -90,7 +90,7 @@ eachBackend("watcher-down banner", () => {
     expect(calls.split("\n").filter((line) => line.startsWith("ls "))).toEqual([
       "ls --json --label coordinate.watch-domain=app",
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("shows while the watcher holding the pid file marked itself stale", async () => {
     const state = await domain();
@@ -108,7 +108,7 @@ eachBackend("watcher-down banner", () => {
     writeFileSync(join(state, "watch", "app.stale"), `${watcher.pid}\n`);
     const env = cliEnv(state, COORDINATOR, undefined, {}, members([self, delegate]));
     expect(run(env, SHOW).stderr).toBe(BANNER);
-  }, 30_000);
+  }, 120_000);
 
   it("is absent from a delegate terminal, item answer and watch", async () => {
     const state = await domain();
@@ -121,7 +121,7 @@ eachBackend("watcher-down banner", () => {
     run(env, ["item", "update", "i1", "--ask", "Which provider?"]);
     expect(run(env, ["item", "answer", "i1", "okta"]).stderr).toBe("");
     expect(run(env, ["watch", "--max-minutes", "0"]).stderr).toBe("");
-  }, 30_000);
+  }, 120_000);
 
   it("is the first line of coordinate status, and not repeated on stderr", async () => {
     const state = await domain();
@@ -138,5 +138,5 @@ eachBackend("watcher-down banner", () => {
       BANNER.trim(),
       "",
     ]);
-  }, 30_000);
+  }, 120_000);
 });

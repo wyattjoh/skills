@@ -59,7 +59,7 @@ eachBackend("coordinate notify", () => {
       stderr: "",
       sends: [`send t5 ${LINE} --json`],
     });
-  }, 30_000);
+  }, 120_000);
 
   it("prints and exits 0 when no coordinator runs", () => {
     expect(notify(DELEGATE, [])).toEqual({
@@ -68,7 +68,7 @@ eachBackend("coordinate notify", () => {
       stderr: "",
       sends: [],
     });
-  }, 30_000);
+  }, 120_000);
 
   it("refuses a coordinator blocked on a dialog, sending nothing", () => {
     expect(
@@ -80,7 +80,7 @@ eachBackend("coordinate notify", () => {
         'refused: t5 is blocked on a dialog in "t5"; read it with hc read t5. For a question dialog resolved by the brief, policy or item decisions, use coordinate answer-dialog; permission and folder-trust dialogs are the user\'s to answer.\n',
       sends: [],
     });
-  }, 30_000);
+  }, 120_000);
 
   it("refuses the coordinator itself", () => {
     expect(notify({ "fleet.role": "coordinator", "fleet.domain": "app" }, [])).toEqual({
@@ -90,5 +90,5 @@ eachBackend("coordinate notify", () => {
         "refused: terminal t1 is the coordinator; notify is for delegates, use coordinate send\n",
       sends: [],
     });
-  }, 30_000);
+  }, 120_000);
 });

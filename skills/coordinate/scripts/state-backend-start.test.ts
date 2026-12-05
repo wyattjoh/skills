@@ -55,7 +55,7 @@ describe.each<StateBackend>(["files", "herdr-doc"])("coordinator leases on %s", 
       address: "t1fn",
       expiry: "2099-01-01T00:00:00.000Z",
     });
-  }, 60_000);
+  }, 240_000);
 
   it("lets a new start take a lease its holder has not renewed for three minutes", () => {
     const box = sandbox(backend, `coordinate-lease-lapsed-${backend}-`);
@@ -71,7 +71,7 @@ describe.each<StateBackend>(["files", "herdr-doc"])("coordinator leases on %s", 
     expect(
       Date.parse(expiry) - before >= 180_000 && Date.parse(expiry) - Date.now() <= 180_000,
     ).toBe(true);
-  }, 60_000);
+  }, 240_000);
 });
 
 describe("coordinate start preflight on herdr-doc", () => {
@@ -98,7 +98,7 @@ describe("coordinate start preflight on herdr-doc", () => {
         .filter((line) => line.startsWith("label")),
     ).toEqual([]);
     expect(Object.keys(box.cores().docs[FAKE_HOME] ?? {})).toEqual([]);
-  }, 60_000);
+  }, 240_000);
 
   it("refuses when only the home is unreachable, then starts once it is back", () => {
     const box = sandbox("herdr-doc", "coordinate-preflight-home-");
@@ -114,5 +114,5 @@ describe("coordinate start preflight on herdr-doc", () => {
       current.machines[FAKE_HOME] = "up";
     });
     expect(box.run(["start", "app"]).exit).toBe(0);
-  }, 60_000);
+  }, 240_000);
 });

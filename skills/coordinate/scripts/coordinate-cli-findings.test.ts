@@ -97,7 +97,7 @@ eachBackend("coordinate CLI finding add --source", () => {
       "app",
     ]);
     expect([empty.exit, empty.stdout, empty.stderr]).toEqual([1, "", "refused: source is empty\n"]);
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate CLI finding add detail", () => {
@@ -179,7 +179,7 @@ eachBackend("coordinate CLI finding add detail", () => {
     const help = run(["finding", "add", "--help"]);
     expect(help.exit).toBe(0);
     expect(`${help.stdout}\n${help.stderr}`.replace(/\s+/g, " ")).toContain(FINDING_DETAIL_SHAPE);
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate CLI read-only queue and outbox views", () => {
@@ -334,5 +334,5 @@ eachBackend("coordinate CLI read-only queue and outbox views", () => {
       1,
       "refused: HC_TERMINAL_ID is unset: run this in the coordinator terminal\n",
     ]);
-  }, 30_000);
+  }, 120_000);
 });

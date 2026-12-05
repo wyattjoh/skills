@@ -50,6 +50,32 @@ if (!state.hooked) {
   }
 }
 
+// TEMPORARY (Spec #9): CLI tests that spawn `bun` time out under machine load until the coordinate
+// tickets move them in-process. Scale every spawn's own `timeout` option so a slow machine fails
+// on the test timeout rather than a killed child. AGENT-456 removes this with the raised test
+// timeouts in vitest.config.ts.
+const SPAWN_TIMEOUT_SCALE = 6;
+type SpawnFn = (...args: unknown[]) => unknown;
+const scaleTimeout = (options: unknown): unknown => {
+  if (typeof options !== "object" || options === null || Array.isArray(options)) return options;
+  const { timeout } = options as { timeout?: unknown };
+  return typeof timeout === "number"
+    ? { ...options, timeout: timeout * SPAWN_TIMEOUT_SCALE }
+    : options;
+};
+const scaleSpawn =
+  (spawn: SpawnFn): SpawnFn =>
+  (first, second, ...rest) =>
+    Array.isArray(first)
+      ? spawn(first, scaleTimeout(second), ...rest)
+      : spawn(scaleTimeout(first), second, ...rest);
+const bun = Bun as unknown as Record<string, SpawnFn> & { [key: symbol]: boolean };
+if (!bun[Symbol.for("skills.test.spawnScaled")]) {
+  bun[Symbol.for("skills.test.spawnScaled")] = true;
+  bun.spawn = scaleSpawn(bun.spawn);
+  bun.spawnSync = scaleSpawn(bun.spawnSync);
+}
+
 // Fixture helpers (coordinate's `tempDir`) register the dirs they make here; they are removed
 // once the test file ends.
 const fixtureDirs: string[] = [];

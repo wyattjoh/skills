@@ -97,5 +97,5 @@ describe("coordinate CLI on the herdr-doc backend", () => {
       0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
     ]);
     expect(view(herdr)).toEqual(view(files));
-  }, 120_000);
+  }, 480_000);
 });

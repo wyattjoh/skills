@@ -86,7 +86,7 @@ eachBackend("coordinate CLI answer notes", () => {
     const shown = run(["backlog", "show", "--domain", "app"]).stdout;
     expect(shown).toContain("discussion requested");
     expect(shown).toContain("talk more");
-  }, 30_000);
+  }, 120_000);
 });
 
 eachBackend("coordinate CLI Done history", () => {
@@ -126,5 +126,5 @@ eachBackend("coordinate CLI Done history", () => {
 
     const document = JSON.parse(run(["backlog", "show", "--json", "--done", "--domain", "app"]));
     expect(document.items[0].status).toBe("done");
-  }, 30_000);
+  }, 120_000);
 });

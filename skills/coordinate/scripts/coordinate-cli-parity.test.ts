@@ -502,5 +502,5 @@ eachBackend("coordinate CLI parity", () => {
     const shortHelp = run(["start", "-h"]);
     expect(shortHelp.exit).toBe(0);
     expect(shortHelp.stdout).toContain("label this terminal");
-  }, 60_000);
+  }, 240_000);
 });
