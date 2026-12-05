@@ -249,31 +249,51 @@ const jsonResult = (value: JsonObject) => ({
   structuredContent: value,
 });
 
+/**
+ * What a tool call's operation runs with: its environment (Config), `Proc` and `HerdrDocs`.
+ */
+export type McpRuntime = <A, E>(
+  effect: Effect.Effect<A, E, Proc | HerdrDocs>,
+) => Effect.Effect<A, E>;
+
 // Config reads the server's environment as it is at each call, keeping empty values.
-const run = <A, E>(
-  operation: (config: Config) => Effect.Effect<A, E, Proc | HerdrDocs>,
-): Promise<A> =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const config = yield* loadConfig();
-      yield* useStateBackend(config);
-      return yield* operation(config);
-    }).pipe(
+const processRuntime: McpRuntime = (effect) =>
+  Effect.suspend(() =>
+    effect.pipe(
       Effect.provide(HerdrDocs.layer.pipe(Layer.provideMerge(Proc.layer))),
       Effect.provideService(ConfigProvider.ConfigProvider, envProvider({ ...process.env })),
     ),
   );
 
-const runJsonLines = (
-  operation: (config: Config) => Effect.Effect<readonly string[], unknown, Proc | HerdrDocs>,
-): Promise<JsonObject> => run(operation).then(parseJsonObject);
+const run = <A, E>(
+  runtime: McpRuntime,
+  operation: (config: Config) => Effect.Effect<A, E, Proc | HerdrDocs>,
+): Promise<A> =>
+  Effect.runPromise(
+    runtime(
+      Effect.gen(function* () {
+        const config = yield* loadConfig();
+        yield* useStateBackend(config);
+        return yield* operation(config);
+      }),
+    ),
+  );
 
 const now = (): string => new Date().toISOString();
 
 const none = (list: readonly unknown[] | undefined): boolean =>
   list === undefined || list.length === 0;
 
-const createCoordinateMcpServer = (): McpServer => {
+/**
+ * The coordinate MCP server, its tools not yet connected to a transport.
+ * @param runtime What each tool call runs with: the process environment and real `Proc` and
+ * `HerdrDocs` by default.
+ * @returns The server.
+ */
+export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime): McpServer => {
+  const runJsonLines = (
+    operation: (config: Config) => Effect.Effect<readonly string[], unknown, Proc | HerdrDocs>,
+  ): Promise<JsonObject> => run(runtime, operation).then(parseJsonObject);
   const server = new McpServer({ name: "coordinate", version: "0.2.0" });
   const read = { readOnlyHint: true, openWorldHint: false };
   const write = { readOnlyHint: false, openWorldHint: false };

@@ -86,6 +86,23 @@ export const Stdin = Context.Reference<Effect.Effect<string>>("coordinate/Stdin"
 });
 
 /**
+ * Writes one line of the CLI's streamed output (the watch loop's events) to stdout, resolving once
+ * stdout has taken it. Tests replace it to capture the lines.
+ */
+export const StdoutLine = Context.Reference<(line: string) => Promise<void>>(
+  "coordinate/StdoutLine",
+  {
+    defaultValue: () => (line) =>
+      new Promise((complete, reject) => {
+        process.stdout.write(`${line}\n`, (error?: Error | null) => {
+          if (error) reject(error);
+          else complete();
+        });
+      }),
+  },
+);
+
+/**
  * Ends the process from a signal handler, such as a watcher stopping on SIGTERM. Only the entry
  * point provides the real exit; elsewhere it does nothing.
  */

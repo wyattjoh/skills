@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { format } from "node:util";
 import { ConfigProvider, Console, Effect, Layer } from "effect";
 import { runCli } from "../coordinate.ts";
-import { CliExit, envProvider, Stdin } from "./cli-runtime.ts";
+import { CliExit, envProvider, Stdin, StdoutLine } from "./cli-runtime.ts";
 import { type CliResult, stubSpecOf, type StubSpec } from "./fixture.ts";
 import { HerdrDocs } from "./herdr-docs.ts";
 import { fileDocTransport, serveDocFile } from "./herdr-docs-fake.ts";
@@ -134,6 +134,33 @@ export const stubProc = (env: Record<string, string>): Layer.Layer<Proc> => {
 };
 
 /**
+ * `stubProc` with some calls answered first: `override` returns the output for a call it handles,
+ * or undefined to leave the call to the stubs.
+ * @param env An environment `cliEnv` returned.
+ * @param override Answers ahead of the stubs.
+ * @returns The layer.
+ */
+export const stubProcWith = (
+  env: Record<string, string>,
+  override: (argv: readonly string[]) => RunOutput | undefined,
+): Layer.Layer<Proc> =>
+  Layer.merge(
+    Layer.effect(
+      Proc,
+      Effect.gen(function* () {
+        const stubs = yield* Proc;
+        return Proc.of({
+          run: (argv, options) => {
+            const answered = override(argv);
+            return answered === undefined ? stubs.run(argv, options) : Effect.succeed(answered);
+          },
+        });
+      }),
+    ).pipe(Layer.provide(stubProc(env))),
+    Layer.succeed(Platform, "darwin"),
+  );
+
+/**
  * `HerdrDocs` over `cliEnv`'s fake cores file, in this process: the same documents the fixture's
  * `readState` and `writeState` see. Subscriptions are refused, so readers poll.
  * @param env An environment `cliEnv` returned.
@@ -170,6 +197,7 @@ export const cli = (
       Effect.provide(Layer.merge(options.proc ?? stubProc(env), stubDocs(env))),
       Effect.provideService(Console.Console, captured.console),
       Effect.provideService(Stdin, Effect.succeed(options.stdin ?? "")),
+      Effect.provideService(StdoutLine, (line) => Promise.resolve(captured.console.log(line))),
       Effect.provideService(ConfigProvider.ConfigProvider, envProvider(env)),
     );
     return { args, exit, ...captured.output() };

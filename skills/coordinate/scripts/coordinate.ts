@@ -115,6 +115,7 @@ import {
   envVar,
   ProcessExit,
   Stdin,
+  StdoutLine,
   terminalId,
 } from "./lib/cli-runtime.ts";
 import { localMachine } from "./lib/delegate-capacity.ts";
@@ -243,14 +244,6 @@ const execute = <E extends { message: string }>(
       `could not check: ${failure ? `${failure.constructor.name}: ${failure.message}` : Cause.pretty(exit.cause)}`,
     );
     return yield* new CliExit({ code: 2 });
-  });
-
-const writeWatchLine = (line: string): Promise<void> =>
-  new Promise((complete, reject) => {
-    process.stdout.write(`${line}\n`, (error?: Error | null) => {
-      if (error) reject(error);
-      else complete();
-    });
   });
 
 const createWatchTerminalRenderer = (noColor: boolean): ((view: WatchView) => void) => {
@@ -3103,7 +3096,7 @@ const watchCommand = Command.make(
             today: () => new Date().toISOString().slice(0, 10),
             now: () => Date.now(),
             follow: options.follow || options.deliver,
-            emit: writeWatchLine,
+            emit: yield* StdoutLine,
             render: options.deliver
               ? createWatchTerminalRenderer((yield* envVar("NO_COLOR")) !== undefined)
               : undefined,
