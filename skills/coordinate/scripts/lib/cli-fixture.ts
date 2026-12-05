@@ -4,7 +4,7 @@ import { format } from "node:util";
 import { ConfigProvider, Console, Effect, Layer } from "effect";
 import { runCli } from "../coordinate.ts";
 import { CliExit, envProvider, Stdin, StdoutLine } from "./cli-runtime.ts";
-import { type CliResult, stubSpecOf, type StubSpec } from "./fixture.ts";
+import { backendSandbox, type CliResult, stubSpecOf, type StubSpec } from "./fixture.ts";
 import { HerdrDocs } from "./herdr-docs.ts";
 import { fileDocTransport, serveDocFile } from "./herdr-docs-fake.ts";
 import { FAKE_CORE, Platform, Proc, realProc, type RunOutput } from "./proc.ts";
@@ -202,3 +202,21 @@ export const cli = (
     );
     return { args, exit, ...captured.output() };
   });
+
+/**
+ * `backendSandbox` with its commands run in this process through `cli`: `run` and
+ * `startOtherDomain` return the run as an Effect instead of spawning the CLI.
+ * @param made The calling test file's `removeAfterAll` list, which gets each state dir.
+ * @returns A sandbox factory taking what `backendSandbox`'s does.
+ */
+export const inProcessSandbox = (made: string[]) => {
+  const sandbox = backendSandbox(made);
+  return (...setup: Parameters<typeof sandbox>) => {
+    const box = sandbox(...setup);
+    const run = (args: string[], commandEnv: Record<string, string> = box.env) =>
+      cli(args, commandEnv);
+    const startOtherDomain = (domain: "web" | "ops") =>
+      run(["start", domain], { ...box.env, HC_TERMINAL_ID: `t-${domain}` });
+    return { ...box, run, startOtherDomain };
+  };
+};
