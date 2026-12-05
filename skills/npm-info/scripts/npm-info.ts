@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 
 /** Fetches npm package metadata and writes structured JSON for CLI callers. */
-import { Effect, Schema } from "effect";
+import { Console, Effect, Schema } from "effect";
+import { CliExit, runMain } from "./lib/cli.ts";
 
 const FETCH_TIMEOUT_MS = 10_000;
 
@@ -160,20 +161,27 @@ export function fetchPackageInfo(packageName: string): Promise<NpmPackageInfo | 
   return Effect.runPromise(fetchPackageInfoEffect(packageName));
 }
 
-const main = Effect.fn("npmInfo.main")(function* (): Effect.fn.Return<void> {
-  const packageName = Bun.argv.slice(2)[0];
+/**
+ * Runs the npm-info command: prints the package's metadata as JSON, or an error object on stderr.
+ *
+ * @param args - Arguments after the script path.
+ */
+export const run = Effect.fn("npmInfo.run")(function* (
+  args: ReadonlyArray<string>,
+): Effect.fn.Return<void, CliExit> {
+  const packageName = args[0];
   if (!packageName) {
-    console.error(JSON.stringify({ error: "Usage: npm-info.ts <package-name>", package: "" }));
-    process.exitCode = 1;
-    return;
+    yield* Console.error(
+      JSON.stringify({ error: "Usage: npm-info.ts <package-name>", package: "" }),
+    );
+    return yield* new CliExit({ code: 1 });
   }
   const result = yield* fetchPackageInfoEffect(packageName);
   if ("error" in result) {
-    console.error(JSON.stringify(result));
-    process.exitCode = 1;
-    return;
+    yield* Console.error(JSON.stringify(result));
+    return yield* new CliExit({ code: 1 });
   }
-  console.log(JSON.stringify(result, null, 2));
+  yield* Console.log(JSON.stringify(result, null, 2));
 });
 
-if (import.meta.main) Effect.runPromise(main());
+if (import.meta.main) await runMain(run(Bun.argv.slice(2)));

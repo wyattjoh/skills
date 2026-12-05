@@ -3,7 +3,8 @@
 import { mkdir } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { join } from "node:path";
-import { Effect, Schema } from "effect";
+import { Config, Console, Effect, Option, Schema } from "effect";
+import { CliExit, runMain } from "./lib/cli.ts";
 
 const OPENROUTER_IMAGES_URL = "https://openrouter.ai/api/v1/images";
 
@@ -230,48 +231,51 @@ Environment (validated and injected by varlock):
   OPENROUTER_MODEL    Required OpenRouter image model
 `;
 
-const main = Effect.fn("iconGen.main")(function* (): Effect.fn.Return<void, IconGenerationError> {
-  const options = parseCli(Bun.argv.slice(2));
-  if (options.help) {
-    console.log(HELP_TEXT.trim());
-    return;
-  }
+const fail = (message: string) => new IconGenerationError({ message });
 
-  if (!options.prompt) {
-    throw new Error("--prompt is required");
-  }
-  if (!options.outputDirectory) {
-    throw new Error("--output-dir is required");
-  }
+/** Reads a required setting from the environment; empty counts as missing. */
+const requiredEnv = (name: string) =>
+  Config.option(Config.String(name)).pipe(
+    Effect.orDie,
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.fail(fail(`${name} is required; run this script through varlock`)),
+        onSome: Effect.succeed,
+      }),
+    ),
+  );
 
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) {
-    throw new Error("OPENROUTER_API_KEY is required; run this script through varlock");
-  }
+/**
+ * Runs the icon generator command: prints each generated path, or `Error: <message>` and exits 1.
+ *
+ * @param args - Arguments after the script path.
+ * @param fetchImplementation - The fetch used for OpenRouter requests.
+ */
+export const run = Effect.fn("iconGen.run")(
+  function* (args: string[], fetchImplementation: GenerateOptions["fetchImplementation"] = fetch) {
+    const options = yield* Effect.try({
+      try: () => parseCli(args),
+      catch: (cause) => fail(cause instanceof Error ? cause.message : String(cause)),
+    });
+    if (options.help) return yield* Console.log(HELP_TEXT.trim());
 
-  const model = process.env.OPENROUTER_MODEL;
-  if (!model) {
-    throw new Error("OPENROUTER_MODEL is required; run this script through varlock");
-  }
+    if (!options.prompt) return yield* fail("--prompt is required");
+    if (!options.outputDirectory) return yield* fail("--output-dir is required");
 
-  const paths = yield* generateIconsEffect({
-    apiKey,
-    model,
-    prompt: options.prompt,
-    outputDirectory: options.outputDirectory,
-    count: options.count,
-    fetchImplementation: fetch,
-  });
+    const paths = yield* generateIconsEffect({
+      apiKey: yield* requiredEnv("OPENROUTER_API_KEY"),
+      model: yield* requiredEnv("OPENROUTER_MODEL"),
+      prompt: options.prompt,
+      outputDirectory: options.outputDirectory,
+      count: options.count,
+      fetchImplementation,
+    });
 
-  for (const path of paths) {
-    console.log(path);
-  }
-});
+    for (const path of paths) yield* Console.log(path);
+  },
+  Effect.catchTag("IconGenerationError", (error) =>
+    Console.error(`Error: ${error.message}`).pipe(Effect.andThen(new CliExit({ code: 1 }))),
+  ),
+);
 
-if (import.meta.main) {
-  Effect.runPromise(main()).catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`Error: ${message}`);
-    process.exitCode = 1;
-  });
-}
+if (import.meta.main) await runMain(run(Bun.argv.slice(2)));

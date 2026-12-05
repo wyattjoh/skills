@@ -1,8 +1,16 @@
 import { afterAll, describe, expect, it as test } from "vitest";
+import { it } from "@effect/vitest";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Effect } from "effect";
+import { join } from "node:path";
+import { runCli } from "./lib/cli-testing.ts";
 import {
   createValidationReport,
   extractMermaidBlocks,
+  InputFiles,
+  InputReadError,
+  run,
+  Stdin,
   validateContent,
   validateMermaid,
   type ValidationReport,
@@ -27,30 +35,17 @@ async function validateFixture(name: string) {
   return validateContent(await Bun.file(`${TESTDATA_DIRECTORY}/${name}`).text(), path);
 }
 
-async function runValidator(paths: string[]): Promise<{
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-  report: ValidationReport;
-}> {
-  const child = Bun.spawn([process.execPath, VALIDATE_SCRIPT, ...paths], {
-    cwd: import.meta.dirname,
-    stdout: "pipe",
-    stderr: "pipe",
+/** Reads input paths relative to this directory, as a run from here would. */
+const readFromScripts = (path: string) =>
+  Effect.tryPromise({
+    try: () => Bun.file(join(import.meta.dirname, path)).text(),
+    catch: (cause) => new InputReadError({ path, cause }),
   });
-  const [exitCode, stdout, stderr] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ]);
 
-  return {
-    exitCode,
-    stdout,
-    stderr,
-    report: JSON.parse(stdout) as ValidationReport,
-  };
-}
+const runValidator = (args: string[]) =>
+  runCli(run(args).pipe(Effect.provideService(InputFiles, readFromScripts))).pipe(
+    Effect.map((result) => ({ ...result, report: JSON.parse(result.stdout) as ValidationReport })),
+  );
 
 describe("extractMermaidBlocks", () => {
   test("extracts fenced diagrams with source line numbers", () => {
@@ -249,26 +244,90 @@ describe("Markdown fixtures", () => {
 });
 
 describe("validate CLI fixtures", () => {
-  test("snapshots structured output for valid and diagram-free Markdown files", async () => {
-    const result = await runValidator([
-      "testdata/valid-mixed.md",
-      "testdata/no-mermaid.md",
-      "testdata/empty.md",
-    ]);
+  it.effect("snapshots structured output for valid and diagram-free Markdown files", () =>
+    Effect.gen(function* () {
+      const result = yield* runValidator([
+        "testdata/valid-mixed.md",
+        "testdata/no-mermaid.md",
+        "testdata/empty.md",
+      ]);
 
-    expect(result.exitCode).toBe(0);
-    expect(result.stderr).toBe("");
-    expect(result.report).toMatchSnapshot();
-  });
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(result.report).toMatchSnapshot();
+    }),
+  );
 
-  test("snapshots structured output and exit code for invalid Markdown files", async () => {
-    const result = await runValidator([
-      "testdata/invalid-multiple.md",
-      "testdata/empty-mermaid.md",
-    ]);
+  it.effect("snapshots structured output and exit code for invalid Markdown files", () =>
+    Effect.gen(function* () {
+      const result = yield* runValidator([
+        "testdata/invalid-multiple.md",
+        "testdata/empty-mermaid.md",
+      ]);
 
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toBe("");
-    expect(result.report).toMatchSnapshot();
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toBe("");
+      expect(result.report).toMatchSnapshot();
+    }),
+  );
+
+  it.effect("validates Mermaid source piped on stdin", () =>
+    Effect.gen(function* () {
+      const result = yield* runCli(
+        run([]).pipe(Effect.provideService(Stdin, Effect.succeed("flowchart TD\n  A --> B\n"))),
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(JSON.parse(result.stdout)).toEqual({
+        valid: true,
+        files: [
+          {
+            path: "<stdin>",
+            sourceType: "mermaid",
+            valid: true,
+            diagrams: [
+              { index: 1, startLine: 1, endLine: 2, valid: true, diagramType: "flowchart-v2" },
+            ],
+          },
+        ],
+        errors: [],
+      });
+    }),
+  );
+
+  it.effect("reports an unreadable input file and exits 1", () =>
+    Effect.gen(function* () {
+      const result = yield* runValidator(["testdata/missing.md"]);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.report.files).toEqual([]);
+      expect(
+        result.report.errors.map(({ path, diagram, line }) => ({ path, diagram, line })),
+      ).toEqual([{ path: "testdata/missing.md", diagram: 0, line: 0 }]);
+    }),
+  );
+
+  test("the entry point prints the report for files named on the command line", () => {
+    const child = Bun.spawnSync([process.execPath, VALIDATE_SCRIPT, "testdata/empty.md"], {
+      cwd: import.meta.dirname,
+      env: process.env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(child.exitCode).toBe(0);
+    expect(child.stderr.toString()).toBe("");
+    expect(child.stdout.toString()).toBe(
+      `${JSON.stringify(
+        {
+          valid: true,
+          files: [{ path: "testdata/empty.md", sourceType: "markdown", valid: true, diagrams: [] }],
+          errors: [],
+        },
+        null,
+        2,
+      )}\n`,
+    );
   });
 });

@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 
-import { createValidationReport, validateContent } from "./validate.ts";
+import { Console, Context, Effect } from "effect";
+import { CliExit, runMain } from "./lib/cli.ts";
+import { createValidationReport, Stdin, validateContent } from "./validate.ts";
 
 /**
  * Mermaid diagram renderer -- reads mermaid code from stdin, generates an
@@ -92,7 +94,30 @@ export function generateHtml(mermaidCode: string, options?: { theme?: Theme }): 
 </html>`;
 }
 
-function parseArgs(args: string[]): { theme: Theme; open: boolean } {
+/**
+ * Saves a rendered page and opens it in the browser.
+ */
+export const Preview = Context.Reference<{
+  save: (html: string) => Effect.Effect<string>;
+  open: (path: string) => Effect.Effect<void>;
+}>("mermaid/Preview", {
+  defaultValue: () => ({
+    save: (html) =>
+      Effect.promise(async () => {
+        const filepath = `/tmp/mermaid-${crypto.randomUUID()}.html`;
+        await Bun.write(filepath, html);
+        return filepath;
+      }),
+    open: (path) =>
+      Effect.sync(() => {
+        Bun.spawn(["open", path]);
+      }),
+  }),
+});
+
+const parseArgs = Effect.fn("mermaidRender.parseArgs")(function* (
+  args: string[],
+): Effect.fn.Return<{ theme: Theme; open: boolean }, CliExit> {
   let theme: Theme = "default";
   let open = true;
 
@@ -100,8 +125,8 @@ function parseArgs(args: string[]): { theme: Theme; open: boolean } {
     if (args[i] === "--theme" && i + 1 < args.length) {
       const value = args[i + 1];
       if (!VALID_THEMES.includes(value as Theme)) {
-        console.error(`Invalid theme "${value}". Valid themes: ${VALID_THEMES.join(", ")}`);
-        process.exit(1);
+        yield* Console.error(`Invalid theme "${value}". Valid themes: ${VALID_THEMES.join(", ")}`);
+        return yield* new CliExit({ code: 1 });
       }
       theme = value as Theme;
       i++;
@@ -111,38 +136,37 @@ function parseArgs(args: string[]): { theme: Theme; open: boolean } {
   }
 
   return { theme, open };
-}
+});
 
-async function main(): Promise<void> {
-  const { theme, open } = parseArgs(Bun.argv.slice(2));
+/**
+ * Runs the renderer: validates the Mermaid source on stdin, saves the page, prints its path and opens it.
+ *
+ * @param args - Arguments after the script path.
+ */
+export const run = Effect.fn("mermaidRender.run")(function* (
+  args: string[],
+): Effect.fn.Return<void, CliExit> {
+  const { theme, open } = yield* parseArgs(args);
 
   // Read mermaid code from stdin
-  const code = (await Bun.stdin.text()).trim();
+  const code = (yield* Effect.orDie(Effect.flatten(Stdin))).trim();
 
   if (!code) {
-    console.error("Error: no mermaid code provided on stdin");
-    process.exit(1);
+    yield* Console.error("Error: no mermaid code provided on stdin");
+    return yield* new CliExit({ code: 1 });
   }
 
-  const validation = await validateContent(code);
+  const validation = yield* Effect.promise(() => validateContent(code));
   if (!validation.valid) {
-    console.error(JSON.stringify(createValidationReport([validation]), null, 2));
-    process.exitCode = 1;
-    return;
+    yield* Console.error(JSON.stringify(createValidationReport([validation]), null, 2));
+    return yield* new CliExit({ code: 1 });
   }
 
-  const html = generateHtml(code, { theme });
-  const filename = `mermaid-${crypto.randomUUID()}.html`;
-  const filepath = `/tmp/${filename}`;
+  const preview = yield* Preview;
+  const filepath = yield* preview.save(generateHtml(code, { theme }));
+  yield* Console.log(filepath);
 
-  await Bun.write(filepath, html);
-  console.log(filepath);
+  if (open) yield* preview.open(filepath);
+});
 
-  if (open) {
-    Bun.spawn(["open", filepath]);
-  }
-}
-
-if (import.meta.main) {
-  main();
-}
+if (import.meta.main) await runMain(run(Bun.argv.slice(2)));

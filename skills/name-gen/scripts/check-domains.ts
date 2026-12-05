@@ -2,7 +2,8 @@
 
 /** Checks domain availability through IANA RDAP servers. */
 import { parseArgs } from "node:util";
-import { Effect, Schema, type Scope } from "effect";
+import { Console, Effect, Schema, type Scope } from "effect";
+import { CliExit, runMain } from "./lib/cli.ts";
 
 export interface CliOptions {
   names: string[];
@@ -45,9 +46,7 @@ Examples:
 `;
 
 /** Prints command help without performing network work. */
-export function showHelp(): void {
-  console.log(HELP_TEXT);
-}
+export const showHelp = (): Effect.Effect<void> => Console.log(HELP_TEXT);
 /** Parses command-line domain names and flags. */
 export function parseCli(args: string[]): CliOptions {
   const { values, positionals } = parseArgs({
@@ -214,24 +213,28 @@ export function formatTable(results: DomainCheckResult[]): string {
   ].join("\n");
 }
 /** Prints formatted results. */
-export function printResults(results: DomainCheckResult[], asJson: boolean): void {
-  console.log(asJson ? formatJson(results) : formatTable(results));
-}
+export const printResults = (results: DomainCheckResult[], asJson: boolean): Effect.Effect<void> =>
+  Console.log(asJson ? formatJson(results) : formatTable(results));
 
-const main = Effect.fn("checkDomains.main")(function* (): Effect.fn.Return<void, BootstrapError> {
-  const options = parseCli(Bun.argv.slice(2));
-  if (options.help) return showHelp();
+/**
+ * Runs the domain checker command.
+ *
+ * @param args - Arguments after the script path.
+ */
+export const run = Effect.fn("checkDomains.run")(function* (
+  args: string[],
+): Effect.fn.Return<void, BootstrapError | CliExit> {
+  const options = parseCli(args);
+  if (options.help) return yield* showHelp();
   if (options.names.length === 0) {
-    console.error("Error: At least one domain name is required.");
-    console.error("Run with --help for usage information.");
-    process.exitCode = 1;
-    return;
+    yield* Console.error("Error: At least one domain name is required.");
+    yield* Console.error("Run with --help for usage information.");
+    return yield* new CliExit({ code: 1 });
   }
   if (options.tlds.length === 0) {
-    console.error("Error: At least one TLD is required.");
-    process.exitCode = 1;
-    return;
+    yield* Console.error("Error: At least one TLD is required.");
+    return yield* new CliExit({ code: 1 });
   }
-  printResults(yield* checkBatchEffect(options.names, options.tlds), options.json);
+  yield* printResults(yield* checkBatchEffect(options.names, options.tlds), options.json);
 });
-if (import.meta.main) Effect.runPromise(main());
+if (import.meta.main) await runMain(run(Bun.argv.slice(2)));

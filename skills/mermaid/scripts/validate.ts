@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { Data, Effect } from "effect";
+import { Console, Context, Data, Effect } from "effect";
+import { CliExit, runMain } from "./lib/cli.ts";
 
 type Mermaid = (typeof import("mermaid"))["default"];
 
@@ -86,10 +87,37 @@ type ExtractedDiagram = {
   endLine: number;
 };
 
-class InputReadError extends Data.TaggedError("InputReadError")<{
+/**
+ * An input file or stdin could not be read.
+ */
+export class InputReadError extends Data.TaggedError("InputReadError")<{
   path: string;
   cause: unknown;
 }> {}
+
+/**
+ * Reads the text piped on stdin.
+ */
+export const Stdin = Context.Reference<Effect.Effect<string, InputReadError>>("mermaid/Stdin", {
+  defaultValue: () =>
+    Effect.tryPromise({
+      try: () => Bun.stdin.text(),
+      catch: (cause) => new InputReadError({ path: "<stdin>", cause }),
+    }),
+});
+
+/**
+ * Reads an input file named on the command line.
+ */
+export const InputFiles = Context.Reference<
+  (path: string) => Effect.Effect<string, InputReadError>
+>("mermaid/InputFiles", {
+  defaultValue: () => (path) =>
+    Effect.tryPromise({
+      try: () => Bun.file(path).text(),
+      catch: (cause) => new InputReadError({ path, cause }),
+    }),
+});
 
 /**
  * Extract Mermaid fenced code blocks from Markdown.
@@ -249,19 +277,11 @@ export function createValidationReport(files: FileValidation[]): ValidationRepor
   };
 }
 
-function readInput(path: string): Effect.Effect<string, InputReadError> {
-  return Effect.tryPromise({
-    try: () => Bun.file(path).text(),
-    catch: (cause) => new InputReadError({ path, cause }),
-  });
-}
+const readInput = (path: string) => InputFiles.use((read) => read(path));
 
 function program(args: string[]): Effect.Effect<ValidationReport, InputReadError> {
   if (args.length === 0) {
-    return Effect.tryPromise({
-      try: () => Bun.stdin.text(),
-      catch: (cause) => new InputReadError({ path: "<stdin>", cause }),
-    }).pipe(
+    return Effect.flatten(Stdin).pipe(
       Effect.flatMap((content) => Effect.promise(() => validateContent(content))),
       Effect.map((file) => createValidationReport([file])),
     );
@@ -274,31 +294,34 @@ function program(args: string[]): Effect.Effect<ValidationReport, InputReadError
   ).pipe(Effect.map(createValidationReport));
 }
 
-async function main(): Promise<void> {
-  const report = await Effect.runPromise(
-    program(Bun.argv.slice(2)).pipe(
-      Effect.catchTag("InputReadError", (error) =>
-        Effect.succeed<ValidationReport>({
-          valid: false,
-          files: [],
-          errors: [
-            {
-              path: error.path,
-              diagram: 0,
-              line: 0,
-              column: undefined,
-              message: errorMessage(error.cause),
-            },
-          ],
-        }),
-      ),
+/**
+ * Runs the validator: prints the JSON report, and exits 1 when any diagram or input is invalid.
+ *
+ * @param args - Files to validate; stdin when empty.
+ */
+export const run = Effect.fn("mermaidValidate.run")(function* (
+  args: string[],
+): Effect.fn.Return<void, CliExit> {
+  const report = yield* program(args).pipe(
+    Effect.catchTag("InputReadError", (error) =>
+      Effect.succeed<ValidationReport>({
+        valid: false,
+        files: [],
+        errors: [
+          {
+            path: error.path,
+            diagram: 0,
+            line: 0,
+            column: undefined,
+            message: errorMessage(error.cause),
+          },
+        ],
+      }),
     ),
   );
 
-  console.log(JSON.stringify(report, null, 2));
-  process.exitCode = report.valid ? 0 : 1;
-}
+  yield* Console.log(JSON.stringify(report, null, 2));
+  if (!report.valid) return yield* new CliExit({ code: 1 });
+});
 
-if (import.meta.main) {
-  await main();
-}
+if (import.meta.main) await runMain(run(Bun.argv.slice(2)));

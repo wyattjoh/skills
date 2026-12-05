@@ -11,7 +11,8 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { Effect, Schema } from "effect";
+import { Console, Context, Effect, Schema } from "effect";
+import { CliExit, runMain } from "./lib/cli.ts";
 
 // ---------------------------------------------------------------- schema
 
@@ -252,25 +253,32 @@ const readJson = (path: string) =>
       new BuildIoError({ message: `cannot read ${path}: ${ioError(cause).message}` }),
   });
 
-const openPage = (path: string) =>
-  Effect.try({
-    try: () => {
-      const opener =
-        process.platform === "darwin"
-          ? "open"
-          : process.platform === "win32"
-            ? "start"
-            : "xdg-open";
-      const result = Bun.spawnSync([opener, path], { stdout: "ignore", stderr: "ignore" });
-      if (!result.success) throw new Error(`${opener} exited ${result.exitCode}`);
-    },
-    catch: ioError,
-  });
+/**
+ * Opens a built page in the platform's default viewer.
+ */
+export const Opener = Context.Reference<(path: string) => Effect.Effect<void, BuildIoError>>(
+  "network-topology/Opener",
+  {
+    defaultValue: () => (path) =>
+      Effect.try({
+        try: () => {
+          const opener =
+            process.platform === "darwin"
+              ? "open"
+              : process.platform === "win32"
+                ? "start"
+                : "xdg-open";
+          const result = Bun.spawnSync([opener, path], { stdout: "ignore", stderr: "ignore" });
+          if (!result.success) throw new Error(`${opener} exited ${result.exitCode}`);
+        },
+        catch: ioError,
+      }),
+  },
+);
 
 const usage = "usage: bun build.ts <topology.json> [--out page.html] [--open]";
 
-const main = Effect.gen(function* () {
-  const args = process.argv.slice(2);
+const build = Effect.fn("buildTopology")(function* (args: ReadonlyArray<string>) {
   const outAt = args.indexOf("--out");
   const out = outAt >= 0 ? args[outAt + 1] : undefined;
   const input = args.find((a, i) => !a.startsWith("--") && (outAt < 0 || i !== outAt + 1));
@@ -284,30 +292,33 @@ const main = Effect.gen(function* () {
 
   const raw = yield* readJson(inPath);
   const page = yield* buildPage(raw, readFileSync(tplPath, "utf8"));
-  for (const w of page.warnings) console.warn(`\x1b[33mwarn\x1b[0m   ${w}`);
+  for (const w of page.warnings) yield* Console.warn(`\x1b[33mwarn\x1b[0m   ${w}`);
   yield* Effect.try({ try: () => writeFileSync(outPath, page.html), catch: ioError });
-  console.log(`\x1b[32mpage\x1b[0m   ${outPath}`);
-  if (args.includes("--open")) yield* openPage(outPath);
+  yield* Console.log(`\x1b[32mpage\x1b[0m   ${outPath}`);
+  if (args.includes("--open")) yield* (yield* Opener)(outPath);
 });
 
-if (import.meta.main) {
-  Effect.runSync(
-    main.pipe(
-      Effect.catchTags({
-        TopologyError: (e) =>
-          Effect.sync(() => {
-            console.error(
-              `\x1b[31merror\x1b[0m  topology file has ${e.problems.length} problem(s):`,
-            );
-            for (const p of e.problems) console.error(`  - ${p}`);
-            process.exit(1);
-          }),
-        BuildIoError: (e) =>
-          Effect.sync(() => {
-            console.error(`\x1b[31merror\x1b[0m  ${e.message}`);
-            process.exit(1);
-          }),
-      }),
-    ),
+/**
+ * Runs the build command: writes the page and prints its path, or lists every problem and exits 1.
+ *
+ * @param args - Arguments after the script path.
+ */
+export const run = (args: ReadonlyArray<string>): Effect.Effect<void, CliExit> =>
+  build(args).pipe(
+    Effect.catchTags({
+      TopologyError: (e) =>
+        Effect.gen(function* () {
+          yield* Console.error(
+            `\x1b[31merror\x1b[0m  topology file has ${e.problems.length} problem(s):`,
+          );
+          for (const p of e.problems) yield* Console.error(`  - ${p}`);
+          return yield* new CliExit({ code: 1 });
+        }),
+      BuildIoError: (e) =>
+        Console.error(`\x1b[31merror\x1b[0m  ${e.message}`).pipe(
+          Effect.andThen(new CliExit({ code: 1 })),
+        ),
+    }),
   );
-}
+
+if (import.meta.main) await runMain(run(process.argv.slice(2)));

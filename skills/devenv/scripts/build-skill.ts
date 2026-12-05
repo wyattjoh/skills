@@ -22,20 +22,20 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { Effect, Schema } from "effect";
+import { Console, Context, Effect, Schema } from "effect";
+import { CliExit, runMain } from "./lib/cli.ts";
 
-const SKILL = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
-const REFS = join(SKILL, "references");
-const CACHE = join(SKILL, ".cache");
+/**
+ * The skill directory the corpus is built into: this script's skill unless a test points it elsewhere.
+ */
+export const SkillRoot = Context.Reference<string>("devenv/SkillRoot", {
+  defaultValue: () => new URL("..", import.meta.url).pathname.replace(/\/$/, ""),
+});
 
 const LLMS_URL = "https://devenv.sh/llms-full.txt";
 const TREE_URL = "https://api.github.com/repos/cachix/devenv/git/trees/main?recursive=1";
 const DOCS_PREFIX = "docs/src/content/docs/";
 const SITE = "https://devenv.sh";
-
-const argv = new Set(process.argv.slice(2));
-const CHECK = argv.has("--check");
-const OFFLINE = argv.has("--offline");
 
 /**
  * An expected failure while loading upstream documentation or writing artifacts.
@@ -155,11 +155,17 @@ const SUBHEADINGS = new Set(["Highlights", "Bug fixes"]);
  *
  * @param url - Upstream document URL.
  * @param cacheFile - Relative cache filename for successful responses.
+ * @param offline - Read the cache instead of the network.
  * @returns An Effect yielding the document text with cancelable, bounded I/O.
  */
-export const fetchText = Effect.fn("devenv.fetchText")(function* (url: string, cacheFile: string) {
+export const fetchText = Effect.fn("devenv.fetchText")(function* (
+  url: string,
+  cacheFile: string,
+  offline = false,
+) {
+  const CACHE = join(yield* SkillRoot, ".cache");
   const cached = join(CACHE, cacheFile);
-  if (OFFLINE) {
+  if (offline) {
     if (!existsSync(cached)) {
       return yield* new BuildError({
         operation: "build",
@@ -317,9 +323,17 @@ function clean(body: string[]): string {
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-const program = Effect.gen(function* () {
-  const src = yield* fetchText(LLMS_URL, "llms-full.txt");
-  const treeJson = yield* fetchText(TREE_URL, "tree.json");
+const build = Effect.fn("devenv.build")(function* ({
+  CHECK,
+  OFFLINE,
+}: {
+  CHECK: boolean;
+  OFFLINE: boolean;
+}) {
+  const SKILL = yield* SkillRoot;
+  const REFS = join(SKILL, "references");
+  const src = yield* fetchText(LLMS_URL, "llms-full.txt", OFFLINE);
+  const treeJson = yield* fetchText(TREE_URL, "tree.json", OFFLINE);
 
   const lines = src.split("\n");
   const docPaths = yield* Effect.try({
@@ -333,7 +347,7 @@ const program = Effect.gen(function* () {
 
   // --- validation: the two sources must describe the same set of pages --------
   if (sections.length !== docPaths.length) {
-    console.error(
+    yield* Console.error(
       `\n  ERROR  alignment failed: ${sections.length} parsed sections vs ` +
         `${docPaths.length} upstream docs.\n` +
         `  Upstream restructured, or a new heading quirk appeared.\n` +
@@ -347,7 +361,7 @@ const program = Effect.gen(function* () {
         .pop();
       const got = sections[i].title.toLowerCase().replace(/[^a-z0-9]/g, "");
       if (want!.replace(/[^a-z0-9]/g, "") !== got) {
-        console.error(`    #${i}  ${docPaths[i]}  <->  "${sections[i].title}"`);
+        yield* Console.error(`    #${i}  ${docPaths[i]}  <->  "${sections[i].title}"`);
         break;
       }
     }
@@ -461,11 +475,11 @@ const program = Effect.gen(function* () {
       stale.push("references/manifest.json");
     }
     if (stale.length) {
-      console.error(`stale (${stale.length}):\n  ${stale.slice(0, 40).join("\n  ")}`);
-      process.exit(1);
+      yield* Console.error(`stale (${stale.length}):\n  ${stale.slice(0, 40).join("\n  ")}`);
+      return yield* new CliExit({ code: 1 });
     }
-    console.log(`up to date: ${entries.length} reference files`);
-    process.exit(0);
+    yield* Console.log(`up to date: ${entries.length} reference files`);
+    return;
   }
 
   // Remove only generated files; INDEX.md and SKILL.md are hand-authored.
@@ -496,12 +510,12 @@ const program = Effect.gen(function* () {
   const srcKB = Buffer.byteLength(src) / 1024;
   const outKB = entries.reduce((t, e) => t + e.bytes, 0) / 1024;
 
-  console.log(`\n${entries.length} reference files from ${srcKB.toFixed(0)} KB upstream`);
-  console.log(
+  yield* Console.log(`\n${entries.length} reference files from ${srcKB.toFixed(0)} KB upstream`);
+  yield* Console.log(
     `slug agreement ${(ratio * 100).toFixed(1)}%  |  noise removed ${((1 - outKB / srcKB) * 100).toFixed(1)}%\n`,
   );
   for (const [a, n] of [...byArea].toSorted((x, y) => y[1] - x[1])) {
-    console.log(`  ${a.padEnd(18)}${String(n).padStart(4)}`);
+    yield* Console.log(`  ${a.padEnd(18)}${String(n).padStart(4)}`);
   }
 
   // Drift: SKILL.md references a file that no longer exists, or new topics
@@ -517,14 +531,14 @@ const program = Effect.gen(function* () {
       (e) => e.slug !== "_overview" && e.area !== "history" && !skill.includes(e.slug),
     );
     if (broken.length) {
-      console.log(`\n  SKILL.md references ${broken.length} missing file(s):`);
-      console.log(`    ${[...new Set(broken)].join(", ")}`);
+      yield* Console.log(`\n  SKILL.md references ${broken.length} missing file(s):`);
+      yield* Console.log(`    ${[...new Set(broken)].join(", ")}`);
     }
     if (unmentioned.length) {
-      console.log(`\n  ${unmentioned.length} topic(s) not mentioned in SKILL.md:`);
-      console.log(`    ${unmentioned.map((e) => `${e.area}/${e.slug}`).join(", ")}`);
+      yield* Console.log(`\n  ${unmentioned.length} topic(s) not mentioned in SKILL.md:`);
+      yield* Console.log(`    ${unmentioned.map((e) => `${e.area}/${e.slug}`).join(", ")}`);
     }
-    if (!broken.length && !unmentioned.length) console.log("\n  SKILL.md in sync.");
+    if (!broken.length && !unmentioned.length) yield* Console.log("\n  SKILL.md in sync.");
   }
 
   // Hand-authored INDEX.md files link into the generated corpus by relative
@@ -539,37 +553,37 @@ const program = Effect.gen(function* () {
       .filter((rel) => !existsSync(join(REFS, area, rel)));
     if (missing.length) {
       indexBroken += missing.length;
-      console.log(`\n  ${area}/INDEX.md has ${missing.length} broken link(s):`);
-      console.log(`    ${[...new Set(missing)].slice(0, 12).join(", ")}`);
+      yield* Console.log(`\n  ${area}/INDEX.md has ${missing.length} broken link(s):`);
+      yield* Console.log(`    ${[...new Set(missing)].slice(0, 12).join(", ")}`);
     }
   }
-  if (!indexBroken) console.log("  All INDEX.md links resolve.");
+  if (!indexBroken) yield* Console.log("  All INDEX.md links resolve.");
   if (newRootPages.length) {
-    console.log(`\n  New upstream root pages (defaulted to guides/, add to ROOT_AREA):`);
-    console.log(`    ${newRootPages.join(", ")}`);
+    yield* Console.log(`\n  New upstream root pages (defaulted to guides/, add to ROOT_AREA):`);
+    yield* Console.log(`    ${newRootPages.join(", ")}`);
   }
   if (unknownDirs.size) {
-    console.log(`\n  New upstream directories (add to DIR_AREA):`);
-    console.log(`    ${[...unknownDirs].join(", ")}`);
+    yield* Console.log(`\n  New upstream directories (add to DIR_AREA):`);
+    yield* Console.log(`    ${[...unknownDirs].join(", ")}`);
   }
-  console.log();
+  yield* Console.log();
 });
 
-if (import.meta.main) {
-  Effect.runPromise(program).catch((error) => {
-    if (error instanceof BuildError && error.operation === "alignment") {
-      process.exitCode = 1;
-      return;
-    }
-    if (error instanceof BuildError) {
-      const message =
-        error.operation === "build"
-          ? String(error.cause)
-          : `${error.operation}: ${String(error.cause)}`;
-      console.error(`\n  ERROR  ${message}\n`);
-    } else {
-      console.error(error);
-    }
-    process.exitCode = 1;
-  });
-}
+/**
+ * Runs the build command: rebuilds the corpus, or with --check reports stale files and exits 1.
+ *
+ * @param args - Arguments after the script path.
+ */
+export const run = (args: ReadonlyArray<string>): Effect.Effect<void, CliExit> =>
+  build({ CHECK: args.includes("--check"), OFFLINE: args.includes("--offline") }).pipe(
+    Effect.catchTag("BuildError", (error) =>
+      // An alignment failure has already printed its own report.
+      error.operation === "alignment"
+        ? new CliExit({ code: 1 })
+        : Console.error(
+            `\n  ERROR  ${error.operation === "build" ? String(error.cause) : `${error.operation}: ${String(error.cause)}`}\n`,
+          ).pipe(Effect.andThen(new CliExit({ code: 1 }))),
+    ),
+  );
+
+if (import.meta.main) await runMain(run(process.argv.slice(2)));

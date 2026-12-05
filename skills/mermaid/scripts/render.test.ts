@@ -1,5 +1,37 @@
-import { describe, it as test, expect } from "vitest";
-import { generateHtml } from "./render.ts";
+import { afterAll, describe, it as test, expect } from "vitest";
+import { it } from "@effect/vitest";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Effect } from "effect";
+import { join } from "node:path";
+import { runCli } from "./lib/cli-testing.ts";
+import { generateHtml, Preview, run } from "./render.ts";
+import { Stdin } from "./validate.ts";
+
+const RENDER = join(import.meta.dirname, "render.ts");
+
+// Validation registers happy-dom's browser globals process-wide; see validate.test.ts.
+afterAll(async () => {
+  if (GlobalRegistrator.isRegistered) {
+    await GlobalRegistrator.unregister();
+  }
+});
+
+/** Runs the renderer with `code` on stdin, recording saved pages and opened paths. */
+const render = (args: string[], code: string) => {
+  const saved: string[] = [];
+  const opened: string[] = [];
+  const preview = {
+    save: (html: string) =>
+      Effect.sync(() => (saved.push(html), `/fake/page-${saved.length}.html`)),
+    open: (path: string) => Effect.sync(() => void opened.push(path)),
+  };
+  return runCli(
+    run(args).pipe(
+      Effect.provideService(Stdin, Effect.succeed(code)),
+      Effect.provideService(Preview, preview),
+    ),
+  ).pipe(Effect.map((result) => ({ ...result, saved, opened })));
+};
 
 describe("generateHtml", () => {
   test("produces valid HTML structure", () => {
@@ -60,5 +92,73 @@ describe("generateHtml", () => {
 
     expect(html).toContain('theme: "default"');
     expect(html).toContain("background: #ffffff");
+  });
+});
+
+describe("render CLI", () => {
+  it.effect("saves the page, prints its path and opens it", () =>
+    Effect.gen(function* () {
+      const result = yield* render(["--theme", "dark"], "flowchart TD\n  A --> B\n");
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toBe("/fake/page-1.html\n");
+      expect(result.stderr).toBe("");
+      expect(result.saved).toEqual([generateHtml("flowchart TD\n  A --> B", { theme: "dark" })]);
+      expect(result.opened).toEqual(["/fake/page-1.html"]);
+    }),
+  );
+
+  it.effect("does not open the page with --no-open", () =>
+    Effect.gen(function* () {
+      const result = yield* render(["--no-open"], "flowchart TD\n  A --> B");
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toBe("/fake/page-1.html\n");
+      expect(result.opened).toEqual([]);
+    }),
+  );
+
+  it.effect("prints the validation report and exits 1 for invalid source", () =>
+    Effect.gen(function* () {
+      const result = yield* render([], "flowchart TD\n  A -->");
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.saved).toEqual([]);
+      const report = JSON.parse(result.stderr);
+      expect(report.valid).toBe(false);
+      expect(
+        report.errors.map(({ path, line }: { path: string; line: number }) => ({ path, line })),
+      ).toEqual([{ path: "<stdin>", line: 3 }]);
+    }),
+  );
+
+  it.effect("exits 1 when stdin is empty", () =>
+    Effect.gen(function* () {
+      const result = yield* render([], "  \n");
+
+      expect(result).toEqual({
+        exitCode: 1,
+        stdout: "",
+        stderr: "Error: no mermaid code provided on stdin\n",
+        saved: [],
+        opened: [],
+      });
+    }),
+  );
+
+  test("the entry point rejects an unknown theme", () => {
+    const child = Bun.spawnSync([process.execPath, RENDER, "--theme", "neon"], {
+      env: process.env,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(child.exitCode).toBe(1);
+    expect(child.stdout.toString()).toBe("");
+    expect(child.stderr.toString()).toBe(
+      'Invalid theme "neon". Valid themes: default, dark, forest, neutral\n',
+    );
   });
 });
