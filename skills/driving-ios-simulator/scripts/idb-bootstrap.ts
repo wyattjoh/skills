@@ -18,18 +18,10 @@
  *   bun scripts/idb-bootstrap.ts [UDID]
  */
 
-import { homedir } from "node:os";
-import {
-  closeSync,
-  existsSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
 import { join } from "node:path";
-import { Effect, Schema } from "effect";
+import { Console, Effect, Schema } from "effect";
+import { CliExit, exitCode } from "./cli.ts";
+import { SimHost } from "./sim-host.ts";
 
 const SIMKIT_SUBPATH = "Contents/Developer/Library/PrivateFrameworks/SimulatorKit.framework";
 const IDB_DIR = "/tmp/idb";
@@ -51,17 +43,22 @@ export function extractUdid(output: string): string | null {
   return match ? match[0] : null;
 }
 
+/** The framework path HID needs inside an Xcode app bundle. */
+export function simulatorKitPath(app: string): string {
+  return join(app, SIMKIT_SUBPATH);
+}
+
 /**
  * Find a Developer dir whose Xcode ships SimulatorKit.framework (HID needs it).
- * `exists` is injectable for testing.
+ * `exists` answers whether a framework path is present.
  */
 export function findDeveloperDir(
   candidateApps: string[],
-  exists: (path: string) => boolean = existsSync,
+  exists: (path: string) => boolean,
 ): string | null {
   for (const app of candidateApps) {
     if (!app) continue;
-    if (exists(join(app, SIMKIT_SUBPATH))) {
+    if (exists(simulatorKitPath(app))) {
       return join(app, "Contents", "Developer");
     }
   }
@@ -84,50 +81,17 @@ export function companionPidPath(idbDir: string, udid: string): string {
 }
 
 /**
- * Read and parse the stored PID for a UDID.
- * Returns null when the record is absent or contains a non-positive integer.
- * `readFile` is injectable for testing.
+ * Parse a stored PID record. Returns null when the record is absent or holds
+ * anything but a positive integer.
  */
-export function readStoredPid(
-  pidPath: string,
-  readFile: (p: string) => string | null = (p) => {
-    try {
-      return readFileSync(p, "utf8");
-    } catch {
-      return null;
-    }
-  },
-): number | null {
-  const text = readFile(pidPath);
+export function parseStoredPid(text: string | null): number | null {
   if (!text) return null;
   const n = parseInt(text.trim(), 10);
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-function defaultGetCmdline(pid: number): string | null {
-  try {
-    const result = Bun.spawnSync(["ps", "-p", String(pid), "-o", "command="], {
-      stdout: "pipe",
-      stderr: "ignore",
-    });
-    if (!result.stdout || result.exitCode !== 0) return null;
-    const text = new TextDecoder().decode(result.stdout).trim();
-    return text || null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Return true when the running process with the given PID is an idb_companion
- * for the given UDID. `getCmdline` is injectable for testing.
- */
-export function isCompanionForUdid(
-  pid: number,
-  udid: string,
-  getCmdline: (pid: number) => string | null = defaultGetCmdline,
-): boolean {
-  const cmdline = getCmdline(pid);
+/** True when a process command line is an idb_companion for the given UDID. */
+export function isCompanionForUdid(cmdline: string | null, udid: string): boolean {
   if (!cmdline) return false;
   return cmdline.includes("idb_companion") && cmdline.includes(udid);
 }
@@ -137,86 +101,41 @@ export function isCompanionForUdid(
  *
  * Sends SIGTERM only to the process confirmed to be an idb_companion for that
  * UDID. Never reads or touches resources belonging to any other UDID.
- * All side-effecting operations are injectable for testing.
  */
-export interface CleanupDependencies {
-  readFile?: (path: string) => string | null;
-  getCmdline?: (pid: number) => string | null;
-  killProcess?: (pid: number) => void;
-  deleteFile?: (path: string) => void;
-}
-
-const defaultKillProcess = (pid: number) => {
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch {
-    // process already gone
-  }
-};
-
-const defaultDeleteFile = (path: string) => {
-  try {
-    unlinkSync(path);
-  } catch {
-    // best effort
-  }
-};
-
-export const cleanupUdidResourcesEffect = Effect.fn("idbBootstrap.cleanupUdidResources")(function* (
+const cleanupUdidResources = Effect.fn("idbBootstrap.cleanupUdidResources")(function* (
   udid: string,
   idbDir: string,
-  deps: CleanupDependencies = {},
 ) {
+  const host = yield* SimHost;
   const pidPath = companionPidPath(idbDir, udid);
-  const sockPath = companionSocketPath(idbDir, udid);
-  const pid = yield* Effect.sync(() => readStoredPid(pidPath, deps.readFile));
-  const matches =
-    pid !== null && (yield* Effect.sync(() => isCompanionForUdid(pid, udid, deps.getCmdline)));
-  if (matches) yield* Effect.sync(() => (deps.killProcess ?? defaultKillProcess)(pid));
-  yield* Effect.sync(() => (deps.deleteFile ?? defaultDeleteFile)(pidPath));
-  yield* Effect.sync(() => (deps.deleteFile ?? defaultDeleteFile)(sockPath));
+  const pid = parseStoredPid(yield* host.readFile(pidPath));
+  if (pid !== null && isCompanionForUdid(yield* host.commandLine(pid), udid)) {
+    yield* host.kill(pid);
+  }
+  yield* host.remove(pidPath);
+  yield* host.remove(companionSocketPath(idbDir, udid));
 });
 
-/**
- * Synchronous compatibility bridge for callers that clean up a companion directly.
- */
-export function cleanupUdidResources(
-  udid: string,
-  idbDir: string,
-  deps: CleanupDependencies = {},
-): void {
-  Effect.runSync(cleanupUdidResourcesEffect(udid, idbDir, deps));
-}
-
-// ─── Shell helper ────────────────────────────────────────────
-
-function pathEnv(): Record<string, string> {
-  return {
-    ...process.env,
-    PATH: `${homedir()}/.local/bin:${process.env.PATH ?? ""}`,
-  } as Record<string, string>;
-}
-
-const run = Effect.fn("idbBootstrap.run")(function* (cmd: string[], env = pathEnv()) {
-  return yield* Effect.tryPromise({
-    try: async () => {
-      const proc = Bun.spawn(cmd, { env, stdout: "pipe", stderr: "ignore" });
-      const stdout = await new Response(proc.stdout).text();
-      return { stdout, code: await proc.exited };
-    },
-    catch: (cause) => new BootstrapError({ detail: String(cause) }),
-  });
-});
+const run = (cmd: readonly string[]) =>
+  SimHost.use((host) => host.run(cmd)).pipe(
+    Effect.catchTag("HostError", (error) => new BootstrapError({ detail: error.detail })),
+  );
 
 export const bootstrapIdb = Effect.fn("bootstrapIdb")(function* (
   requestedUdid: string | undefined,
 ) {
+  const host = yield* SimHost;
   const active = yield* run(["xcode-select", "-p"]);
-  const devDir = findDeveloperDir([
+  const candidates = [
     xcodeAppFromDeveloperDir(active.stdout.trim()),
     "/Applications/Xcode.app",
     "/Applications/Xcode-beta.app",
-  ]);
+  ];
+  const present = new Set<string>();
+  for (const app of candidates) {
+    if (app && (yield* host.exists(simulatorKitPath(app)))) present.add(simulatorKitPath(app));
+  }
+  const devDir = findDeveloperDir(candidates, (path) => present.has(path));
   if (!devDir) {
     return yield* new BootstrapError({
       detail: "FATAL: no installed Xcode has SimulatorKit.framework; HID actions impossible.",
@@ -236,73 +155,43 @@ export const bootstrapIdb = Effect.fn("bootstrapIdb")(function* (
   if (!isValidUdid(udid))
     return yield* new BootstrapError({ detail: `FATAL: invalid UDID: ${udid}` });
 
-  yield* Effect.try({
-    try: () => mkdirSync(IDB_DIR, { recursive: true }),
-    catch: (cause) => new BootstrapError({ detail: String(cause) }),
-  });
-  yield* cleanupUdidResourcesEffect(udid, IDB_DIR);
+  const hostFailure = (error: { readonly detail: string }) =>
+    new BootstrapError({ detail: error.detail });
+  yield* host.makeDir(IDB_DIR).pipe(Effect.mapError(hostFailure));
+  yield* cleanupUdidResources(udid, IDB_DIR);
   yield* Effect.sleep("500 millis");
 
-  const logFd = yield* Effect.acquireRelease(
-    Effect.try({
-      try: () => openSync(join(IDB_DIR, "companion.log"), "a"),
-      catch: (cause) => new BootstrapError({ detail: String(cause) }),
-    }),
-    (fd) => Effect.sync(() => closeSync(fd)),
-  );
-  const companion = yield* Effect.try({
-    try: () =>
-      Bun.spawn(
-        [
-          "idb_companion",
-          "--udid",
-          udid,
-          "--only",
-          "simulator",
-          "--grpc-domain-sock",
-          companionSocketPath(IDB_DIR, udid),
-        ],
-        {
-          env: { ...pathEnv(), DEVELOPER_DIR: devDir },
-          stdin: "ignore",
-          stdout: logFd,
-          stderr: logFd,
-        },
-      ),
-    catch: (cause) => new BootstrapError({ detail: String(cause) }),
-  });
-  yield* Effect.try({
-    try: () => {
-      writeFileSync(companionPidPath(IDB_DIR, udid), String(companion.pid), "utf8");
-      companion.unref();
-    },
-    catch: (cause) => new BootstrapError({ detail: String(cause) }),
-  });
+  yield* host
+    .startCompanion({
+      udid,
+      developerDir: devDir,
+      socketPath: companionSocketPath(IDB_DIR, udid),
+      logPath: join(IDB_DIR, "companion.log"),
+      pidPath: companionPidPath(IDB_DIR, udid),
+    })
+    .pipe(Effect.mapError(hostFailure));
 
   yield* Effect.sleep("3 seconds");
   yield* run(["idb", "connect", udid]).pipe(Effect.catch(() => Effect.void));
   return { udid, devDir };
 });
 
-if (import.meta.main) {
-  const exit = await Effect.runPromise(
-    Effect.scoped(bootstrapIdb(Bun.argv[2])).pipe(
-      Effect.tap(({ udid, devDir }) =>
-        Effect.sync(() => {
-          console.log("companion up");
-          console.log(`  UDID=${udid}`);
-          console.log(`  DEVELOPER_DIR=${devDir}`);
-          console.log(`Verify HID with a real tap, e.g.:  idb ui tap --udid ${udid} 220 420`);
-        }),
-      ),
-      Effect.as(0),
-      Effect.catchTag("BootstrapError", (error) =>
-        Effect.sync(() => {
-          console.error(error.detail);
-          return 1;
-        }),
-      ),
+/** The idb-bootstrap CLI: argv is [UDID]. Reports the companion, or the failure and exits 1. */
+export const idbBootstrapCli = Effect.fn("idbBootstrapCli")(function* (argv: readonly string[]) {
+  const { udid, devDir } = yield* bootstrapIdb(argv[0]).pipe(
+    Effect.catchTag("BootstrapError", (error) =>
+      Console.error(error.detail).pipe(Effect.andThen(new CliExit({ code: 1 }))),
     ),
   );
-  process.exit(exit);
+  yield* Console.log("companion up");
+  yield* Console.log(`  UDID=${udid}`);
+  yield* Console.log(`  DEVELOPER_DIR=${devDir}`);
+  yield* Console.log(`Verify HID with a real tap, e.g.:  idb ui tap --udid ${udid} 220 420`);
+});
+
+if (import.meta.main) {
+  const code = await Effect.runPromise(
+    exitCode(idbBootstrapCli(Bun.argv.slice(2)).pipe(Effect.provide(SimHost.live(process.env)))),
+  );
+  process.exit(code);
 }

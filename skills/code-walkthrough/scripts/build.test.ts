@@ -1,31 +1,72 @@
-import { test, expect, beforeAll, afterAll } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Effect, Layer } from "effect";
+import { BuildIoError, buildCli, WalkthroughIo } from "./build.ts";
+import { runCli } from "./cli-testing.ts";
 
 const BUILD = resolve(import.meta.dirname, "build.ts");
 const TEMPLATE = resolve(import.meta.dirname, "../assets/template.html");
+const TEMPLATE_HTML = readFileSync(TEMPLATE, "utf8");
+const DIR = "/walkthrough";
+const DEF = `${DIR}/wt.json`;
+const PAGE = `${DIR}/wt.html`;
 
-let dir: string;
-beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), "cw-"));
-});
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
-
-function build(def: unknown, src: Record<string, string>, args: string[] = []) {
-  for (const [name, body] of Object.entries(src)) writeFileSync(join(dir, name), body);
-  const defPath = join(dir, "wt.json");
-  writeFileSync(defPath, JSON.stringify(def));
-  const r = spawnSync("bun", [BUILD, defPath, ...args], { encoding: "utf8", env: process.env });
-  const outPath = join(dir, "wt.html");
-  return {
-    ...r,
-    html: r.status === 0 ? readFileSync(outPath, "utf8") : "",
-  };
+interface IoOptions {
+  /** `git diff` output per file path, or a failure with its stderr. */
+  readonly diffs?: Record<string, string | { readonly stderr: string }>;
+  readonly writeFails?: string;
 }
+
+/** A WalkthroughIo over an in-memory filesystem holding the real template. */
+const fakeIo = (files: Record<string, string>, options: IoOptions = {}) => {
+  const fs = new Map<string, string>([[TEMPLATE, TEMPLATE_HTML], ...Object.entries(files)]);
+  const opened: string[] = [];
+  const layer = Layer.succeed(WalkthroughIo, {
+    exists: (path) => Effect.sync(() => fs.has(path)),
+    readText: (path) =>
+      Effect.suspend(() => {
+        const text = fs.get(path);
+        return text === undefined
+          ? Effect.fail(new BuildIoError({ message: `ENOENT: ${path}` }))
+          : Effect.succeed(text);
+      }),
+    writeText: (path, text) =>
+      Effect.suspend(() => {
+        if (options.writeFails)
+          return Effect.fail(new BuildIoError({ message: options.writeFails }));
+        fs.set(path, text);
+        return Effect.void;
+      }),
+    gitDiff: (path) =>
+      Effect.sync(() => {
+        const diff = options.diffs?.[path] ?? "";
+        return typeof diff === "string"
+          ? { status: 0, stdout: diff, stderr: "" }
+          : { status: 128, stdout: "", stderr: diff.stderr };
+      }),
+    open: (path) => Effect.sync(() => void opened.push(path)),
+  });
+  return { fs, opened, layer };
+};
+
+/** Builds a definition over the given sources in-process, returning output and the page. */
+const build = (
+  def: unknown,
+  src: Record<string, string>,
+  args: string[] = [],
+  options: IoOptions = {},
+) =>
+  Effect.gen(function* () {
+    const files = Object.fromEntries(
+      Object.entries(src).map(([name, body]) => [`${DIR}/${name}`, body]),
+    );
+    const io = fakeIo({ ...files, [DEF]: JSON.stringify(def) }, options);
+    const result = yield* runCli(buildCli([DEF, ...args])).pipe(Effect.provide(io.layer));
+    return { ...result, html: io.fs.get(PAGE) ?? "", opened: io.opened };
+  });
 
 const SRC = `package main
 
@@ -43,164 +84,351 @@ const baseDef = {
   beats: [{ id: "a", from: 1, to: 9, title: "All of it", body: "<p>x</p>" }],
 };
 
-// ---------------------------------------------------------------- rendering
+const red = (msg: string) => `\x1b[31merror\x1b[0m  ${msg}\n`;
 
-test("every rendered row round-trips back to its source line", () => {
-  const r = build(baseDef, { "greet.go": SRC });
-  expect(r.status).toBe(0);
-  expect(r.stdout).toContain("rows rendered    9/9, all matching source");
+describe("build CLI", () => {
+  // -------------------------------------------------------------- rendering
 
-  const lines = SRC.split("\n");
-  const re =
-    /<span class="row" data-f="0" data-n="(\d+)"><span class="ln">\d+<\/span><span class="lc">([\s\S]*?)<\/span><\/span>/g;
-  let m: RegExpExecArray | null,
-    seen = 0;
-  while ((m = re.exec(r.html))) {
-    seen++;
-    const got = m[2].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-    expect(got === " " ? "" : got).toBe(lines[+m[1] - 1]);
-  }
-  expect(seen).toBe(lines.length);
-});
-
-test("REGRESSION: no newline characters inside <pre> — they render as blank lines", () => {
-  // Rows are display:block; a newline between them inside <pre> is preserved
-  // whitespace and produces a phantom blank line under every line of code.
-  const r = build(baseDef, { "greet.go": SRC });
-  const blocks = [...r.html.matchAll(/<pre><code>([\s\S]*?)<\/code><\/pre>/g)];
-  expect(blocks.length).toBeGreaterThan(0);
-  for (const b of blocks) expect(b[1]).not.toContain("\n");
-});
-
-test("blank source lines survive as blank rows", () => {
-  const r = build(baseDef, { "greet.go": SRC });
-  // line 2 of SRC is empty
-  expect(r.html).toContain('data-n="2"><span class="ln">2</span><span class="lc"> </span>');
-});
-
-test("HTML metacharacters in source are escaped, not interpreted", () => {
-  const src = "if (a < b && c > d) { /* <script>alert(1)</script> */ }";
-  const r = build(
-    {
-      ...baseDef,
-      files: [{ path: "x.ts" }],
-      beats: [{ id: "a", from: 1, to: 1, title: "t", body: "<p>x</p>" }],
-    },
-    { "x.ts": src },
+  it.effect("reports the build and writes the page beside the definition", () =>
+    Effect.gen(function* () {
+      const r = yield* build(baseDef, { "greet.go": SRC });
+      expect({ code: r.code, stdout: r.stdout, stderr: r.stderr }).toEqual({
+        code: 0,
+        stdout: [
+          `\x1b[36mwalkthrough\x1b[0m ${DEF}`,
+          "  beats            1 across 1 file(s)",
+          "  chapters         0",
+          "  rows rendered    9/9, all matching source",
+          "  in scope         9 line(s) (whole file)",
+          "  coverage         every in-scope non-blank line has a beat",
+          `\x1b[32mpage\x1b[0m   ${PAGE}`,
+          "",
+        ].join("\n"),
+        stderr: "",
+      });
+      expect(r.opened).toEqual([]);
+    }),
   );
-  expect(r.status).toBe(0);
-  expect(r.html).toContain("&lt;script&gt;");
-  expect(r.html).not.toContain("<script>alert(1)</script>");
-});
 
-// ---------------------------------------------------------------- scope
-
-test("scope: explicit ranges mean only those lines owe an explanation", () => {
-  const r = build(
-    {
-      ...baseDef,
-      files: [{ path: "greet.go", scope: { ranges: [[5, 7]] }, foldContextAfter: 2 }],
-      beats: [{ id: "g", from: 5, to: 7, title: "guard", body: "<p>x</p>" }],
-    },
-    { "greet.go": SRC },
+  it.effect("every rendered row round-trips back to its source line", () =>
+    Effect.gen(function* () {
+      const r = yield* build(baseDef, { "greet.go": SRC });
+      const lines = SRC.split("\n");
+      const re =
+        /<span class="row" data-f="0" data-n="(\d+)"><span class="ln">\d+<\/span><span class="lc">([\s\S]*?)<\/span><\/span>/g;
+      const rows = [...r.html.matchAll(re)].map((m) => {
+        const got = m[2].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+        return got === " " ? "" : got;
+      });
+      expect(rows).toEqual(lines);
+    }),
   );
-  expect(r.status).toBe(0);
-  expect(r.stdout).toContain("in scope         3 line(s)");
-  expect(r.stdout).toContain("every in-scope non-blank line has a beat");
-  // the whole file is still rendered as context
-  expect(r.stdout).toContain("rows rendered    9/9");
-});
 
-test("scope: long runs of unexplained context collapse into a fold", () => {
-  const long = Array.from({ length: 40 }, (_, i) => `// line ${i + 1}`).join("\n");
-  const r = build(
-    {
-      ...baseDef,
-      files: [{ path: "big.go", scope: { ranges: [[20, 21]] }, foldContextAfter: 5 }],
-      beats: [{ id: "e", from: 20, to: 21, title: "edit", body: "<p>x</p>" }],
-    },
-    { "big.go": long },
+  it.effect("REGRESSION: no newline characters inside <pre>, which render as blank lines", () =>
+    Effect.gen(function* () {
+      // Rows are display:block; a newline between them inside <pre> is preserved
+      // whitespace and produces a phantom blank line under every line of code.
+      const r = yield* build(baseDef, { "greet.go": SRC });
+      const blocks = [...r.html.matchAll(/<pre><code>([\s\S]*?)<\/code><\/pre>/g)];
+      expect(blocks.map((b) => b[1].includes("\n"))).toEqual([false]);
+    }),
   );
-  expect(r.status).toBe(0);
-  expect(r.html).toContain('<span class="fold">19 unchanged lines</span>');
-  expect(r.html).toContain('<span class="fold">19 unchanged lines</span>');
-  expect(r.stdout).toContain("rows rendered    40/40");
-});
 
-test("scope: a line a beat explains is never folded away", () => {
-  const long = Array.from({ length: 40 }, (_, i) => `// line ${i + 1}`).join("\n");
-  const r = build(
-    {
-      ...baseDef,
-      files: [{ path: "big.go", scope: { ranges: [[20, 20]] }, foldContextAfter: 3 }],
-      beats: [
-        { id: "e", from: 20, to: 20, title: "edit", body: "<p>x</p>" },
-        { id: "ctx", from: 35, to: 35, title: "out-of-scope but explained", body: "<p>x</p>" },
-      ],
-    },
-    { "big.go": long },
+  it.effect("blank source lines survive as blank rows", () =>
+    Effect.gen(function* () {
+      const r = yield* build(baseDef, { "greet.go": SRC });
+      // line 2 of SRC is empty
+      expect(r.html).toContain('data-n="2"><span class="ln">2</span><span class="lc"> </span>');
+    }),
   );
-  expect(r.status).toBe(0);
-  const foldedBodies = [...r.html.matchAll(/<div class="folded" hidden>([\s\S]*?)<\/div>/g)].map(
-    (m) => m[1],
+
+  it.effect("HTML metacharacters in source are escaped, not interpreted", () =>
+    Effect.gen(function* () {
+      const src = "if (a < b && c > d) { /* <script>alert(1)</script> */ }";
+      const r = yield* build(
+        {
+          ...baseDef,
+          files: [{ path: "x.ts" }],
+          beats: [{ id: "a", from: 1, to: 1, title: "t", body: "<p>x</p>" }],
+        },
+        { "x.ts": src },
+      );
+      expect(r.code).toBe(0);
+      expect(r.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+      expect(r.html.includes("<script>alert(1)</script>")).toBe(false);
+    }),
   );
-  for (const body of foldedBodies) expect(body).not.toContain('data-n="35"');
-});
 
-// ---------------------------------------------------------------- validation
-
-test("--require-full-coverage fails on an in-scope gap", () => {
-  const r = build(
-    { ...baseDef, beats: [{ id: "a", from: 1, to: 4, title: "part", body: "<p>x</p>" }] },
-    { "greet.go": SRC },
-    ["--require-full-coverage"],
+  it.effect("no placeholder survives into the output", () =>
+    Effect.gen(function* () {
+      const r = yield* build(baseDef, { "greet.go": SRC });
+      expect(r.html.match(/\{\{[A-Z]+\}\}/g)).toBeNull();
+    }),
   );
-  expect(r.status).toBe(1);
-  expect(r.stderr).toContain("have no beat");
-});
 
-test("without the flag, an in-scope gap is a warning and the page still builds", () => {
-  const r = build(
-    { ...baseDef, beats: [{ id: "a", from: 1, to: 4, title: "part", body: "<p>x</p>" }] },
-    { "greet.go": SRC },
+  it.effect("--out names the page and --open hands it to the opener", () =>
+    Effect.gen(function* () {
+      const r = yield* build(baseDef, { "greet.go": SRC }, ["--out", "page.html", "--open"]);
+      expect(r.code).toBe(0);
+      expect(r.stdout.endsWith(`\x1b[32mpage\x1b[0m   ${DIR}/page.html\n`)).toBe(true);
+      expect(r.opened).toEqual([`${DIR}/page.html`]);
+    }),
   );
-  expect(r.status).toBe(0);
-  expect(r.stderr + r.stdout).toContain("uncovered");
-});
 
-test("a beat range past the end of the file is a hard error", () => {
-  const r = build(
-    { ...baseDef, beats: [{ id: "a", from: 1, to: 999, title: "t", body: "<p>x</p>" }] },
-    { "greet.go": SRC },
+  // -------------------------------------------------------------- scope
+
+  it.effect("scope: explicit ranges mean only those lines owe an explanation", () =>
+    Effect.gen(function* () {
+      const r = yield* build(
+        {
+          ...baseDef,
+          files: [{ path: "greet.go", scope: { ranges: [[5, 7]] }, foldContextAfter: 2 }],
+          beats: [{ id: "g", from: 5, to: 7, title: "guard", body: "<p>x</p>" }],
+        },
+        { "greet.go": SRC },
+      );
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("  in scope         3 line(s)\n");
+      expect(r.stdout).toContain("every in-scope non-blank line has a beat");
+      // the whole file is still rendered as context
+      expect(r.stdout).toContain("rows rendered    9/9");
+    }),
   );
-  expect(r.status).toBe(1);
-  expect(r.stderr).toContain("out of bounds");
-});
 
-test("a missing source file names the path it looked for", () => {
-  const r = build({ ...baseDef, files: [{ path: "nope.go" }] }, { "greet.go": SRC });
-  expect(r.status).toBe(1);
-  expect(r.stderr).toContain("source file not found");
-});
-
-test("overlapping beats warn but do not fail", () => {
-  const r = build(
-    {
-      ...baseDef,
-      beats: [
-        { id: "a", from: 1, to: 5, title: "t", body: "<p>x</p>" },
-        { id: "b", from: 4, to: 9, title: "t", body: "<p>x</p>" },
-      ],
-    },
-    { "greet.go": SRC },
+  it.effect("scope: a git diff scopes to the changed lines", () =>
+    Effect.gen(function* () {
+      const r = yield* build(
+        {
+          ...baseDef,
+          files: [{ path: "greet.go", scope: { diff: "main...HEAD" } }],
+          beats: [{ id: "g", from: 5, to: 7, title: "guard", body: "<p>x</p>" }],
+        },
+        { "greet.go": SRC },
+        [],
+        { diffs: { [`${DIR}/greet.go`]: "@@ -4,0 +5,3 @@\n+a\n+b\n+c\n" } },
+      );
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("  in scope         3 line(s)\n");
+    }),
   );
-  expect(r.status).toBe(0);
-  expect(r.stderr + r.stdout).toContain("overlapping");
+
+  it.effect("scope: a diff with no changed lines warns and scopes the whole file", () =>
+    Effect.gen(function* () {
+      const r = yield* build(
+        { ...baseDef, files: [{ path: "greet.go", scope: { diff: "HEAD~1" } }] },
+        { "greet.go": SRC },
+      );
+      expect(r.code).toBe(0);
+      expect(r.stderr).toBe(
+        '\x1b[33mwarn\x1b[0m   no changed lines for greet.go against "HEAD~1" \u{2014} scoping to the whole file\n',
+      );
+      expect(r.stdout).toContain("  in scope         9 line(s) (whole file)\n");
+    }),
+  );
+
+  it.effect("scope: a failed git diff is a hard error carrying git's stderr", () =>
+    Effect.gen(function* () {
+      const r = yield* build(
+        { ...baseDef, files: [{ path: "greet.go", scope: { diff: "nope" } }] },
+        { "greet.go": SRC },
+        [],
+        { diffs: { [`${DIR}/greet.go`]: { stderr: "fatal: bad revision 'nope'\n" } } },
+      );
+      expect(r).toEqual({
+        code: 1,
+        stdout: "",
+        stderr: red(
+          `git diff failed for ${DIR}/greet.go against "nope":\nfatal: bad revision 'nope'`,
+        ),
+        html: "",
+        opened: [],
+      });
+    }),
+  );
+
+  it.effect("scope: long runs of unexplained context collapse into a fold", () =>
+    Effect.gen(function* () {
+      const long = Array.from({ length: 40 }, (_, i) => `// line ${i + 1}`).join("\n");
+      const r = yield* build(
+        {
+          ...baseDef,
+          files: [{ path: "big.go", scope: { ranges: [[20, 21]] }, foldContextAfter: 5 }],
+          beats: [{ id: "e", from: 20, to: 21, title: "edit", body: "<p>x</p>" }],
+        },
+        { "big.go": long },
+      );
+      expect(r.code).toBe(0);
+      expect(
+        [...r.html.matchAll(/<span class="fold">(\d+) unchanged lines<\/span>/g)].map((m) => m[1]),
+      ).toEqual(["19", "19"]);
+      expect(r.stdout).toContain("rows rendered    40/40");
+    }),
+  );
+
+  it.effect("scope: a line a beat explains is never folded away", () =>
+    Effect.gen(function* () {
+      const long = Array.from({ length: 40 }, (_, i) => `// line ${i + 1}`).join("\n");
+      const r = yield* build(
+        {
+          ...baseDef,
+          files: [{ path: "big.go", scope: { ranges: [[20, 20]] }, foldContextAfter: 3 }],
+          beats: [
+            { id: "e", from: 20, to: 20, title: "edit", body: "<p>x</p>" },
+            { id: "ctx", from: 35, to: 35, title: "out-of-scope but explained", body: "<p>x</p>" },
+          ],
+        },
+        { "big.go": long },
+      );
+      expect(r.code).toBe(0);
+      const foldedBodies = [
+        ...r.html.matchAll(/<div class="folded" hidden>([\s\S]*?)<\/div>/g),
+      ].map((m) => m[1]);
+      expect(foldedBodies.filter((body) => body.includes('data-n="35"'))).toEqual([]);
+    }),
+  );
+
+  // -------------------------------------------------------------- validation
+
+  it.effect("--require-full-coverage fails on an in-scope gap", () =>
+    Effect.gen(function* () {
+      const r = yield* build(
+        { ...baseDef, beats: [{ id: "a", from: 1, to: 4, title: "part", body: "<p>x</p>" }] },
+        { "greet.go": SRC },
+        ["--require-full-coverage"],
+      );
+      expect(r.code).toBe(1);
+      expect(r.stderr).toBe(
+        red(
+          "5 in-scope non-blank line(s) have no beat: greet.go:5, greet.go:6, greet.go:7, greet.go:8, greet.go:9",
+        ),
+      );
+      expect(r.html).toBe("");
+    }),
+  );
+
+  it.effect("without the flag, an in-scope gap is a warning and the page still builds", () =>
+    Effect.gen(function* () {
+      const r = yield* build(
+        { ...baseDef, beats: [{ id: "a", from: 1, to: 4, title: "part", body: "<p>x</p>" }] },
+        { "greet.go": SRC },
+      );
+      expect(r.code).toBe(0);
+      expect(r.stderr).toBe(
+        "\x1b[33m  uncovered\x1b[0m      5 in-scope non-blank line(s) have no beat: greet.go:5, greet.go:6, greet.go:7, greet.go:8, greet.go:9\n",
+      );
+    }),
+  );
+
+  it.effect("overlapping beats warn but do not fail", () =>
+    Effect.gen(function* () {
+      const r = yield* build(
+        {
+          ...baseDef,
+          beats: [
+            { id: "a", from: 1, to: 5, title: "t", body: "<p>x</p>" },
+            { id: "b", from: 4, to: 9, title: "t", body: "<p>x</p>" },
+          ],
+        },
+        { "greet.go": SRC },
+      );
+      expect(r.code).toBe(0);
+      expect(r.stderr).toBe(
+        "\x1b[33m  overlapping\x1b[0m    2 line(s) claimed by more than one beat (first beat wins for click-through): greet.go:4, greet.go:5\n",
+      );
+    }),
+  );
+
+  it.effect.each([
+    [
+      "a beat range past the end of the file",
+      { ...baseDef, beats: [{ id: "a", from: 1, to: 999, title: "t", body: "<p>x</p>" }] },
+      'beat "a" range 1-999 is out of bounds for greet.go (9 lines)',
+    ],
+    [
+      "a beat naming a missing file index",
+      { ...baseDef, beats: [{ id: "a", file: 3, from: 1, to: 1, title: "t", body: "<p>x</p>" }] },
+      'beat "a" (#0) names file index 3, but only 1 file(s) are defined',
+    ],
+    [
+      "a missing source file",
+      { ...baseDef, files: [{ path: "nope.go" }] },
+      `source file not found: ${DIR}/nope.go\n         (paths are resolved relative to ${DIR})`,
+    ],
+    ["a definition with no files", { ...baseDef, files: [] }, "walkthrough has no `files`"],
+    ["a definition with no beats", { ...baseDef, beats: [] }, "walkthrough has no `beats`"],
+  ] as const)("%s is a hard error", ([, def, message]) =>
+    Effect.gen(function* () {
+      const r = yield* build(def, { "greet.go": SRC });
+      expect({ code: r.code, stdout: r.stdout, stderr: r.stderr }).toEqual({
+        code: 1,
+        stdout: "",
+        stderr: red(message),
+      });
+    }),
+  );
+
+  it.effect("names a missing definition file", () =>
+    Effect.gen(function* () {
+      const io = fakeIo({});
+      const r = yield* runCli(buildCli(["/missing.json"])).pipe(Effect.provide(io.layer));
+      expect(r).toEqual({
+        code: 1,
+        stdout: "",
+        stderr: red("walkthrough file not found: /missing.json"),
+      });
+    }),
+  );
+
+  it.effect("rejects a definition that is not JSON", () =>
+    Effect.gen(function* () {
+      const io = fakeIo({ [DEF]: "{ nope" });
+      const r = yield* runCli(buildCli([DEF])).pipe(Effect.provide(io.layer));
+      expect(r.code).toBe(1);
+      expect(r.stderr.startsWith(red("walkthrough file is not valid JSON: ").trimEnd())).toBe(true);
+    }),
+  );
+
+  it.effect("prints usage without a definition", () =>
+    Effect.gen(function* () {
+      const io = fakeIo({});
+      const r = yield* runCli(buildCli([])).pipe(Effect.provide(io.layer));
+      expect(r).toEqual({
+        code: 1,
+        stdout: "",
+        stderr: red(
+          "usage: bun build.ts <walkthrough.json> [--out page.html] [--open] [--require-full-coverage]",
+        ),
+      });
+    }),
+  );
+
+  it.effect("reports a page that cannot be written", () =>
+    Effect.gen(function* () {
+      const r = yield* build(baseDef, { "greet.go": SRC }, [], { writeFails: "EACCES: wt.html" });
+      expect(r.code).toBe(1);
+      expect(r.stderr).toBe(red("failed to write page: EACCES: wt.html"));
+    }),
+  );
 });
 
-test("no placeholder survives into the output", () => {
-  const r = build(baseDef, { "greet.go": SRC });
-  expect(r.html).not.toMatch(/\{\{[A-Z]+\}\}/);
+describe("build entry point", () => {
+  it("builds a page from a definition on disk", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cw-"));
+    try {
+      writeFileSync(join(dir, "greet.go"), SRC);
+      writeFileSync(join(dir, "wt.json"), JSON.stringify(baseDef));
+      const r = spawnSync("bun", [BUILD, join(dir, "wt.json")], {
+        encoding: "utf8",
+        env: process.env,
+      });
+      expect(r.status).toBe(0);
+      expect(r.stderr).toBe("");
+      expect(r.stdout).toContain("  rows rendered    9/9, all matching source\n");
+      expect(readFileSync(join(dir, "wt.html"), "utf8")).toContain('<span class="ln">9</span>');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 // ---------------------------------------------------------------- theme
@@ -228,11 +456,11 @@ const luminance = (hex: string) => {
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 };
 const contrast = (a: string, b: string) => {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  const [hi, lo] = [luminance(a), luminance(b)].toSorted((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 };
 
-test("the template's palette layers are both present and fully wired", () => {
+it("the template's palette layers are both present and fully wired", () => {
   const { ctp, ui } = paletteFromTemplate();
   expect(Object.keys(ctp).length).toBeGreaterThanOrEqual(26); // all Mocha labels
   for (const key of ["ui-text", "ui-action", "ui-danger", "syn-keyword", "syn-comment"]) {
@@ -240,7 +468,7 @@ test("the template's palette layers are both present and fully wired", () => {
   }
 });
 
-test("every text pair used by the page clears WCAG AA", () => {
+it("every text pair used by the page clears WCAG AA", () => {
   const { ctp, ui } = paletteFromTemplate();
   const pairs: [string, string, string, number][] = [
     ["body text", ui["ui-text"], ctp.base, 4.5],
@@ -278,7 +506,7 @@ test("every text pair used by the page clears WCAG AA", () => {
 
 // ---------------------------------------------------------------- hover linking
 
-test("the active spotlight outranks the hover preview", () => {
+it("the active spotlight outranks the hover preview", () => {
   // .row.hov and .row.on have identical specificity, so source order decides
   // which wins on a row that is both hovered and active. Active must win.
   const tpl = readFileSync(TEMPLATE, "utf8");
@@ -299,30 +527,30 @@ test("the active spotlight outranks the hover preview", () => {
   expect(beatHov).toBeLessThan(beatOn);
 });
 
-test("hover preview uses the focus token, not the action token", () => {
+it("hover preview uses the focus token, not the action token", () => {
   // Mauve means "you are here". If hover were also mauve, pointing at a block
   // would be indistinguishable from having scrolled to it.
   const tpl = readFileSync(TEMPLATE, "utf8");
   const hovRule = /\.row\.hov,[^}]+\}/.exec(tpl)?.[0] ?? "";
   expect(hovRule).toContain("--ui-focus");
-  expect(hovRule).not.toContain("--ui-action");
+  expect(hovRule.includes("--ui-action")).toBe(false);
 });
 
-test("hover linking is pointer-gated so it cannot stick on touch", () => {
+it("hover linking is pointer-gated so it cannot stick on touch", () => {
   const tpl = readFileSync(TEMPLATE, "utf8");
   expect(tpl).toContain('matchMedia("(hover: hover)")');
   // and the handler must clear state when the pointer leaves the pane
   expect(tpl).toContain('scroller.addEventListener("mouseleave"');
 });
 
-test("the beat rail is absolutely positioned so lighting it cannot shift text", () => {
+it("the beat rail is absolutely positioned so lighting it cannot shift text", () => {
   const tpl = readFileSync(TEMPLATE, "utf8");
   const rail = /\.beat::before\{[^}]+\}/.exec(tpl)?.[0] ?? "";
   expect(rail).toContain("position:absolute");
   expect(rail).toContain("background:transparent");
 });
 
-test("hover states clear WCAG AA where they carry text", () => {
+it("hover states clear WCAG AA where they carry text", () => {
   const { ctp, ui } = paletteFromTemplate();
   // hovered line numbers switch to the focus colour against the code pane
   expect(contrast(ui["ui-focus"], ctp.crust)).toBeGreaterThanOrEqual(4.5);
@@ -330,12 +558,13 @@ test("hover states clear WCAG AA where they carry text", () => {
   expect(contrast(ui["ui-focus"], ctp.base)).toBeGreaterThanOrEqual(4.5);
 });
 
-test("mauve is reserved for UI state and never used as a syntax colour", () => {
+it("mauve is reserved for UI state and never used as a syntax colour", () => {
   // The spotlight, links, and active nav are mauve. If a syntax token were also
   // mauve, "you are here" would stop reading unambiguously inside the code pane.
   const { ctp, ui } = paletteFromTemplate();
   expect(ui["ui-action"]).toBe(ctp.mauve);
-  for (const [k, v] of Object.entries(ui)) {
-    if (k.startsWith("syn-")) expect(v).not.toBe(ctp.mauve);
-  }
+  const mauveSyntax = Object.entries(ui).filter(
+    ([k, v]) => k.startsWith("syn-") && v === ctp.mauve,
+  );
+  expect(mauveSyntax).toEqual([]);
 });

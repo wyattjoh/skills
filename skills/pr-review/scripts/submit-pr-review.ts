@@ -172,8 +172,8 @@ const REQUIRED_STRING_FIELDS = [
   "description",
 ] as const;
 
-export async function loadReview(path: string): Promise<ReviewDocument> {
-  const text = await Bun.file(path).text();
+/** Parses and validates a findings file's text, throwing an Error that names the first problem. */
+export function parseReview(text: string): ReviewDocument {
   const raw: unknown = JSON.parse(text);
   if (typeof raw !== "object" || raw === null) {
     throw new Error("Review document must be a JSON object");
@@ -470,11 +470,9 @@ export function buildPayload(
 }
 
 import { parseArgs } from "node:util";
-import { Effect, Schema } from "effect";
-
-class ReviewIoError extends Schema.TaggedError<ReviewIoError>()("ReviewIoError", {
-  message: Schema.String,
-}) {}
+import { Console, Effect } from "effect";
+import { CliExit, exitCode } from "./cli.ts";
+import { ReviewIo, ReviewIoError } from "./review-io.ts";
 
 interface CliFlags {
   pr: string;
@@ -489,9 +487,9 @@ interface CliFlags {
   updateExisting: boolean;
 }
 
-function parseCli(args: string[]): CliFlags {
+function parseCli(args: readonly string[]): CliFlags {
   const { values } = parseArgs({
-    args,
+    args: [...args],
     options: {
       pr: { type: "string" },
       owner: { type: "string" },
@@ -530,38 +528,7 @@ function parseCli(args: string[]): CliFlags {
  * fail outright) depending on where it happened to be invoked from, even though
  * --owner and --repo were supplied.
  */
-const runGhProcess = Effect.fn("runGhProcess")(function* (args: string[], stdin?: string) {
-  const gh = process.env.GH_PATH ?? "gh";
-  const proc = yield* Effect.try({
-    try: () =>
-      Bun.spawn([gh, ...args], {
-        stdin: stdin === undefined ? "ignore" : "pipe",
-        stdout: "pipe",
-        stderr: "pipe",
-      }),
-    catch: () => new ReviewIoError({ message: `gh ${args.join(" ")} failed to start` }),
-  });
-  const processInput = proc.stdin;
-  if (stdin !== undefined && processInput) {
-    yield* Effect.try({
-      try: () => {
-        processInput.write(stdin);
-        processInput.end();
-      },
-      catch: () => new ReviewIoError({ message: `gh ${args.join(" ")} failed to accept input` }),
-    });
-  }
-  const [stdout, stderr, code] = yield* Effect.tryPromise({
-    try: () =>
-      Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ]),
-    catch: () => new ReviewIoError({ message: `gh ${args.join(" ")} failed while running` }),
-  });
-  return { stdout, stderr, code };
-});
+const runGhProcess = (args: string[], stdin?: string) => ReviewIo.use((io) => io.gh(args, stdin));
 
 const fetchPrDiff = Effect.fn("fetchPrDiff")(function* (pr: string, repo: string) {
   // Plain `gh pr diff`, never `--patch`. `--patch` emits format-patch output:
@@ -615,27 +582,30 @@ export interface DryRunOutput {
   critical_dropped: Finding[];
 }
 
-const main = Effect.fn("submitPrReview")(function* () {
+const submit = Effect.fn("submitPrReview")(function* (argv: readonly string[]) {
   const cli = yield* Effect.try({
-    try: () => parseCli(process.argv.slice(2)),
+    try: () => parseCli(argv),
     catch: (cause) =>
       new ReviewIoError({ message: cause instanceof Error ? cause.message : String(cause) }),
   });
-  const review = yield* Effect.tryPromise({
-    try: () => loadReview(cli.findings),
+  const text = yield* ReviewIo.use((io) => io.readText(cli.findings));
+  const review = yield* Effect.try({
+    try: () => parseReview(text),
     catch: (cause) =>
       new ReviewIoError({ message: cause instanceof Error ? cause.message : String(cause) }),
   });
 
   const methodologyLeaks = detectMethodologyLeaks(review.summary, review.findings);
   if (methodologyLeaks.length > 0) {
-    throw new Error(formatMethodologyAbort(methodologyLeaks));
+    return yield* new ReviewIoError({ message: formatMethodologyAbort(methodologyLeaks) });
   }
 
   const repo = `${cli.owner}/${cli.repo}`;
   const headSha = yield* fetchPrHeadSha(cli.pr, repo);
   if (cli.expectHead !== null && cli.expectHead !== headSha) {
-    throw new Error(formatHeadMismatchAbort(cli.expectHead, headSha));
+    return yield* new ReviewIoError({
+      message: formatHeadMismatchAbort(cli.expectHead, headSha),
+    });
   }
 
   const diff = yield* fetchPrDiff(cli.pr, repo);
@@ -661,27 +631,27 @@ const main = Effect.fn("submitPrReview")(function* () {
       dropped,
       critical_dropped: criticalDropped,
     };
-    console.log(JSON.stringify(out, null, 2));
+    yield* Console.log(JSON.stringify(out, null, 2));
     if (dropped.length > 0) {
-      console.error(formatDroppedNotice(dropped));
+      yield* Console.error(formatDroppedNotice(dropped));
     }
     if (criticalDropped.length > 0) {
-      console.error(formatCriticalAbort(criticalDropped));
-      process.exit(2);
+      yield* Console.error(formatCriticalAbort(criticalDropped));
+      return yield* new CliExit({ code: 2 });
     }
     return;
   }
 
   if (criticalDropped.length > 0) {
-    throw new Error(formatCriticalAbort(criticalDropped));
+    return yield* new ReviewIoError({ message: formatCriticalAbort(criticalDropped) });
   }
 
   if (dropped.length > 0) {
-    console.error(formatDroppedNotice(dropped));
+    yield* Console.error(formatDroppedNotice(dropped));
   }
 
   if (anchorable.length === 0) {
-    console.error("No findings anchor to the PR diff; nothing to submit.");
+    yield* Console.error("No findings anchor to the PR diff; nothing to submit.");
     return;
   }
 
@@ -692,33 +662,50 @@ const main = Effect.fn("submitPrReview")(function* () {
       humanName: cli.humanName,
     });
     if (matched.length === 0) {
-      throw new Error(
-        "--update-existing matched no comments on this PR. Nothing was changed. Either the " +
+      return yield* new ReviewIoError({
+        message:
+          "--update-existing matched no comments on this PR. Nothing was changed. Either the " +
           "review was never posted, its anchors have moved, or it was posted under a " +
           "different --agent-name/--human-name than the footer it carries.",
-      );
+      });
     }
     yield* updateExistingComments(cli.owner, cli.repo, matched);
     if (unmatched.length > 0) {
-      console.error(
+      yield* Console.error(
         `\n${unmatched.length} finding(s) had no existing comment to update and were NOT ` +
           "posted. Re-run without --update-existing to add them as a new review:\n" +
           unmatched.map((c) => `  ${c.path}:${c.line}`).join("\n"),
       );
     }
-    console.log(`updated ${matched.length} comment(s) on PR #${cli.pr}`);
+    yield* Console.log(`updated ${matched.length} comment(s) on PR #${cli.pr}`);
     return;
   }
 
   const url = yield* submitReview(cli.owner, cli.repo, cli.pr, payload);
   if (cli.pending) {
-    console.error(
+    yield* Console.error(
       "Left as a PENDING review — visible only to you until you submit it from the " +
         "PR's Files changed tab. GitHub allows one pending review per user per PR.",
     );
   }
-  console.log(url);
+  yield* Console.log(url);
 });
+
+/** Prints a failure's message to stderr and exits 1, as every abort path does. */
+const abort = (message: string) =>
+  Console.error(message).pipe(Effect.andThen(new CliExit({ code: 1 })));
+
+/**
+ * The submit-pr-review CLI. Exits 0 after posting (or a clean dry run), 2 when a
+ * dry run drops a critical finding, and 1 with the reason on stderr otherwise.
+ */
+export const submitPrReviewCli = (argv: readonly string[]) =>
+  submit(argv).pipe(
+    Effect.catchTag("ReviewIoError", (error) => abort(error.message)),
+    Effect.catchDefect((defect) =>
+      abort(defect instanceof Error ? defect.message : String(defect)),
+    ),
+  );
 
 export interface ExistingComment {
   id: number;
@@ -840,7 +827,7 @@ const updateExistingComments = Effect.fn("updateExistingComments")(function* (
       ],
       JSON.stringify({ body: comment.body }),
     );
-    console.error(`updated ${comment.path}:${comment.line} (comment ${existingId})`);
+    yield* Console.error(`updated ${comment.path}:${comment.line} (comment ${existingId})`);
   }
 });
 
@@ -898,10 +885,8 @@ const submitReview = Effect.fn("submitReview")(function* (
 });
 
 if (import.meta.main) {
-  try {
-    await Effect.runPromise(main());
-  } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
-    process.exit(1);
-  }
+  const code = await Effect.runPromise(
+    exitCode(submitPrReviewCli(Bun.argv.slice(2)).pipe(Effect.provide(ReviewIo.live))),
+  );
+  if (code !== 0) process.exit(code);
 }

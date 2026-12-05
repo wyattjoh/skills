@@ -1,17 +1,23 @@
-import { describe, expect, it } from "vitest";
-import { Effect } from "effect";
+import { describe, expect, it } from "@effect/vitest";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { runCli } from "./cli-testing.ts";
 import {
-  cleanupUdidResources,
-  cleanupUdidResourcesEffect,
   companionPidPath,
   companionSocketPath,
   extractUdid,
   findDeveloperDir,
+  idbBootstrapCli,
   isCompanionForUdid,
   isValidUdid,
-  readStoredPid,
+  parseStoredPid,
   xcodeAppFromDeveloperDir,
 } from "./idb-bootstrap.ts";
+import { HostError, SimHost, type CompanionLaunch } from "./sim-host.ts";
 
 const UDID_A = "11111111-1111-1111-1111-111111111111";
 const UDID_B = "22222222-2222-2222-2222-222222222222";
@@ -109,143 +115,302 @@ describe("companionPidPath", () => {
   });
 });
 
-describe("readStoredPid", () => {
-  it("parses a valid PID from file content", () => {
-    expect(readStoredPid("/fake/path", () => "12345")).toBe(12345);
+describe("parseStoredPid", () => {
+  it("parses a valid PID", () => {
+    expect(parseStoredPid("12345")).toBe(12345);
   });
 
   it("strips surrounding whitespace before parsing", () => {
-    expect(readStoredPid("/fake/path", () => "  9999\n")).toBe(9999);
+    expect(parseStoredPid("  9999\n")).toBe(9999);
   });
 
-  it("returns null when the file is absent", () => {
-    expect(readStoredPid("/fake/path", () => null)).toBeNull();
+  it("returns null when the record is absent", () => {
+    expect(parseStoredPid(null)).toBeNull();
   });
 
   it("returns null when content is not a number", () => {
-    expect(readStoredPid("/fake/path", () => "not-a-number")).toBeNull();
+    expect(parseStoredPid("not-a-number")).toBeNull();
   });
 
   it("returns null when PID is zero", () => {
-    expect(readStoredPid("/fake/path", () => "0")).toBeNull();
+    expect(parseStoredPid("0")).toBeNull();
   });
 
   it("returns null when PID is negative", () => {
-    expect(readStoredPid("/fake/path", () => "-1")).toBeNull();
+    expect(parseStoredPid("-1")).toBeNull();
   });
 });
 
 describe("isCompanionForUdid", () => {
   it("returns true when the cmdline contains idb_companion and the UDID", () => {
-    const cmdline = `idb_companion --udid ${UDID_A} --only simulator`;
-    expect(isCompanionForUdid(100, UDID_A, () => cmdline)).toBe(true);
+    expect(isCompanionForUdid(`idb_companion --udid ${UDID_A} --only simulator`, UDID_A)).toBe(
+      true,
+    );
   });
 
   it("returns false when the cmdline matches a different UDID", () => {
-    const cmdline = `idb_companion --udid ${UDID_B} --only simulator`;
-    expect(isCompanionForUdid(100, UDID_A, () => cmdline)).toBe(false);
+    expect(isCompanionForUdid(`idb_companion --udid ${UDID_B} --only simulator`, UDID_A)).toBe(
+      false,
+    );
   });
 
   it("returns false when the process is not idb_companion", () => {
-    const cmdline = `some-other-process --udid ${UDID_A}`;
-    expect(isCompanionForUdid(100, UDID_A, () => cmdline)).toBe(false);
+    expect(isCompanionForUdid(`some-other-process --udid ${UDID_A}`, UDID_A)).toBe(false);
   });
 
   it("returns false when the process is not running", () => {
-    expect(isCompanionForUdid(100, UDID_A, () => null)).toBe(false);
+    expect(isCompanionForUdid(null, UDID_A)).toBe(false);
   });
 });
 
-describe("cleanupUdidResources", () => {
-  it("kills the matching companion and deletes its PID record and socket", () => {
-    const killed: number[] = [];
-    const deleted: string[] = [];
+const XCODE = "/Applications/Xcode.app";
+const SIMKIT = `${XCODE}/Contents/Developer/Library/PrivateFrameworks/SimulatorKit.framework`;
 
-    cleanupUdidResources(UDID_A, "/tmp/idb", {
-      readFile: (p) => (p.includes(UDID_A) ? "100" : null),
-      getCmdline: (pid) => (pid === 100 ? `idb_companion --udid ${UDID_A}` : null),
-      killProcess: (pid) => killed.push(pid),
-      deleteFile: (p) => deleted.push(p),
-    });
+interface HostOptions {
+  readonly answers?: Record<string, string | Error>;
+  readonly existing?: readonly string[];
+  readonly files?: Record<string, string>;
+  readonly processes?: Record<number, string>;
+  readonly startFails?: string;
+}
 
-    expect(killed).toEqual([100]);
-    expect(deleted).toEqual([`/tmp/idb/${UDID_A}.pid`, `/tmp/idb/${UDID_A}_companion.sock`]);
+/** A SimHost over in-memory state that records every side effect in order. */
+const fakeHost = (options: HostOptions = {}) => {
+  const effects: string[] = [];
+  const launches: CompanionLaunch[] = [];
+  const layer = Layer.succeed(SimHost, {
+    run: (cmd) =>
+      Effect.suspend(() => {
+        const key = cmd.join(" ");
+        effects.push(`run ${key}`);
+        const answer = options.answers?.[key];
+        if (answer instanceof Error) return Effect.fail(new HostError({ detail: answer.message }));
+        return Effect.succeed({ stdout: answer ?? "", code: 0 });
+      }),
+    exists: (path) => Effect.sync(() => (options.existing ?? [SIMKIT]).includes(path)),
+    makeDir: (path) => Effect.sync(() => void effects.push(`mkdir ${path}`)),
+    readFile: (path) => Effect.sync(() => options.files?.[path] ?? null),
+    commandLine: (pid) => Effect.sync(() => options.processes?.[pid] ?? null),
+    kill: (pid) => Effect.sync(() => void effects.push(`kill ${pid}`)),
+    remove: (path) => Effect.sync(() => void effects.push(`remove ${path}`)),
+    startCompanion: (launch) =>
+      Effect.suspend(() => {
+        if (options.startFails) return Effect.fail(new HostError({ detail: options.startFails }));
+        effects.push("start companion");
+        launches.push(launch);
+        return Effect.void;
+      }),
+  });
+  return { effects, launches, layer };
+};
+
+/** Runs the CLI past its two waits (500ms before launch, 3s after) on the TestClock. */
+const bootstrap = (argv: readonly string[], host: ReturnType<typeof fakeHost>) =>
+  Effect.gen(function* () {
+    const fiber = yield* runCli(idbBootstrapCli(argv)).pipe(
+      Effect.provide(host.layer),
+      Effect.forkChild,
+    );
+    yield* TestClock.adjust("4 seconds");
+    return yield* Fiber.join(fiber);
   });
 
-  it("does not kill a process whose UDID does not match", () => {
-    const killed: number[] = [];
-    const deleted: string[] = [];
+const SELECTED_BETA = { "xcode-select -p": "/Applications/Xcode-beta.app/Contents/Developer\n" };
 
-    cleanupUdidResources(UDID_A, "/tmp/idb", {
-      readFile: (p) => (p.includes(UDID_A) ? "200" : null),
-      getCmdline: (pid) => (pid === 200 ? `idb_companion --udid ${UDID_B}` : null),
-      killProcess: (pid) => killed.push(pid),
-      deleteFile: (p) => deleted.push(p),
-    });
+describe("idb-bootstrap CLI", () => {
+  it.effect("starts a companion against the Xcode that ships SimulatorKit", () =>
+    Effect.gen(function* () {
+      const host = fakeHost({ answers: SELECTED_BETA });
+      const result = yield* bootstrap([UDID_A], host);
+      expect(result).toEqual({
+        code: 0,
+        stdout: [
+          "companion up",
+          `  UDID=${UDID_A}`,
+          "  DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer",
+          `Verify HID with a real tap, e.g.:  idb ui tap --udid ${UDID_A} 220 420`,
+          "",
+        ].join("\n"),
+        stderr: "",
+      });
+      expect(host.effects).toEqual([
+        "run xcode-select -p",
+        "mkdir /tmp/idb",
+        `remove /tmp/idb/${UDID_A}.pid`,
+        `remove /tmp/idb/${UDID_A}_companion.sock`,
+        "start companion",
+        `run idb connect ${UDID_A}`,
+      ]);
+      expect(host.launches).toEqual([
+        {
+          udid: UDID_A,
+          developerDir: "/Applications/Xcode.app/Contents/Developer",
+          socketPath: `/tmp/idb/${UDID_A}_companion.sock`,
+          logPath: "/tmp/idb/companion.log",
+          pidPath: `/tmp/idb/${UDID_A}.pid`,
+        },
+      ]);
+    }),
+  );
 
-    expect(killed).toEqual([]);
-    expect(deleted).toEqual([`/tmp/idb/${UDID_A}.pid`, `/tmp/idb/${UDID_A}_companion.sock`]);
-  });
+  it.effect("uses the first booted simulator when no UDID is given", () =>
+    Effect.gen(function* () {
+      const host = fakeHost({
+        answers: {
+          ...SELECTED_BETA,
+          "xcrun simctl list devices booted": `iPhone 16 (${UDID_B}) (Booted)`,
+        },
+      });
+      const result = yield* bootstrap([], host);
+      expect(result.code).toBe(0);
+      expect(host.launches.map((launch) => launch.udid)).toEqual([UDID_B]);
+    }),
+  );
 
-  it("does not kill anything when the PID record is absent", () => {
-    const killed: number[] = [];
+  it.effect("ignores a failed idb connect", () =>
+    Effect.gen(function* () {
+      const host = fakeHost({
+        answers: { ...SELECTED_BETA, [`idb connect ${UDID_A}`]: new Error("ENOENT: idb") },
+      });
+      const result = yield* bootstrap([UDID_A], host);
+      expect(result.code).toBe(0);
+    }),
+  );
 
-    cleanupUdidResources(UDID_A, "/tmp/idb", {
-      readFile: () => null,
-      getCmdline: () => null,
-      killProcess: (pid) => killed.push(pid),
-      deleteFile: () => {},
-    });
+  it.effect("exits 1 when no installed Xcode has SimulatorKit", () =>
+    Effect.gen(function* () {
+      const host = fakeHost({ answers: SELECTED_BETA, existing: [] });
+      const result = yield* bootstrap([UDID_A], host);
+      expect(result).toEqual({
+        code: 1,
+        stdout: "",
+        stderr: "FATAL: no installed Xcode has SimulatorKit.framework; HID actions impossible.\n",
+      });
+    }),
+  );
 
-    expect(killed).toEqual([]);
-  });
+  it.effect("exits 1 when no simulator is booted", () =>
+    Effect.gen(function* () {
+      const host = fakeHost({ answers: SELECTED_BETA });
+      const result = yield* bootstrap([], host);
+      expect(result).toEqual({
+        code: 1,
+        stdout: "",
+        stderr: "FATAL: no booted simulator. Boot one: xcrun simctl boot <UDID>\n",
+      });
+    }),
+  );
 
-  it("does not kill anything when the PID record is stale (process gone)", () => {
-    const killed: number[] = [];
+  it.effect("exits 1 on a malformed UDID before touching the companion directory", () =>
+    Effect.gen(function* () {
+      const host = fakeHost({ answers: SELECTED_BETA });
+      const result = yield* bootstrap(["bogus"], host);
+      expect(result).toEqual({ code: 1, stdout: "", stderr: "FATAL: invalid UDID: bogus\n" });
+      expect(host.effects).toEqual(["run xcode-select -p"]);
+    }),
+  );
 
-    cleanupUdidResources(UDID_A, "/tmp/idb", {
-      readFile: (p) => (p.includes(UDID_A) ? "999" : null),
-      getCmdline: () => null,
-      killProcess: (pid) => killed.push(pid),
-      deleteFile: () => {},
-    });
+  it.effect("exits 1 with the launch failure when idb_companion cannot start", () =>
+    Effect.gen(function* () {
+      const host = fakeHost({ answers: SELECTED_BETA, startFails: "ENOENT: idb_companion" });
+      const result = yield* bootstrap([UDID_A], host);
+      expect(result).toEqual({ code: 1, stdout: "", stderr: "ENOENT: idb_companion\n" });
+    }),
+  );
+});
 
-    expect(killed).toEqual([]);
-  });
+const cleanupEffects = (host: ReturnType<typeof fakeHost>) =>
+  host.effects.filter((effect) => effect.startsWith("kill") || effect.startsWith("remove"));
 
-  it("defers cleanup side effects until the Effect is run", async () => {
-    const deleted: string[] = [];
-    const effect = cleanupUdidResourcesEffect(UDID_A, "/tmp/idb", {
-      readFile: () => null,
-      deleteFile: (path) => deleted.push(path),
-    });
-    expect(deleted).toEqual([]);
+describe("idb-bootstrap companion cleanup", () => {
+  it.effect("kills the matching companion and deletes its PID record and socket", () =>
+    Effect.gen(function* () {
+      const host = fakeHost({
+        answers: SELECTED_BETA,
+        files: { [`/tmp/idb/${UDID_A}.pid`]: "100" },
+        processes: { 100: `idb_companion --udid ${UDID_A}` },
+      });
+      yield* bootstrap([UDID_A], host);
+      expect(cleanupEffects(host)).toEqual([
+        "kill 100",
+        `remove /tmp/idb/${UDID_A}.pid`,
+        `remove /tmp/idb/${UDID_A}_companion.sock`,
+      ]);
+    }),
+  );
 
-    await Effect.runPromise(effect);
-    expect(deleted).toEqual([`/tmp/idb/${UDID_A}.pid`, `/tmp/idb/${UDID_A}_companion.sock`]);
-  });
+  it.effect("leaves a process whose UDID does not match", () =>
+    Effect.gen(function* () {
+      const host = fakeHost({
+        answers: SELECTED_BETA,
+        files: { [`/tmp/idb/${UDID_A}.pid`]: "200" },
+        processes: { 200: `idb_companion --udid ${UDID_B}` },
+      });
+      yield* bootstrap([UDID_A], host);
+      expect(cleanupEffects(host)).toEqual([
+        `remove /tmp/idb/${UDID_A}.pid`,
+        `remove /tmp/idb/${UDID_A}_companion.sock`,
+      ]);
+    }),
+  );
 
-  it("cleans only UDID_A resources when two UDIDs coexist", () => {
-    const killed: number[] = [];
-    const deleted: string[] = [];
+  it.effect("kills nothing when the PID record is stale (process gone)", () =>
+    Effect.gen(function* () {
+      const host = fakeHost({
+        answers: SELECTED_BETA,
+        files: { [`/tmp/idb/${UDID_A}.pid`]: "999" },
+      });
+      yield* bootstrap([UDID_A], host);
+      expect(cleanupEffects(host)).toEqual([
+        `remove /tmp/idb/${UDID_A}.pid`,
+        `remove /tmp/idb/${UDID_A}_companion.sock`,
+      ]);
+    }),
+  );
 
-    cleanupUdidResources(UDID_A, "/tmp/idb", {
-      readFile: (p) => {
-        if (p.includes(UDID_A)) return "101";
-        if (p.includes(UDID_B)) return "202";
-        return null;
-      },
-      getCmdline: (pid) => {
-        if (pid === 101) return `idb_companion --udid ${UDID_A}`;
-        if (pid === 202) return `idb_companion --udid ${UDID_B}`;
-        return null;
-      },
-      killProcess: (pid) => killed.push(pid),
-      deleteFile: (p) => deleted.push(p),
-    });
+  it.effect("cleans only UDID_A resources when two UDIDs coexist", () =>
+    Effect.gen(function* () {
+      const host = fakeHost({
+        answers: SELECTED_BETA,
+        files: { [`/tmp/idb/${UDID_A}.pid`]: "101", [`/tmp/idb/${UDID_B}.pid`]: "202" },
+        processes: {
+          101: `idb_companion --udid ${UDID_A}`,
+          202: `idb_companion --udid ${UDID_B}`,
+        },
+      });
+      yield* bootstrap([UDID_A], host);
+      expect(cleanupEffects(host)).toEqual([
+        "kill 101",
+        `remove /tmp/idb/${UDID_A}.pid`,
+        `remove /tmp/idb/${UDID_A}_companion.sock`,
+      ]);
+    }),
+  );
+});
 
-    // Only UDID_A's process and files are affected; UDID_B's resources are untouched.
-    expect(killed).toEqual([101]);
-    expect(deleted).toEqual([`/tmp/idb/${UDID_A}.pid`, `/tmp/idb/${UDID_A}_companion.sock`]);
+describe("idb-bootstrap entry point", () => {
+  it("finds SimulatorKit under the selected Xcode and rejects a malformed UDID", () => {
+    const home = mkdtempSync(join(tmpdir(), "idb-bootstrap-"));
+    try {
+      const app = join(home, "Fake.app");
+      mkdirSync(join(app, "Contents/Developer/Library/PrivateFrameworks/SimulatorKit.framework"), {
+        recursive: true,
+      });
+      const bin = join(home, ".local", "bin");
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(join(bin, "xcode-select"), `#!/bin/sh\necho '${app}/Contents/Developer'\n`);
+      chmodSync(join(bin, "xcode-select"), 0o755);
+      const result = spawnSync("bun", [join(import.meta.dirname, "idb-bootstrap.ts"), "bogus"], {
+        encoding: "utf8",
+        env: { ...process.env, HOME: home },
+      });
+      expect({ status: result.status, stdout: result.stdout, stderr: result.stderr }).toEqual({
+        status: 1,
+        stdout: "",
+        stderr: "FATAL: invalid UDID: bogus\n",
+      });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });

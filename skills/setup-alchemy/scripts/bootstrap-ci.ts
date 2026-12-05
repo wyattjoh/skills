@@ -17,7 +17,19 @@ import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
-import { Cause, Effect, Exit, Schema } from "effect";
+import {
+  Cause,
+  Config,
+  ConfigProvider,
+  Console,
+  Context,
+  Data,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
 
 class BootstrapEffectError extends Schema.TaggedError<BootstrapEffectError>()(
   "BootstrapEffectError",
@@ -447,6 +459,16 @@ const bootstrapCiProgram = Effect.fn("bootstrapCi")(function* (
   return { kind: "installed" as const, tokenId: id, expiresOn: plan.expires_on };
 });
 
+/** The safe operator-facing failure for whatever stopped the program. */
+const toFailure = (cause: Cause.Cause<unknown>): BootstrapFailure => {
+  const squashed = Cause.squash(cause);
+  return squashed instanceof BootstrapFailure
+    ? squashed
+    : new BootstrapFailure(
+        squashed instanceof Error ? squashed.message : "CI bootstrap failed; details withheld.",
+      );
+};
+
 /** Preserves the public Promise API while running the setup program through Effect. */
 export const bootstrapCi = (
   config: BootstrapConfig,
@@ -455,12 +477,7 @@ export const bootstrapCi = (
 ): Promise<BootstrapOutcome> =>
   Effect.runPromiseExit(bootstrapCiProgram(config, options, dependencies)).then((exit) => {
     if (Exit.isSuccess(exit)) return exit.value;
-    const cause = Cause.squash(exit.cause);
-    throw cause instanceof BootstrapFailure
-      ? cause
-      : new BootstrapFailure(
-          cause instanceof Error ? cause.message : "CI bootstrap failed; details withheld.",
-        );
+    throw toFailure(exit.cause);
   });
 
 /** Runs a forge CLI. Must throw `BootstrapFailure` when the process cannot run or times out. */
@@ -597,11 +614,12 @@ export const forgeFor = (target: ForgeTarget, run: RunCommand): Forge =>
 
 /** Runs a forge CLI with credentials stripped, preserving its bounded synchronous contract. */
 const runCommandEffect = Effect.fn("runForgeCommand")(function* (
+  inherited: Readonly<Record<string, string | undefined>>,
   command: string,
   args: readonly string[],
   input?: string,
 ) {
-  const env = { ...process.env };
+  const env = { ...inherited };
   for (const name of Object.keys(env))
     if (name.startsWith("CLOUDFLARE_") || name.startsWith("ALCHEMY_")) delete env[name];
   const result = yield* Effect.try({
@@ -626,18 +644,23 @@ const runCommandEffect = Effect.fn("runForgeCommand")(function* (
   return { exitCode: result.status ?? 1, stdout: result.stdout };
 });
 
-/** Spawns a forge CLI with Cloudflare and Alchemy credentials stripped from its environment. */
-export const runCommand: RunCommand = (command, args, input) => {
-  try {
-    return Effect.runSync(runCommandEffect(command, args, input));
-  } catch (error) {
-    return fail(
-      error instanceof Error
-        ? error.message
-        : `${command} failed to run or timed out; output withheld.`,
-    );
-  }
-};
+/**
+ * Spawns forge CLIs from `inherited` (the entry point passes process.env) with
+ * Cloudflare and Alchemy credentials stripped from their environment.
+ */
+export const commandRunner =
+  (inherited: Readonly<Record<string, string | undefined>>): RunCommand =>
+  (command, args, input) => {
+    try {
+      return Effect.runSync(runCommandEffect(inherited, command, args, input));
+    } catch (error) {
+      return fail(
+        error instanceof Error
+          ? error.message
+          : `${command} failed to run or timed out; output withheld.`,
+      );
+    }
+  };
 
 const question = async (label: string, hidden = false): Promise<string> => {
   if (!process.stdin.isTTY)
@@ -685,12 +708,54 @@ CLOUDFLARE_API_KEY (Global API key, hidden), and CLOUDFLARE_ACCOUNT_ID are promp
 Credentials stay in memory. --days sets the lifetime (default 90). --yes approves
 minting non-interactively for fully supplied, reviewed credentials.`;
 
-if (import.meta.main) {
-  try {
-    let flags: { rotate: boolean; yes: boolean; help: boolean; days: string };
-    try {
-      flags = parseArgs({
-        args: process.argv.slice(2),
+/** A CLI exit status as a typed failure; only the entry point exits. */
+export class CliExit extends Data.TaggedError("CliExit")<{ readonly code: number }> {}
+
+/** The operator-facing I/O the CLI needs beyond Config and Console. */
+export class BootstrapIo extends Context.Service<
+  BootstrapIo,
+  {
+    readonly fetch: typeof fetch;
+    readonly run: RunCommand;
+    /** Asks the operator; `hidden` suppresses the echo. Rejects with `BootstrapFailure`. */
+    readonly question: (label: string, hidden?: boolean) => Promise<string>;
+    readonly now: () => Date;
+  }
+>()("BootstrapIo") {
+  /** The real network, forge CLIs (spawned from `inherited`), terminal, and clock. */
+  static readonly live = (inherited: Readonly<Record<string, string | undefined>>) =>
+    Layer.succeed(BootstrapIo, {
+      fetch,
+      run: commandRunner(inherited),
+      question,
+      now: () => new Date(),
+    });
+}
+
+/** Prints a safe failure and exits 1. */
+const abort = (failure: BootstrapFailure) =>
+  Console.error(failure.message).pipe(Effect.andThen(new CliExit({ code: 1 })));
+
+const credential = (name: string) =>
+  Config.option(Config.String(name)).pipe(
+    Config.map((value) => Option.getOrUndefined(value)?.trim() ?? ""),
+  );
+
+/**
+ * The bootstrap:ci CLI. Prints help or runs the bootstrap against `CONFIG`, and
+ * exits 1 with a safe message on any failure. Credentials come from
+ * CLOUDFLARE_EMAIL, CLOUDFLARE_API_KEY, and CLOUDFLARE_ACCOUNT_ID, or a prompt.
+ */
+export const bootstrapCiCli = Effect.fn("bootstrapCiCli")(function* (
+  argv: readonly string[],
+  config: BootstrapConfig = CONFIG,
+) {
+  const io = yield* BootstrapIo;
+  const output = yield* Console.Console;
+  const flags = yield* Effect.try({
+    try: () =>
+      parseArgs({
+        args: [...argv],
         allowPositionals: false,
         options: {
           rotate: { type: "boolean", default: false },
@@ -698,43 +763,56 @@ if (import.meta.main) {
           help: { type: "boolean", default: false },
           days: { type: "string", default: "90" },
         },
-      }).values;
-    } catch {
-      throw new BootstrapFailure(
-        "Invalid bootstrap:ci arguments; use --help. Argument values withheld.",
+      }).values,
+    catch: () =>
+      new BootstrapFailure("Invalid bootstrap:ci arguments; use --help. Argument values withheld."),
+  }).pipe(Effect.catch(abort));
+  if (flags.help) return yield* Console.log(help(config));
+
+  const env = yield* Config.all({
+    email: credential("CLOUDFLARE_EMAIL"),
+    key: credential("CLOUDFLARE_API_KEY"),
+    accountId: credential("CLOUDFLARE_ACCOUNT_ID"),
+  }).pipe(Effect.orDie);
+  const exit = yield* Effect.exit(
+    bootstrapCiProgram(
+      config,
+      { rotate: flags.rotate, days: Number(flags.days) },
+      {
+        fetch: io.fetch,
+        forge: forgeFor(config.forge, io.run),
+        now: io.now,
+        log: (line) => output.log(line),
+        confirm: async (message) =>
+          flags.yes || /^(?:y|yes)$/i.test((await io.question(`${message} [y/N] `)).trim()),
+        credentials: async () => ({
+          email: env.email || (await io.question("Cloudflare user email: ")).trim(),
+          key: env.key || (await io.question("Global API key (hidden): ", true)).trim(),
+          accountId:
+            env.accountId || (await io.question("Deployment account ID (32 hex): ")).trim(),
+        }),
+      },
+    ),
+  );
+  if (Exit.isFailure(exit)) return yield* abort(toFailure(exit.cause));
+});
+
+if (import.meta.main) {
+  const exit = await Effect.runPromiseExit(
+    bootstrapCiCli(process.argv.slice(2)).pipe(
+      Effect.provide(BootstrapIo.live(process.env)),
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromEnv({ preserveEmptyStrings: true }),
+      ),
+    ),
+  );
+  if (Exit.isFailure(exit)) {
+    const error = Cause.squash(exit.cause);
+    if (!(error instanceof CliExit))
+      console.error(
+        "CI bootstrap failed; credentials and response details withheld. No retry or alternate credential used.",
       );
-    }
-    if (flags.help) console.log(help(CONFIG));
-    else
-      await bootstrapCi(
-        CONFIG,
-        { rotate: flags.rotate, days: Number(flags.days) },
-        {
-          fetch,
-          forge: forgeFor(CONFIG.forge, runCommand),
-          now: () => new Date(),
-          log: (line) => console.log(line),
-          confirm: async (message) =>
-            flags.yes || /^(?:y|yes)$/i.test((await question(`${message} [y/N] `)).trim()),
-          credentials: async () => ({
-            email:
-              process.env.CLOUDFLARE_EMAIL?.trim() ||
-              (await question("Cloudflare user email: ")).trim(),
-            key:
-              process.env.CLOUDFLARE_API_KEY?.trim() ||
-              (await question("Global API key (hidden): ", true)).trim(),
-            accountId:
-              process.env.CLOUDFLARE_ACCOUNT_ID?.trim() ||
-              (await question("Deployment account ID (32 hex): ")).trim(),
-          }),
-        },
-      );
-  } catch (error) {
-    console.error(
-      error instanceof BootstrapFailure
-        ? error.message
-        : "CI bootstrap failed; credentials and response details withheld. No retry or alternate credential used.",
-    );
-    process.exitCode = 1;
+    process.exitCode = error instanceof CliExit ? error.code : 1;
   }
 }

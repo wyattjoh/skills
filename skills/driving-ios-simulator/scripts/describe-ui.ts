@@ -15,8 +15,9 @@
  * If no UDID is given, the first booted simulator is used.
  */
 
-import { homedir } from "node:os";
-import { Effect, Schema } from "effect";
+import { Console, Effect, Schema } from "effect";
+import { CliExit, exitCode } from "./cli.ts";
+import { SimHost } from "./sim-host.ts";
 
 // ─── Types ───────────────────────────────────────────────────
 
@@ -93,20 +94,10 @@ export function formatElements(els: AXElement[]): string[] {
   return lines;
 }
 
-const run = Effect.fn("describeUi.run")(function* (cmd: string[]) {
-  return yield* Effect.tryPromise({
-    try: async () => {
-      const proc = Bun.spawn(cmd, {
-        env: { ...process.env, PATH: `${homedir()}/.local/bin:${process.env.PATH ?? ""}` },
-        stdout: "pipe",
-        stderr: "ignore",
-      });
-      const stdout = await new Response(proc.stdout).text();
-      return { stdout, code: await proc.exited };
-    },
-    catch: (cause) => new DescribeUiError({ detail: String(cause) }),
-  });
-});
+const run = (cmd: readonly string[]) =>
+  SimHost.use((host) => host.run(cmd)).pipe(
+    Effect.catchTag("HostError", (error) => new DescribeUiError({ detail: error.detail })),
+  );
 
 export const describeUi = Effect.fn("describeUi")(function* (requestedUdid: string | undefined) {
   let udid = requestedUdid;
@@ -127,18 +118,19 @@ export const describeUi = Effect.fn("describeUi")(function* (requestedUdid: stri
   return formatElements(elements);
 });
 
-if (import.meta.main) {
-  const exit = await Effect.runPromise(
-    describeUi(Bun.argv[2]).pipe(
-      Effect.tap((lines) => Effect.sync(() => lines.forEach((line) => console.log(line)))),
-      Effect.as(0),
-      Effect.catchTag("DescribeUiError", (error) =>
-        Effect.sync(() => {
-          console.error(error.detail);
-          return 1;
-        }),
-      ),
+/** The describe-ui CLI: argv is [UDID]. Prints one line per element, or the failure and exits 1. */
+export const describeUiCli = Effect.fn("describeUiCli")(function* (argv: readonly string[]) {
+  const lines = yield* describeUi(argv[0]).pipe(
+    Effect.catchTag("DescribeUiError", (error) =>
+      Console.error(error.detail).pipe(Effect.andThen(new CliExit({ code: 1 }))),
     ),
   );
-  process.exit(exit);
+  for (const line of lines) yield* Console.log(line);
+});
+
+if (import.meta.main) {
+  const code = await Effect.runPromise(
+    exitCode(describeUiCli(Bun.argv.slice(2)).pipe(Effect.provide(SimHost.live(process.env)))),
+  );
+  process.exit(code);
 }

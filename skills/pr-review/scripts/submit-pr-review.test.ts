@@ -1,25 +1,17 @@
 import { test, expect } from "vitest";
-import { mkdtemp, unlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { appendFooter } from "./submit-pr-review.ts";
 import { buildPayload } from "./submit-pr-review.ts";
 import { collectCriticalDrops } from "./submit-pr-review.ts";
 import { detectMethodologyLeaks } from "./submit-pr-review.ts";
 import { formatDroppedNotice } from "./submit-pr-review.ts";
 import { formatHeadMismatchAbort } from "./submit-pr-review.ts";
-import { loadReview } from "./submit-pr-review.ts";
+import { parseReview } from "./submit-pr-review.ts";
 import { parseHunks } from "./submit-pr-review.ts";
 import { partitionFindings } from "./submit-pr-review.ts";
 import { matchExistingComments } from "./submit-pr-review.ts";
 import { renderFinding } from "./submit-pr-review.ts";
 import { renderFix } from "./submit-pr-review.ts";
 import type { ExistingComment, Finding, ReviewComment } from "./submit-pr-review.ts";
-
-async function makeTempJsonFile(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "review-test-"));
-  return join(dir, "review.json");
-}
 
 test("parseHunks: multi-hunk multi-file diff with new and deleted files", async () => {
   const patch = await Bun.file(new URL("./testdata/pr-diff.patch", import.meta.url)).text();
@@ -102,64 +94,47 @@ test("parseHunks: content past the declared new-side count is not consumed", () 
   expect([...(hunks.get("x.ts") ?? [])]).toEqual([1]);
 });
 
-test("loadReview: valid document parses into typed shape", async () => {
-  const path = new URL("./testdata/review.json", import.meta.url);
-  const doc = await loadReview(path.pathname);
+test("parseReview: valid document parses into typed shape", async () => {
+  const doc = parseReview(
+    await Bun.file(new URL("./testdata/review.json", import.meta.url)).text(),
+  );
   expect(doc.findings.length).toBe(3);
   expect(doc.findings[0].id).toBe("SEC-001");
   expect(doc.findings[0].line).toBe(14);
   expect(doc.summary.startsWith("Reviewed")).toBe(true);
 });
 
-test("loadReview: rejects missing summary", async () => {
-  const path = await makeTempJsonFile();
-  await Bun.write(path, JSON.stringify({ findings: [] }));
-  try {
-    await loadReview(path);
-    throw new Error("expected loadReview to throw");
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    expect(msg.includes("summary")).toBe(true);
-  } finally {
-    await unlink(path);
-  }
+test("parseReview: rejects missing summary", () => {
+  expect(() => parseReview(JSON.stringify({ findings: [] }))).toThrow(
+    "Review document: missing 'summary' field (empty string is allowed)",
+  );
 });
 
-test("loadReview: rejects finding with invalid severity", async () => {
-  const path = await makeTempJsonFile();
-  await Bun.write(
-    path,
-    JSON.stringify({
-      summary: "x",
-      findings: [
-        {
-          id: "X",
-          file: "a.ts",
-          line: 1,
-          severity: "extreme",
-          category: "security",
-          title: "t",
-          description: "d",
-          evidence: "e",
-        },
-      ],
-    }),
-  );
-  try {
-    await loadReview(path);
-    throw new Error("expected loadReview to throw");
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    expect(msg.includes("severity")).toBe(true);
-  } finally {
-    await unlink(path);
-  }
+test("parseReview: rejects finding with invalid severity", () => {
+  const text = JSON.stringify({
+    summary: "x",
+    findings: [
+      {
+        id: "X",
+        file: "a.ts",
+        line: 1,
+        severity: "extreme",
+        category: "security",
+        title: "t",
+        description: "d",
+        evidence: "e",
+      },
+    ],
+  });
+  expect(() => parseReview(text)).toThrow("Finding 0: invalid severity 'extreme'");
 });
 
 test("partitionFindings: keeps in-hunk, drops out-of-hunk", async () => {
   const patch = await Bun.file(new URL("./testdata/pr-diff.patch", import.meta.url)).text();
   const hunks = parseHunks(patch);
-  const review = await loadReview(new URL("./testdata/review.json", import.meta.url).pathname);
+  const review = parseReview(
+    await Bun.file(new URL("./testdata/review.json", import.meta.url)).text(),
+  );
 
   const { anchorable, dropped } = partitionFindings(review.findings, hunks);
 
@@ -260,27 +235,20 @@ test("renderFinding: omits the details block entirely when no fix is supplied", 
   expect(body).not.toContain("<details>");
 });
 
-test("loadReview: rejects a pre-fenced fix.diff that would nest inside the added fence", async () => {
-  const path = await makeTempJsonFile();
-  await Bun.write(
-    path,
-    JSON.stringify({
-      summary: "",
-      findings: [{ ...mkFinding(), fix: { summary: "s", diff: "```diff\n-a\n+b\n```" } }],
-    }),
-  );
-  await expect(loadReview(path)).rejects.toThrow(/diff body only/);
-  await unlink(path);
+test("parseReview: rejects a pre-fenced fix.diff that would nest inside the added fence", () => {
+  const text = JSON.stringify({
+    summary: "",
+    findings: [{ ...mkFinding(), fix: { summary: "s", diff: "```diff\n-a\n+b\n```" } }],
+  });
+  expect(() => parseReview(text)).toThrow(/diff body only/);
 });
 
-test("loadReview: rejects a fix with no summary rather than rendering an empty block", async () => {
-  const path = await makeTempJsonFile();
-  await Bun.write(
-    path,
-    JSON.stringify({ summary: "", findings: [{ ...mkFinding(), fix: { diff: "-a\n+b" } }] }),
-  );
-  await expect(loadReview(path)).rejects.toThrow(/fix\.summary/);
-  await unlink(path);
+test("parseReview: rejects a fix with no summary rather than rendering an empty block", () => {
+  const text = JSON.stringify({
+    summary: "",
+    findings: [{ ...mkFinding(), fix: { diff: "-a\n+b" } }],
+  });
+  expect(() => parseReview(text)).toThrow(/fix\.summary/);
 });
 
 function mkComment(over: Partial<ReviewComment> = {}): ReviewComment {
@@ -355,7 +323,9 @@ test("matchExistingComments: a comment from a different agent is not a match", (
 test("buildPayload: matches golden fixture for auth-diff scenario", async () => {
   const patch = await Bun.file(new URL("./testdata/pr-diff.patch", import.meta.url)).text();
   const hunks = parseHunks(patch);
-  const review = await loadReview(new URL("./testdata/review.json", import.meta.url).pathname);
+  const review = parseReview(
+    await Bun.file(new URL("./testdata/review.json", import.meta.url)).text(),
+  );
   const { anchorable } = partitionFindings(review.findings, hunks);
 
   const payload = buildPayload(review.summary, anchorable, {
@@ -476,10 +446,8 @@ test("detectMethodologyLeaks: catches 'the secondary pass' / 'dual review'", () 
   }
 });
 
-test("loadReview: accepts a finding that omits the optional evidence field", async () => {
-  const path = await makeTempJsonFile();
-  await Bun.write(
-    path,
+test("parseReview: accepts a finding that omits the optional evidence field", () => {
+  const doc = parseReview(
     JSON.stringify({
       summary: "x",
       findings: [
@@ -495,43 +463,26 @@ test("loadReview: accepts a finding that omits the optional evidence field", asy
       ],
     }),
   );
-  try {
-    const doc = await loadReview(path);
-    expect(doc.findings[0].evidence).toBe(undefined);
-  } finally {
-    await unlink(path);
-  }
+  expect(doc.findings[0].evidence).toBe(undefined);
 });
 
-test("loadReview: rejects a non-string evidence field", async () => {
-  const path = await makeTempJsonFile();
-  await Bun.write(
-    path,
-    JSON.stringify({
-      summary: "x",
-      findings: [
-        {
-          id: "SEC-001",
-          file: "a.ts",
-          line: 1,
-          severity: "high",
-          category: "security",
-          title: "t",
-          description: "d",
-          evidence: 42,
-        },
-      ],
-    }),
-  );
-  try {
-    await loadReview(path);
-    throw new Error("expected loadReview to throw");
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    expect(msg.includes("evidence")).toBe(true);
-  } finally {
-    await unlink(path);
-  }
+test("parseReview: rejects a non-string evidence field", () => {
+  const text = JSON.stringify({
+    summary: "x",
+    findings: [
+      {
+        id: "SEC-001",
+        file: "a.ts",
+        line: 1,
+        severity: "high",
+        category: "security",
+        title: "t",
+        description: "d",
+        evidence: 42,
+      },
+    ],
+  });
+  expect(() => parseReview(text)).toThrow("Finding 0: 'evidence' must be a string when present");
 });
 
 test("detectMethodologyLeaks: scans evidence when the field is present", () => {

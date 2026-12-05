@@ -26,7 +26,8 @@ import { readdir, rm, stat } from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { dirname, join } from "node:path";
 import { $ } from "bun";
-import { Console, Data, Effect } from "effect";
+import { Console, Context, Data, Effect, Layer } from "effect";
+import { CliExit, exitCode } from "./cli.ts";
 import {
   bySizeDesc,
   type BuildCategory,
@@ -59,6 +60,81 @@ class CleanupFailedError extends Data.TaggedError("CleanupFailedError")<{
   readonly cause: unknown;
 }> {}
 
+/** A command that could not be started, or a removal that failed. */
+export class ScanHostError extends Data.TaggedError("ScanHostError")<{
+  readonly cause: unknown;
+}> {}
+
+const hostFailure = (cause: unknown) => new ScanHostError({ cause });
+
+export interface DirEntry {
+  readonly name: string;
+  readonly isDirectory: boolean;
+  readonly isSymbolicLink: boolean;
+}
+
+/** Everything the scan reads, runs, or removes on the machine. */
+export class ScanHost extends Context.Service<
+  ScanHost,
+  {
+    readonly home: string;
+    readonly platform: string;
+    /** A directory's entries; fails when it cannot be read. */
+    readonly readDir: (path: string) => Effect.Effect<readonly DirEntry[], ScanHostError>;
+    /** "dir" or "other" for an existing path; fails when it is missing. */
+    readonly stat: (path: string) => Effect.Effect<"dir" | "other", ScanHostError>;
+    /**
+     * Runs a command to completion whatever its exit code. Output is captured;
+     * with `echo` it is also passed through to the terminal.
+     */
+    readonly run: (
+      argv: readonly string[],
+      options?: { readonly cwd?: string; readonly echo?: boolean },
+    ) => Effect.Effect<{ readonly stdout: string; readonly exitCode: number }, ScanHostError>;
+    /** Removes a directory tree. */
+    readonly remove: (path: string) => Effect.Effect<void, ScanHostError>;
+  }
+>()("ScanHost") {
+  static readonly live = Layer.sync(ScanHost, () => {
+    return {
+      home: homedir(),
+      platform: platform(),
+      readDir: (path) =>
+        Effect.tryPromise({
+          try: async () =>
+            (await readdir(path, { withFileTypes: true })).map((entry) => ({
+              name: entry.name,
+              isDirectory: entry.isDirectory(),
+              isSymbolicLink: entry.isSymbolicLink(),
+            })),
+          catch: hostFailure,
+        }),
+      stat: (path) =>
+        Effect.tryPromise({
+          try: async () =>
+            (await stat(path)).isDirectory() ? ("dir" as const) : ("other" as const),
+          catch: hostFailure,
+        }),
+      run: (argv, options = {}) =>
+        Effect.tryPromise({
+          try: async () => {
+            let command = $`${[...argv]}`.nothrow();
+            if (options.cwd !== undefined) command = command.cwd(options.cwd);
+            if (!options.echo) command = command.quiet();
+            const result = await command;
+            return { stdout: result.text(), exitCode: result.exitCode };
+          },
+          catch: hostFailure,
+        }),
+      remove: (path) =>
+        Effect.tryPromise({
+          try: () => rm(path, { recursive: true, force: true }),
+          catch: hostFailure,
+        }),
+    };
+  });
+}
+
 interface Options {
   readonly roots: readonly string[];
   readonly apply: boolean;
@@ -73,13 +149,11 @@ interface Options {
   readonly includeCaches: boolean;
 }
 
-const HOME = homedir();
-
 /** Deleting a target directory mid-build corrupts the build and confuses the tool. */
 const BUILD_PROCESS_PATTERN = "cargo|rustc|xcodebuild|swift-frontend|webpack|vite";
 
 /** Fixed cache directories that are safe to remove outright, per platform. */
-function knownCachePaths(): readonly string[] {
+function knownCachePaths(HOME: string, os: string): readonly string[] {
   const darwin = [
     join(HOME, "Library/Developer/Xcode/DerivedData"),
     join(HOME, "Library/Developer/Xcode/iOS DeviceSupport"),
@@ -90,14 +164,17 @@ function knownCachePaths(): readonly string[] {
     join(HOME, "Library/Caches/go-build"),
   ];
   const linux = [join(HOME, ".cache/go-build"), join(HOME, ".cache/ms-playwright")];
-  return platform() === "darwin" ? darwin : linux;
+  return os === "darwin" ? darwin : linux;
 }
 
 /**
  * Caches owned by a package manager. Reclaimed with the vendor's own command
  * rather than by deleting the directory, which would desync the tool's index.
  */
-function toolCacheSpecs(): readonly { tool: string; path: string; command: string }[] {
+function toolCacheSpecs(
+  HOME: string,
+  os: string,
+): readonly { tool: string; path: string; command: string }[] {
   const shared = [
     { tool: "pnpm", path: join(HOME, "Library/pnpm/store"), command: "pnpm store prune" },
     {
@@ -108,20 +185,20 @@ function toolCacheSpecs(): readonly { tool: string; path: string; command: strin
     { tool: "bun", path: join(HOME, ".bun/install/cache"), command: "bun pm cache rm" },
     { tool: "npm", path: join(HOME, ".npm/_cacache"), command: "npm cache clean --force" },
   ];
-  if (platform() !== "darwin") return shared;
+  if (os !== "darwin") return shared;
   return [
     { tool: "homebrew", path: join(HOME, "Library/Caches/Homebrew"), command: "brew cleanup -s" },
     ...shared,
   ];
 }
 
-const parseOptions = (argv: readonly string[]): Options => {
+const parseOptions = (argv: readonly string[], HOME: string): Options => {
   const roots: string[] = [];
   let minSizeKb = 10 * 1024;
   let maxDepth = 8;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "--root" && argv[i + 1]) roots.push(expandHome(argv[++i] ?? ""));
+    if (arg === "--root" && argv[i + 1]) roots.push(expandHome(argv[++i] ?? "", HOME));
     else if (arg === "--min-size" && argv[i + 1]) minSizeKb = Number(argv[++i]) * 1024;
     else if (arg === "--max-depth" && argv[i + 1]) maxDepth = Number(argv[++i]);
   }
@@ -136,25 +213,31 @@ const parseOptions = (argv: readonly string[]): Options => {
   };
 };
 
-const expandHome = (path: string): string =>
+const expandHome = (path: string, HOME: string): string =>
   path.startsWith("~") ? join(HOME, path.slice(1)) : path;
 
-const exists = (path: string): Effect.Effect<boolean> =>
-  Effect.tryPromise(() => stat(path)).pipe(
+const exists = (path: string): Effect.Effect<boolean, never, ScanHost> =>
+  ScanHost.use((host) => host.stat(path)).pipe(
     Effect.map(() => true),
     Effect.orElseSucceed(() => false),
   );
 
-const isDirectory = (path: string): Effect.Effect<boolean> =>
-  Effect.tryPromise(() => stat(path)).pipe(
-    Effect.map((stats) => stats.isDirectory()),
+const isDirectory = (path: string): Effect.Effect<boolean, never, ScanHost> =>
+  ScanHost.use((host) => host.stat(path)).pipe(
+    Effect.map((kind) => kind === "dir"),
     Effect.orElseSucceed(() => false),
   );
 
+/** Runs a command, capturing its output; see ScanHost.run. */
+const run = (
+  argv: readonly string[],
+  options?: { readonly cwd?: string; readonly echo?: boolean },
+) => ScanHost.use((host) => host.run(argv, options));
+
 /** Size in kilobytes via du, which is far faster than walking a large tree. */
-const sizeKb = (path: string): Effect.Effect<number> =>
-  Effect.tryPromise(() => $`du -sk ${path}`.nothrow().text()).pipe(
-    Effect.map(parseDuKb),
+const sizeKb = (path: string): Effect.Effect<number, never, ScanHost> =>
+  run(["du", "-sk", path]).pipe(
+    Effect.map((result) => parseDuKb(result.stdout)),
     Effect.orElseSucceed(() => 0),
   );
 
@@ -162,7 +245,10 @@ const sizeKb = (path: string): Effect.Effect<number> =>
  * Walk a root, collecting candidate directories. A matched directory is never
  * descended into, so nested artifacts inside an artifact are not reported twice.
  */
-const walk = (root: string, maxDepth: number): Effect.Effect<readonly Discovered[]> =>
+const walk = (
+  root: string,
+  maxDepth: number,
+): Effect.Effect<readonly Discovered[], never, ScanHost> =>
   Effect.gen(function* () {
     const found: Discovered[] = [];
     const queue: { path: string; depth: number }[] = [{ path: root, depth: 0 }];
@@ -171,12 +257,12 @@ const walk = (root: string, maxDepth: number): Effect.Effect<readonly Discovered
       const current = queue.shift();
       if (!current || current.depth > maxDepth) continue;
 
-      const entries = yield* Effect.tryPromise(() =>
-        readdir(current.path, { withFileTypes: true }),
-      ).pipe(Effect.orElseSucceed(() => []));
+      const entries = yield* ScanHost.use((host) => host.readDir(current.path)).pipe(
+        Effect.orElseSucceed((): readonly DirEntry[] => []),
+      );
 
       for (const entry of entries) {
-        if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+        if (!entry.isDirectory || entry.isSymbolicLink) continue;
         const childPath = join(current.path, entry.name);
         const category = categoryFor(entry.name);
         if (category !== null) {
@@ -195,37 +281,33 @@ const walk = (root: string, maxDepth: number): Effect.Effect<readonly Discovered
  * Requiring both lets apply mode run `cargo clean` from the owning project instead
  * of deleting a directory that Cargo may not recognize.
  */
-const verifyCargo = (path: string): Effect.Effect<boolean> =>
+const verifyCargo = (path: string): Effect.Effect<boolean, never, ScanHost> =>
   Effect.all([exists(join(path, "CACHEDIR.TAG")), exists(join(dirname(path), "Cargo.toml"))]).pipe(
     Effect.map(([hasCacheTag, hasManifest]) => hasCacheTag && hasManifest),
   );
 
 /** Gitignored means the repo treats it as regenerable, which is the property we need. */
-const verifyGitIgnored = (path: string): Effect.Effect<boolean> =>
+const verifyGitIgnored = (path: string): Effect.Effect<boolean, never, ScanHost> =>
   Effect.gen(function* () {
     const parent = path.slice(0, path.lastIndexOf("/"));
-    const root = yield* Effect.tryPromise(() =>
-      $`git rev-parse --show-toplevel`.cwd(parent).nothrow().text(),
-    ).pipe(
-      Effect.map((out) => out.trim()),
+    const root = yield* run(["git", "rev-parse", "--show-toplevel"], { cwd: parent }).pipe(
+      Effect.map((result) => result.stdout.trim()),
       Effect.orElseSucceed(() => ""),
     );
     if (root === "") return false;
-    const exitCode = yield* Effect.tryPromise(() =>
-      $`git check-ignore -q ${path}`.cwd(root).nothrow(),
-    ).pipe(
+    const status = yield* run(["git", "check-ignore", "-q", path], { cwd: root, echo: true }).pipe(
       Effect.map((result) => result.exitCode),
       Effect.orElseSucceed(() => 1),
     );
-    return exitCode === 0;
+    return status === 0;
   });
 
 /** A sibling manifest proves the directory is installed output, not source. */
-const verifySibling = (path: string, manifest: string): Effect.Effect<boolean> =>
+const verifySibling = (path: string, manifest: string): Effect.Effect<boolean, never, ScanHost> =>
   exists(join(path.slice(0, path.lastIndexOf("/")), manifest));
 
 /** The per-category proof, before the installed-software exclusion is applied. */
-const proveRegenerable = (item: Discovered): Effect.Effect<boolean> => {
+const proveRegenerable = (item: Discovered): Effect.Effect<boolean, never, ScanHost> => {
   switch (item.category) {
     case "cargo":
       return verifyCargo(item.path);
@@ -255,8 +337,9 @@ const FAILURE_REASON: Readonly<Record<BuildCategory, string>> = {
  * proof. A globally installed CLI has a node_modules beside a package.json, so
  * that proof alone would happily green-light uninstalling every global package.
  */
-const verify = (item: Discovered): Effect.Effect<Verdict> =>
+const verify = (item: Discovered): Effect.Effect<Verdict, never, ScanHost> =>
   Effect.gen(function* () {
+    const { home: HOME } = yield* ScanHost;
     if (isInstalledSoftware(item.path, HOME)) {
       return { ok: false, reason: "installed software, needs a reinstall not a rebuild" };
     }
@@ -267,7 +350,7 @@ const verify = (item: Discovered): Effect.Effect<Verdict> =>
     return proved ? { ok: true } : { ok: false, reason: FAILURE_REASON[item.category] };
   });
 
-const inspect = (item: Discovered): Effect.Effect<Candidate> =>
+const inspect = (item: Discovered): Effect.Effect<Candidate, never, ScanHost> =>
   Effect.gen(function* () {
     const verdict = yield* verify(item);
     const size = yield* sizeKb(item.path);
@@ -276,41 +359,52 @@ const inspect = (item: Discovered): Effect.Effect<Candidate> =>
       : { ...item, sizeKb: size, verified: false, reason: verdict.reason };
   });
 
-const detectRunningBuilds: Effect.Effect<readonly string[]> = Effect.tryPromise(() =>
-  $`pgrep -l -f ${BUILD_PROCESS_PATTERN}`.nothrow().text(),
-).pipe(
-  Effect.map((out) => (out.trim() === "" ? [] : out.trim().split("\n"))),
+const detectRunningBuilds: Effect.Effect<readonly string[], never, ScanHost> = run([
+  "pgrep",
+  "-l",
+  "-f",
+  BUILD_PROCESS_PATTERN,
+]).pipe(
+  Effect.map(({ stdout: out }) => (out.trim() === "" ? [] : out.trim().split("\n"))),
   Effect.orElseSucceed(() => []),
 );
 
-const freeSpace: Effect.Effect<string> = Effect.tryPromise(() =>
-  $`df -h ${HOME}`.nothrow().text(),
+const freeSpace: Effect.Effect<string, never, ScanHost> = ScanHost.use((host) =>
+  run(["df", "-h", host.home]),
 ).pipe(
-  Effect.map((out) => out.trim().split("\n")[1]?.split(/\s+/)[3] ?? "unknown"),
+  Effect.map(({ stdout: out }) => out.trim().split("\n")[1]?.split(/\s+/)[3] ?? "unknown"),
   Effect.orElseSucceed(() => "unknown"),
 );
 
-const collectCaches: Effect.Effect<readonly Candidate[]> = Effect.forEach(
-  knownCachePaths(),
-  (path): Effect.Effect<Candidate | null> =>
-    Effect.gen(function* () {
-      if (!(yield* isDirectory(path))) return null;
-      return { path, category: "cache", sizeKb: yield* sizeKb(path), verified: true };
-    }),
-  { concurrency: 4 },
-).pipe(Effect.map((results) => results.filter((item): item is Candidate => item !== null)));
+const collectCaches = (
+  HOME: string,
+  os: string,
+): Effect.Effect<readonly Candidate[], never, ScanHost> =>
+  Effect.forEach(
+    knownCachePaths(HOME, os),
+    (path): Effect.Effect<Candidate | null, never, ScanHost> =>
+      Effect.gen(function* () {
+        if (!(yield* isDirectory(path))) return null;
+        return { path, category: "cache", sizeKb: yield* sizeKb(path), verified: true };
+      }),
+    { concurrency: 4 },
+  ).pipe(Effect.map((results) => results.filter((item): item is Candidate => item !== null)));
 
-const collectToolCaches: Effect.Effect<readonly ToolCache[]> = Effect.forEach(
-  toolCacheSpecs(),
-  (spec) =>
-    Effect.gen(function* () {
-      if (!(yield* isDirectory(spec.path))) return null;
-      return { ...spec, sizeKb: yield* sizeKb(spec.path) };
-    }),
-  { concurrency: 4 },
-).pipe(Effect.map((results) => results.filter((item): item is ToolCache => item !== null)));
+const collectToolCaches = (
+  HOME: string,
+  os: string,
+): Effect.Effect<readonly ToolCache[], never, ScanHost> =>
+  Effect.forEach(
+    toolCacheSpecs(HOME, os),
+    (spec) =>
+      Effect.gen(function* () {
+        if (!(yield* isDirectory(spec.path))) return null;
+        return { ...spec, sizeKb: yield* sizeKb(spec.path) };
+      }),
+    { concurrency: 4 },
+  ).pipe(Effect.map((results) => results.filter((item): item is ToolCache => item !== null)));
 
-const cleanCandidate = (item: Candidate): Effect.Effect<Candidate, CleanupFailedError> =>
+const cleanCandidate = (item: Candidate): Effect.Effect<Candidate, CleanupFailedError, ScanHost> =>
   Effect.gen(function* () {
     // Re-verify at the last moment, so a stale scan can never widen the blast radius.
     const verdict = yield* verify(item);
@@ -323,10 +417,9 @@ const cleanCandidate = (item: Candidate): Effect.Effect<Candidate, CleanupFailed
 
     if (item.category === "cargo") {
       const projectRoot = dirname(item.path);
-      const result = yield* Effect.tryPromise({
-        try: () => $`cargo clean`.cwd(projectRoot).nothrow(),
-        catch: (cause) => new CleanupFailedError({ path: item.path, cause }),
-      });
+      const result = yield* run(["cargo", "clean"], { cwd: projectRoot, echo: true }).pipe(
+        Effect.mapError((error) => new CleanupFailedError({ path: item.path, cause: error.cause })),
+      );
       if (result.exitCode !== 0) {
         return yield* new CleanupFailedError({
           path: item.path,
@@ -336,10 +429,9 @@ const cleanCandidate = (item: Candidate): Effect.Effect<Candidate, CleanupFailed
       return item;
     }
 
-    yield* Effect.tryPromise({
-      try: () => rm(item.path, { recursive: true, force: true }),
-      catch: (cause) => new CleanupFailedError({ path: item.path, cause }),
-    });
+    yield* ScanHost.use((host) => host.remove(item.path)).pipe(
+      Effect.mapError((error) => new CleanupFailedError({ path: item.path, cause: error.cause })),
+    );
     return item;
   });
 
@@ -404,11 +496,12 @@ const reportText = (
     }
   });
 
-const program = Effect.gen(function* () {
-  const options = parseOptions(process.argv.slice(2));
+const program = Effect.fn("cleanStorage")(function* (argv: readonly string[]) {
+  const host = yield* ScanHost;
+  const options = parseOptions(argv, host.home);
 
-  if (platform() === "win32") {
-    return yield* new UnsupportedPlatformError({ platform: platform() });
+  if (host.platform === "win32") {
+    return yield* new UnsupportedPlatformError({ platform: host.platform });
   }
 
   // Scanning is read-only and always safe. Only deletion has to wait for builds
@@ -425,8 +518,10 @@ const program = Effect.gen(function* () {
   }).pipe(Effect.map((batches) => dropNested(batches.flat())));
 
   const inspected = yield* Effect.forEach(discovered, inspect, { concurrency: 8 });
-  const caches = options.includeCaches ? yield* collectCaches : [];
-  const toolCaches = options.includeCaches ? yield* collectToolCaches : [];
+  const caches = options.includeCaches ? yield* collectCaches(host.home, host.platform) : [];
+  const toolCaches = options.includeCaches
+    ? yield* collectToolCaches(host.home, host.platform)
+    : [];
 
   const all = [...inspected, ...caches];
   const verified = all.filter((c) => c.verified);
@@ -470,20 +565,27 @@ const program = Effect.gen(function* () {
   );
 });
 
-const handled = program.pipe(
-  Effect.catchTags({
-    UnsupportedPlatformError: (error) =>
-      Console.error(`clean-storage supports macOS and Linux, not ${error.platform}.`).pipe(
-        Effect.flatMap(() => Effect.sync(() => process.exit(1))),
-      ),
-    BuildsRunningError: (error) =>
-      Effect.gen(function* () {
-        yield* Console.error("Refusing to run, these look like active builds:");
-        for (const proc of error.processes) yield* Console.error(`  ${proc}`);
-        yield* Console.error("Stop them and re-run.");
-        yield* Effect.sync(() => process.exit(1));
-      }),
-  }),
-);
+/** The scan CLI: reports (or with --apply, cleans) and exits 1 when it refuses to run. */
+export const scanCli = (argv: readonly string[]) =>
+  program(argv).pipe(
+    Effect.catchTags({
+      UnsupportedPlatformError: (error) =>
+        Console.error(`clean-storage supports macOS and Linux, not ${error.platform}.`).pipe(
+          Effect.andThen(new CliExit({ code: 1 })),
+        ),
+      BuildsRunningError: (error) =>
+        Effect.gen(function* () {
+          yield* Console.error("Refusing to run, these look like active builds:");
+          for (const proc of error.processes) yield* Console.error(`  ${proc}`);
+          yield* Console.error("Stop them and re-run.");
+          return yield* new CliExit({ code: 1 });
+        }),
+    }),
+  );
 
-await Effect.runPromise(handled);
+if (import.meta.main) {
+  const code = await Effect.runPromise(
+    exitCode(scanCli(Bun.argv.slice(2)).pipe(Effect.provide(ScanHost.live))),
+  );
+  if (code !== 0) process.exit(code);
+}

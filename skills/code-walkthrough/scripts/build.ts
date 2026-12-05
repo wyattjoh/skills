@@ -11,9 +11,11 @@
  * its source line before the file is written.
  */
 
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, basename } from "node:path";
-import { Effect, Schema } from "effect";
+import { Console, Context, Effect, Layer, Schema } from "effect";
+import { CliExit, exitCode } from "./cli.ts";
 
 // ---------------------------------------------------------------- types
 
@@ -197,54 +199,75 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 const unesc = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
-/** Represents a file write or preview launch failure. */
-class BuildIoError extends Schema.TaggedError<BuildIoError>()("BuildIoError", {
+/** Represents a file read, write, or preview launch failure. */
+export class BuildIoError extends Schema.TaggedError<BuildIoError>()("BuildIoError", {
   message: Schema.String,
 }) {}
 
-/** Writes the rendered walkthrough page through Effect's typed error channel. */
-const writePageEffect = Effect.fn("writeWalkthroughPage")(function* (
-  path: string,
-  html: string,
-): Effect.fn.Return<void, BuildIoError> {
-  yield* Effect.try({
-    try: () => writeFileSync(path, html),
-    catch: (cause) =>
-      new BuildIoError({ message: cause instanceof Error ? cause.message : String(cause) }),
-  });
-});
+const ioFailure = (cause: unknown) =>
+  new BuildIoError({ message: cause instanceof Error ? cause.message : String(cause) });
 
-/** Opens a rendered page without inheriting an unchecked process failure. */
-const previewPageEffect = Effect.fn("previewWalkthroughPage")(function* (
-  opener: string,
-  path: string,
-): Effect.fn.Return<void, BuildIoError> {
-  yield* Effect.try({
-    try: () => {
-      const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
-      const result = spawnSync(opener, [path], { stdio: "ignore" });
-      if (result.error) throw result.error;
-    },
-    catch: (cause) =>
-      new BuildIoError({ message: cause instanceof Error ? cause.message : String(cause) }),
+/** Every file, git call, and process the builder touches. */
+export class WalkthroughIo extends Context.Service<
+  WalkthroughIo,
+  {
+    readonly exists: (path: string) => Effect.Effect<boolean>;
+    readonly readText: (path: string) => Effect.Effect<string, BuildIoError>;
+    readonly writeText: (path: string, text: string) => Effect.Effect<void, BuildIoError>;
+    /** `git diff --unified=0 <rev> -- <path>`, run from the file's directory. */
+    readonly gitDiff: (
+      filePath: string,
+      rev: string,
+    ) => Effect.Effect<{
+      readonly status: number | null;
+      readonly stdout: string;
+      readonly stderr: string;
+    }>;
+    /** Opens a page with the platform's default handler. */
+    readonly open: (path: string) => Effect.Effect<void, BuildIoError>;
+  }
+>()("WalkthroughIo") {
+  static readonly live = Layer.succeed(WalkthroughIo, {
+    exists: (path) => Effect.sync(() => existsSync(path)),
+    readText: (path) => Effect.try({ try: () => readFileSync(path, "utf8"), catch: ioFailure }),
+    writeText: (path, text) =>
+      Effect.try({ try: () => writeFileSync(path, text), catch: ioFailure }),
+    gitDiff: (filePath, rev) =>
+      Effect.sync(() => {
+        const r = spawnSync("git", ["diff", "--unified=0", rev, "--", filePath], {
+          cwd: dirname(filePath),
+          encoding: "utf8",
+        });
+        return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+      }),
+    open: (path) =>
+      Effect.try({
+        try: () => {
+          const opener =
+            process.platform === "darwin"
+              ? "open"
+              : process.platform === "win32"
+                ? "start"
+                : "xdg-open";
+          const result = spawnSync(opener, [path], { stdio: "ignore" });
+          if (result.error) throw result.error;
+        },
+        catch: ioFailure,
+      }),
   });
-});
-
-function die(msg: string): never {
-  console.error(`\x1b[31merror\x1b[0m  ${msg}`);
-  process.exit(1);
 }
 
+/** Prints the error and exits 1. */
+const die = (msg: string) =>
+  Console.error(`\x1b[31merror\x1b[0m  ${msg}`).pipe(Effect.andThen(new CliExit({ code: 1 })));
+
 /** Line ranges touched by a git revision range, per file. */
-function changedRanges(filePath: string, rev: string): [number, number][] {
-  const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
-  const cwd = dirname(filePath);
-  const r = spawnSync("git", ["diff", "--unified=0", rev, "--", filePath], {
-    cwd,
-    encoding: "utf8",
-  });
+const changedRanges = Effect.fn("changedRanges")(function* (filePath: string, rev: string) {
+  const r = yield* WalkthroughIo.use((io) => io.gitDiff(filePath, rev));
   if (r.status !== 0) {
-    die(`git diff failed for ${filePath} against "${rev}":\n${r.stderr?.trim() || "(no stderr)"}`);
+    return yield* die(
+      `git diff failed for ${filePath} against "${rev}":\n${r.stderr?.trim() || "(no stderr)"}`,
+    );
   }
   const ranges: [number, number][] = [];
   for (const line of r.stdout.split("\n")) {
@@ -256,14 +279,18 @@ function changedRanges(filePath: string, rev: string): [number, number][] {
     if (count > 0) ranges.push([start, start + count - 1]);
   }
   if (!ranges.length) {
-    console.warn(
-      `\x1b[33mwarn\x1b[0m   no changed lines for ${basename(filePath)} against "${rev}" — scoping to the whole file`,
+    yield* Console.warn(
+      `\x1b[33mwarn\x1b[0m   no changed lines for ${basename(filePath)} against "${rev}" \u2014 scoping to the whole file`,
     );
   }
   return ranges;
-}
+});
 
-function inScopeSet(spec: FileSpec, lineCount: number, base: string): Set<number> {
+const inScopeSet = Effect.fn("inScopeSet")(function* (
+  spec: FileSpec,
+  lineCount: number,
+  base: string,
+) {
   const s = new Set<number>();
   const add = (ranges: [number, number][]) => {
     for (const [a, b] of ranges)
@@ -275,7 +302,7 @@ function inScopeSet(spec: FileSpec, lineCount: number, base: string): Set<number
   }
   if ("ranges" in spec.scope) add(spec.scope.ranges);
   else if ("diff" in spec.scope) {
-    const r = changedRanges(resolve(base, spec.path), spec.scope.diff);
+    const r = yield* changedRanges(resolve(base, spec.path), spec.scope.diff);
     if (!r.length) {
       for (let n = 1; n <= lineCount; n++) s.add(n);
       return s;
@@ -283,7 +310,7 @@ function inScopeSet(spec: FileSpec, lineCount: number, base: string): Set<number
     add(r);
   }
   return s;
-}
+});
 
 // ---------------------------------------------------------------- render
 
@@ -386,194 +413,212 @@ const renderBands = (bands: Band[] | undefined) =>
 
 // ---------------------------------------------------------------- main
 
-const argv = process.argv.slice(2);
-const flags = new Set(argv.filter((a) => a.startsWith("--")));
-const positional = argv.filter((a) => !a.startsWith("--"));
-const outFlagIdx = argv.indexOf("--out");
-const defPath = positional[0];
+/**
+ * The build CLI: `<walkthrough.json> [--out page.html] [--open] [--require-full-coverage]`.
+ * Writes the page and reports on stdout; a validation failure prints an error and exits 1.
+ */
+export const buildCli = Effect.fn("buildCli")(function* (argv: readonly string[]) {
+  const io = yield* WalkthroughIo;
+  const flags = new Set(argv.filter((a) => a.startsWith("--")));
+  const positional = argv.filter((a) => !a.startsWith("--"));
+  const outFlagIdx = argv.indexOf("--out");
+  const defPath = positional[0];
 
-if (!defPath)
-  die(
-    "usage: bun build.ts <walkthrough.json> [--out page.html] [--open] [--require-full-coverage]",
+  if (!defPath)
+    return yield* die(
+      "usage: bun build.ts <walkthrough.json> [--out page.html] [--open] [--require-full-coverage]",
+    );
+  if (!(yield* io.exists(defPath))) return yield* die(`walkthrough file not found: ${defPath}`);
+
+  const parsed = yield* io.readText(defPath).pipe(
+    Effect.flatMap((text) =>
+      Effect.try({ try: () => JSON.parse(text) as Walkthrough, catch: ioFailure }),
+    ),
+    Effect.catchTag("BuildIoError", (error) =>
+      die(`walkthrough file is not valid JSON: ${error.message}`),
+    ),
   );
-if (!existsSync(defPath)) die(`walkthrough file not found: ${defPath}`);
+  const wt: Walkthrough = parsed;
 
-let wt: Walkthrough;
-try {
-  wt = JSON.parse(readFileSync(defPath, "utf8"));
-} catch (e) {
-  die(`walkthrough file is not valid JSON: ${(e as Error).message}`);
-}
+  const base = dirname(resolve(defPath));
+  if (!wt.files?.length) return yield* die("walkthrough has no `files`");
+  if (!wt.beats?.length) return yield* die("walkthrough has no `beats`");
 
-const base = dirname(resolve(defPath));
-if (!wt.files?.length) die("walkthrough has no `files`");
-if (!wt.beats?.length) die("walkthrough has no `beats`");
-
-// resolve languages + read sources
-for (const f of wt.files) {
-  if (!f.lang) f.lang = EXT_LANG[f.path.split(".").pop()?.toLowerCase() ?? ""] ?? "plain";
-  else if (!(f.lang in LANGS)) {
-    console.warn(
-      `\x1b[33mwarn\x1b[0m   unknown lang "${f.lang}" for ${f.path} — falling back to plain`,
-    );
-    f.lang = "plain";
+  // resolve languages + read sources
+  for (const f of wt.files) {
+    if (!f.lang) f.lang = EXT_LANG[f.path.split(".").pop()?.toLowerCase() ?? ""] ?? "plain";
+    else if (!(f.lang in LANGS)) {
+      yield* Console.warn(
+        `\x1b[33mwarn\x1b[0m   unknown lang "${f.lang}" for ${f.path} \u2014 falling back to plain`,
+      );
+      f.lang = "plain";
+    }
   }
-}
-const contents = wt.files.map((f) => {
-  const p = resolve(base, f.path);
-  if (!existsSync(p))
-    die(`source file not found: ${p}\n         (paths are resolved relative to ${base})`);
-  return readFileSync(p, "utf8").replace(/\n$/, "").split("\n");
-});
-
-// validate beat ranges before anything else uses them
-wt.beats.forEach((b, i) => {
-  const fi = b.file ?? 0;
-  if (!contents[fi])
-    die(
-      `beat "${b.id}" (#${i}) names file index ${fi}, but only ${wt.files.length} file(s) are defined`,
-    );
-  if (b.from < 1 || b.to > contents[fi].length || b.from > b.to) {
-    die(
-      `beat "${b.id}" range ${b.from}-${b.to} is out of bounds for ${wt.files[fi].path} (${contents[fi].length} lines)`,
-    );
+  const contents: string[][] = [];
+  for (const f of wt.files) {
+    const p = resolve(base, f.path);
+    if (!(yield* io.exists(p)))
+      return yield* die(
+        `source file not found: ${p}\n         (paths are resolved relative to ${base})`,
+      );
+    const text = yield* io.readText(p).pipe(Effect.orDie);
+    contents.push(text.replace(/\n$/, "").split("\n"));
   }
-});
 
-const claimed = new Set<string>();
-const overlaps: string[] = [];
-for (const b of wt.beats) {
-  const fi = b.file ?? 0;
-  for (let n = b.from; n <= b.to; n++) {
-    const key = `${fi}:${n}`;
-    if (claimed.has(key)) overlaps.push(`${wt.files[fi].path}:${n}`);
-    claimed.add(key);
-  }
-}
-
-const scopes = wt.files.map((f, i) => inScopeSet(f, contents[i].length, base));
-
-// ---- assemble
-const tplPath = resolve(import.meta.dirname, "../assets/template.html");
-if (!existsSync(tplPath)) die(`template missing at ${tplPath}`);
-let html = readFileSync(tplPath, "utf8");
-
-const titleHtml = wt.titleAccent
-  ? esc(wt.title).replace(esc(wt.titleAccent), `<em>${esc(wt.titleAccent)}</em>`)
-  : esc(wt.title);
-
-const facts = wt.facts?.length
-  ? `<dl class="facts">${wt.facts
-      .map((f) => `<div class="fact"><dt>${esc(f.label)}</dt><dd>${f.value}</dd></div>`)
-      .join("")}</dl>`
-  : "";
-
-const rail = wt.beats
-  .filter((b) => b.section)
-  .map((b) => `<a href="#b-${b.id}" data-beat="b-${b.id}">${esc(b.section!)}</a>`)
-  .join("");
-
-const fileNames = Object.fromEntries(
-  wt.files.map((f, i) => [String(i), f.label ?? basename(f.path)]),
-);
-
-const subst: Record<string, string> = {
-  PAGETITLE: esc(wt.pageTitle ?? wt.title),
-  TITLE: titleHtml,
-  EYEBROW: wt.eyebrow ?? "",
-  LEDE: wt.lede ?? "",
-  FACTS: facts,
-  INTRO: renderBands(wt.intro),
-  OUTRO: renderBands(wt.outro),
-  FOOTER: wt.footer ?? "",
-  RAIL: rail,
-  PANE: renderPane(wt.files, contents, claimed, scopes),
-  NARRATIVE: renderNarrative(wt.beats, wt.files),
-  FIRSTFILE: esc(wt.files[0].label ?? basename(wt.files[0].path)),
-  LANGS: JSON.stringify(LANGS),
-  FILENAMES: JSON.stringify(fileNames),
-};
-for (const [k, v] of Object.entries(subst)) html = html.split(`{{${k}}}`).join(v);
-
-const leftover = html.match(/\{\{[A-Z]+\}\}/g);
-if (leftover) die(`template has unreplaced placeholders: ${[...new Set(leftover)].join(", ")}`);
-
-// ---- self-check: read every row back out of the finished HTML
-const rowRe =
-  /<span class="row" data-f="(\d+)" data-n="(\d+)"><span class="ln">\d+<\/span><span class="lc">([\s\S]*?)<\/span><\/span>/g;
-let rendered = 0,
-  mismatched = 0,
-  m: RegExpExecArray | null;
-while ((m = rowRe.exec(html))) {
-  rendered++;
-  const got = unesc(m[3]) === " " ? "" : unesc(m[3]);
-  const want = contents[+m[1]][+m[2] - 1];
-  if (got !== want) {
-    mismatched++;
-    if (mismatched <= 5) {
-      console.error(
-        `\x1b[31mrow mismatch\x1b[0m ${wt.files[+m[1]].path}:${m[2]}\n  rendered ${JSON.stringify(got)}\n  source   ${JSON.stringify(want)}`,
+  // validate beat ranges before anything else uses them
+  for (const [i, b] of wt.beats.entries()) {
+    const fi = b.file ?? 0;
+    if (!contents[fi])
+      return yield* die(
+        `beat "${b.id}" (#${i}) names file index ${fi}, but only ${wt.files.length} file(s) are defined`,
+      );
+    if (b.from < 1 || b.to > contents[fi].length || b.from > b.to) {
+      return yield* die(
+        `beat "${b.id}" range ${b.from}-${b.to} is out of bounds for ${wt.files[fi].path} (${contents[fi].length} lines)`,
       );
     }
   }
-}
-const expected = contents.reduce((a, c) => a + c.length, 0);
-if (mismatched) die(`${mismatched} rendered row(s) do not match their source line`);
-if (rendered !== expected) die(`rendered ${rendered} rows but the sources have ${expected} lines`);
 
-// ---- self-check: coverage, measured against scope, never the whole file
-const gaps: string[] = [];
-contents.forEach((lines, fi) => {
-  lines.forEach((l, k) => {
-    const n = k + 1;
-    if (l.trim() && scopes[fi].has(n) && !claimed.has(`${fi}:${n}`))
-      gaps.push(`${wt.files[fi].path}:${n}`);
+  const claimed = new Set<string>();
+  const overlaps: string[] = [];
+  for (const b of wt.beats) {
+    const fi = b.file ?? 0;
+    for (let n = b.from; n <= b.to; n++) {
+      const key = `${fi}:${n}`;
+      if (claimed.has(key)) overlaps.push(`${wt.files[fi].path}:${n}`);
+      claimed.add(key);
+    }
+  }
+
+  const scopes: Set<number>[] = [];
+  for (const [i, f] of wt.files.entries())
+    scopes.push(yield* inScopeSet(f, contents[i].length, base));
+
+  // ---- assemble
+  const tplPath = resolve(import.meta.dirname, "../assets/template.html");
+  if (!(yield* io.exists(tplPath))) return yield* die(`template missing at ${tplPath}`);
+  let html = yield* io.readText(tplPath).pipe(Effect.orDie);
+
+  const titleHtml = wt.titleAccent
+    ? esc(wt.title).replace(esc(wt.titleAccent), `<em>${esc(wt.titleAccent)}</em>`)
+    : esc(wt.title);
+
+  const facts = wt.facts?.length
+    ? `<dl class="facts">${wt.facts
+        .map((f) => `<div class="fact"><dt>${esc(f.label)}</dt><dd>${f.value}</dd></div>`)
+        .join("")}</dl>`
+    : "";
+
+  const rail = wt.beats
+    .filter((b) => b.section)
+    .map((b) => `<a href="#b-${b.id}" data-beat="b-${b.id}">${esc(b.section!)}</a>`)
+    .join("");
+
+  const fileNames = Object.fromEntries(
+    wt.files.map((f, i) => [String(i), f.label ?? basename(f.path)]),
+  );
+
+  const subst: Record<string, string> = {
+    PAGETITLE: esc(wt.pageTitle ?? wt.title),
+    TITLE: titleHtml,
+    EYEBROW: wt.eyebrow ?? "",
+    LEDE: wt.lede ?? "",
+    FACTS: facts,
+    INTRO: renderBands(wt.intro),
+    OUTRO: renderBands(wt.outro),
+    FOOTER: wt.footer ?? "",
+    RAIL: rail,
+    PANE: renderPane(wt.files, contents, claimed, scopes),
+    NARRATIVE: renderNarrative(wt.beats, wt.files),
+    FIRSTFILE: esc(wt.files[0].label ?? basename(wt.files[0].path)),
+    LANGS: JSON.stringify(LANGS),
+    FILENAMES: JSON.stringify(fileNames),
+  };
+  for (const [k, v] of Object.entries(subst)) html = html.split(`{{${k}}}`).join(v);
+
+  const leftover = html.match(/\{\{[A-Z]+\}\}/g);
+  if (leftover)
+    return yield* die(`template has unreplaced placeholders: ${[...new Set(leftover)].join(", ")}`);
+
+  // ---- self-check: read every row back out of the finished HTML
+  const rowRe =
+    /<span class="row" data-f="(\d+)" data-n="(\d+)"><span class="ln">\d+<\/span><span class="lc">([\s\S]*?)<\/span><\/span>/g;
+  let rendered = 0,
+    mismatched = 0,
+    m: RegExpExecArray | null;
+  while ((m = rowRe.exec(html))) {
+    rendered++;
+    const got = unesc(m[3]) === " " ? "" : unesc(m[3]);
+    const want = contents[+m[1]][+m[2] - 1];
+    if (got !== want) {
+      mismatched++;
+      if (mismatched <= 5) {
+        yield* Console.error(
+          `\x1b[31mrow mismatch\x1b[0m ${wt.files[+m[1]].path}:${m[2]}\n  rendered ${JSON.stringify(got)}\n  source   ${JSON.stringify(want)}`,
+        );
+      }
+    }
+  }
+  const expected = contents.reduce((a, c) => a + c.length, 0);
+  if (mismatched) return yield* die(`${mismatched} rendered row(s) do not match their source line`);
+  if (rendered !== expected)
+    return yield* die(`rendered ${rendered} rows but the sources have ${expected} lines`);
+
+  // ---- self-check: coverage, measured against scope, never the whole file
+  const gaps: string[] = [];
+  contents.forEach((lines, fi) => {
+    lines.forEach((l, k) => {
+      const n = k + 1;
+      if (l.trim() && scopes[fi].has(n) && !claimed.has(`${fi}:${n}`))
+        gaps.push(`${wt.files[fi].path}:${n}`);
+    });
   });
+
+  // ---- report
+  const scopedTotal = scopes.reduce((a, s) => a + s.size, 0);
+  yield* Console.log(`\x1b[36mwalkthrough\x1b[0m ${resolve(defPath)}`);
+  yield* Console.log(`  beats            ${wt.beats.length} across ${wt.files.length} file(s)`);
+  yield* Console.log(`  chapters         ${wt.beats.filter((b) => b.section).length}`);
+  yield* Console.log(`  rows rendered    ${rendered}/${expected}, all matching source`);
+  yield* Console.log(
+    `  in scope         ${scopedTotal} line(s)${scopedTotal === expected ? " (whole file)" : ""}`,
+  );
+  if (overlaps.length) {
+    yield* Console.warn(
+      `\x1b[33m  overlapping\x1b[0m    ${overlaps.length} line(s) claimed by more than one beat (first beat wins for click-through): ${overlaps.slice(0, 5).join(", ")}${overlaps.length > 5 ? ", …" : ""}`,
+    );
+  }
+  if (gaps.length) {
+    const msg = `${gaps.length} in-scope non-blank line(s) have no beat: ${gaps.slice(0, 12).join(", ")}${gaps.length > 12 ? ", …" : ""}`;
+    if (flags.has("--require-full-coverage")) return yield* die(msg);
+    yield* Console.warn(`\x1b[33m  uncovered\x1b[0m      ${msg}`);
+  } else {
+    yield* Console.log(`  coverage         every in-scope non-blank line has a beat`);
+  }
+
+  const outPath = resolve(
+    base,
+    outFlagIdx >= 0 ? argv[outFlagIdx + 1] : defPath.replace(/\.json$/, "") + ".html",
+  );
+  yield* io
+    .writeText(outPath, html)
+    .pipe(
+      Effect.catchTag("BuildIoError", (error) => die(`failed to write page: ${error.message}`)),
+    );
+  yield* Console.log(`\x1b[32mpage\x1b[0m   ${outPath}`);
+
+  if (flags.has("--open")) {
+    yield* io
+      .open(outPath)
+      .pipe(
+        Effect.catchTag("BuildIoError", (error) => die(`failed to open page: ${error.message}`)),
+      );
+  }
 });
 
-// ---- report
-const scopedTotal = scopes.reduce((a, s) => a + s.size, 0);
-console.log(`\x1b[36mwalkthrough\x1b[0m ${resolve(defPath)}`);
-console.log(`  beats            ${wt.beats.length} across ${wt.files.length} file(s)`);
-console.log(`  chapters         ${wt.beats.filter((b) => b.section).length}`);
-console.log(`  rows rendered    ${rendered}/${expected}, all matching source`);
-console.log(
-  `  in scope         ${scopedTotal} line(s)${scopedTotal === expected ? " (whole file)" : ""}`,
-);
-if (overlaps.length) {
-  console.warn(
-    `\x1b[33m  overlapping\x1b[0m    ${overlaps.length} line(s) claimed by more than one beat (first beat wins for click-through): ${overlaps.slice(0, 5).join(", ")}${overlaps.length > 5 ? ", …" : ""}`,
+if (import.meta.main) {
+  const code = await Effect.runPromise(
+    exitCode(buildCli(Bun.argv.slice(2)).pipe(Effect.provide(WalkthroughIo.live))),
   );
-}
-if (gaps.length) {
-  const msg = `${gaps.length} in-scope non-blank line(s) have no beat: ${gaps.slice(0, 12).join(", ")}${gaps.length > 12 ? ", …" : ""}`;
-  if (flags.has("--require-full-coverage")) die(msg);
-  console.warn(`\x1b[33m  uncovered\x1b[0m      ${msg}`);
-} else {
-  console.log(`  coverage         every in-scope non-blank line has a beat`);
-}
-
-const outPath = resolve(
-  base,
-  outFlagIdx >= 0 ? argv[outFlagIdx + 1] : defPath.replace(/\.json$/, "") + ".html",
-);
-Effect.runSync(
-  writePageEffect(outPath, html).pipe(
-    Effect.catchTag("BuildIoError", (error) =>
-      Effect.sync(() => die(`failed to write page: ${error.message}`)),
-    ),
-  ),
-);
-console.log(`\x1b[32mpage\x1b[0m   ${outPath}`);
-
-if (flags.has("--open")) {
-  const opener =
-    process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-  Effect.runSync(
-    previewPageEffect(opener, outPath).pipe(
-      Effect.catchTag("BuildIoError", (error) =>
-        Effect.sync(() => die(`failed to open page: ${error.message}`)),
-      ),
-    ),
-  );
+  if (code !== 0) process.exit(code);
 }

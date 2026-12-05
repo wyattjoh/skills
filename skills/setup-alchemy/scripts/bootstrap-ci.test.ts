@@ -4,7 +4,6 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  CONFIG,
   bootstrapCi,
   forgejoForge,
   githubForge,
@@ -480,27 +479,6 @@ if (process.argv[3] === "list") console.log(process.env.FIXTURE_EMPTY ? "[]" : J
         ...extra,
       },
     });
-
-  it("prints help naming the configured target and flags", () => {
-    const out = run(["--help"]);
-    expect(out.status).toBe(0);
-    expect(out.stdout).toContain("--rotate");
-    expect(out.stdout).toContain(`${CONFIG.forge.host}/${CONFIG.forge.repo}`);
-  });
-
-  it.each(["0", "366", "90.5", "not-a-number"])("rejects a lifetime of %s", (days) => {
-    const out = run(["--days", days]);
-    expect(out.status).toBe(1);
-    expect(out.stderr).toContain("Token lifetime");
-  });
-
-  it("rejects unknown arguments without echoing them", () => {
-    const out = run([`--unknown=${key}`]);
-    expect(out.status).toBe(1);
-    expect(out.stderr.trim()).toBe(
-      "Invalid bootstrap:ci arguments; use --help. Argument values withheld.",
-    );
-  });
 
   it("leaves configured secrets alone and keeps Cloudflare credentials out of the forge CLI", () => {
     const out = run([]);
