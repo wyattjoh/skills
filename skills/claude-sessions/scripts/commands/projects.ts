@@ -7,8 +7,9 @@
  *   bun $SKILL_DIR/scripts/cli.ts projects [options]
  */
 
-import { Effect } from "effect";
-import { runEffectPromise, tryIO } from "../lib/io.ts";
+import { Console, Effect } from "effect";
+import { reportFailures, runMain } from "../lib/cli-runtime.ts";
+import { tryIO } from "../lib/io.ts";
 import { booleanFlagNames, flagString, parseArgv } from "../lib/args.ts";
 import type { SQLQueryBindings } from "bun:sqlite";
 import { withDbEffect } from "../lib/effect.ts";
@@ -115,33 +116,23 @@ const runEffect = Effect.fn("projects.run")(function* (argv: string[]) {
             )
             .all(...([...params, filters.limit] as SQLQueryBindings[])) as ProjectRow[],
       );
-      yield* tryIO("execute projects command", () =>
-        console.log(
-          renderOutput(
-            buildDocument("projects", rows.map(toOutputRow)),
-            renderOptionsFromFlags(flags),
-          ),
+      yield* Console.log(
+        renderOutput(
+          buildDocument("projects", rows.map(toOutputRow)),
+          renderOptionsFromFlags(flags),
         ),
       );
     }),
   );
 });
 
-function run(argv: string[]): Promise<void> {
-  return runEffectPromise(runEffect(argv));
-}
-
 export const command: Command = {
   name: "projects",
   description: "List canonical repository roots with activity and session counts.",
   options,
-  run,
   runEffect,
 };
 
 if (import.meta.main) {
-  runEffectPromise(command.runEffect(process.argv.slice(2))).catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+  runMain(reportFailures(command.runEffect(process.argv.slice(2))), "exit");
 }

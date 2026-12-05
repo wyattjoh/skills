@@ -16,10 +16,10 @@
  * itself fails.
  */
 
-import { Effect } from "effect";
+import { Console, Effect } from "effect";
 import { type Command, type CommandOption, commands, findCommand } from "./commands/index.ts";
+import { CliExit, reportFailures, runMain } from "./lib/cli-runtime.ts";
 import { withDbEffect } from "./lib/effect.ts";
-import { runEffectPromise, tryIO } from "./lib/io.ts";
 import { syncEffect } from "./lib/ingest.ts";
 
 function optionLabel(option: CommandOption): string {
@@ -29,7 +29,7 @@ function optionLabel(option: CommandOption): string {
   return `--${name}${value}${repeatable}`;
 }
 
-function printRootHelp(): void {
+function rootHelp(): string {
   const width = Math.max(...commands.map((command) => command.name.length));
   const lines = [
     "claude-sessions: query the indexed Claude Code conversation history.",
@@ -43,10 +43,10 @@ function printRootHelp(): void {
   ];
   appendGlobalHelp(lines);
   appendJudgeHelp(lines);
-  console.log(lines.join("\n"));
+  return lines.join("\n");
 }
 
-function printCommandHelp(command: Command): void {
+function commandHelp(command: Command): string {
   const usage = command.usage ?? `${command.name} [options]`;
   const lines = [
     `${command.name}: ${command.description}`,
@@ -63,7 +63,7 @@ function printCommandHelp(command: Command): void {
     );
   }
   if (command.name !== "sync") appendGlobalHelp(lines);
-  console.log(lines.join("\n"));
+  return lines.join("\n");
 }
 
 const NO_SYNC_DESCRIPTION = "Skip the automatic index sync before running a read command";
@@ -98,13 +98,16 @@ const SLOW_SYNC_NOTICE_MS = 5_000;
  * index may already hold useful data from a previous sync.
  */
 const autoSync = Effect.fn("cli.autoSync")(function* () {
+  const cliConsole = yield* Console.Console;
   return yield* withDbEffect((db) =>
     Effect.scoped(
       Effect.gen(function* () {
         yield* Effect.acquireRelease(
           Effect.sync(() =>
             setTimeout(() => {
-              console.error("sync: still syncing the conversation index, this can take a while...");
+              cliConsole.error(
+                "sync: still syncing the conversation index, this can take a while...",
+              );
             }, SLOW_SYNC_NOTICE_MS),
           ),
           (timer) => Effect.sync(() => clearTimeout(timer)),
@@ -113,17 +116,13 @@ const autoSync = Effect.fn("cli.autoSync")(function* () {
           Effect.tap((summary) => {
             const changed = summary.added + summary.updated + summary.removed;
             return changed > 0
-              ? Effect.sync(() =>
-                  console.error(
-                    `sync: ${summary.added} added, ${summary.updated} updated, ${summary.removed} removed`,
-                  ),
+              ? Console.error(
+                  `sync: ${summary.added} added, ${summary.updated} updated, ${summary.removed} removed`,
                 )
               : Effect.void;
           }),
           Effect.catch((err) =>
-            Effect.sync(() =>
-              console.error(`sync: skipped (${err instanceof Error ? err.message : String(err)})`),
-            ),
+            Console.error(`sync: skipped (${err instanceof Error ? err.message : String(err)})`),
           ),
         );
       }),
@@ -160,27 +159,29 @@ export function routeGlobalFlags(argv: string[]): {
   return { noSync, forwardedArgv };
 }
 
-const main = Effect.fn("cli.run")(function* () {
-  const argv = process.argv.slice(2);
+/**
+ * Run the CLI in-process: the seam tests drive with their own Config and Console.
+ *
+ * @param argv Arguments after the script path.
+ * @returns A program that reports its own failures and fails only with the exit code.
+ */
+export const runCli = Effect.fn("cli.run")(function* (argv: readonly string[]) {
   const [name, ...rest] = argv;
 
   if (name === undefined || name === "--help" || name === "-h") {
-    yield* tryIO("write root help", printRootHelp);
+    yield* Console.log(rootHelp());
     return;
   }
 
   const command = findCommand(name);
   if (command === undefined) {
-    yield* tryIO("report unknown command", () => {
-      console.error(`Unknown command: ${name}`);
-      console.error(`Run "bun scripts/cli.ts --help" to list commands.`);
-      process.exitCode = 1;
-    });
-    return;
+    yield* Console.error(`Unknown command: ${name}`);
+    yield* Console.error(`Run "bun scripts/cli.ts --help" to list commands.`);
+    return yield* new CliExit({ code: 1 });
   }
 
   if (hasHelpFlag(rest)) {
-    yield* tryIO("write command help", () => printCommandHelp(command));
+    yield* Console.log(commandHelp(command));
     return;
   }
 
@@ -195,11 +196,8 @@ const main = Effect.fn("cli.run")(function* () {
   }
 
   yield* command.runEffect(forwardedArgv);
-});
+}, reportFailures);
 
 if (import.meta.main) {
-  runEffectPromise(main()).catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : String(err));
-    process.exitCode = 1;
-  });
+  runMain(runCli(process.argv.slice(2)), "exitCode");
 }

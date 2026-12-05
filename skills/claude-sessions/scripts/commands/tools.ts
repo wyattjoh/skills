@@ -7,8 +7,9 @@
  *   bun $SKILL_DIR/scripts/cli.ts tools [options]
  */
 
-import { Effect } from "effect";
-import { runEffectPromise, tryIO } from "../lib/io.ts";
+import { Console, Effect } from "effect";
+import { reportFailures, runMain } from "../lib/cli-runtime.ts";
+import { tryIO } from "../lib/io.ts";
 import { booleanFlagNames, flagBoolean, flagString, flagStrings, parseArgv } from "../lib/args.ts";
 import {
   buildWhereFragments,
@@ -203,30 +204,20 @@ const runEffect = Effect.fn("tools.run")(function* (argv: string[]) {
   return yield* withDbEffect((db) =>
     Effect.gen(function* () {
       const rows = yield* tryIO("execute tools command", () => queryRows(db, argv));
-      yield* tryIO("execute tools command", () =>
-        console.log(
-          renderOutput(buildDocument("tools", rows), renderOptionsFromFlags(parsed.flags)),
-        ),
+      yield* Console.log(
+        renderOutput(buildDocument("tools", rows), renderOptionsFromFlags(parsed.flags)),
       );
     }),
   );
 });
 
-function run(argv: string[]): Promise<void> {
-  return runEffectPromise(runEffect(argv));
-}
-
 export const command: Command = {
   name: "tools",
   description: "List tool calls paired with their results.",
   options,
-  run,
   runEffect,
 };
 
 if (import.meta.main) {
-  runEffectPromise(command.runEffect(process.argv.slice(2))).catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+  runMain(reportFailures(command.runEffect(process.argv.slice(2))), "exit");
 }

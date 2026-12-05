@@ -8,8 +8,9 @@
  */
 
 import type { Database } from "bun:sqlite";
-import { Effect } from "effect";
-import { runEffectPromise, tryIO } from "../lib/io.ts";
+import { Console, Effect } from "effect";
+import { reportFailures, runMain } from "../lib/cli-runtime.ts";
+import { tryIO } from "../lib/io.ts";
 import { booleanFlagNames, flagBoolean, flagString, parseArgv } from "../lib/args.ts";
 import {
   buildWhereFragments,
@@ -374,14 +375,10 @@ const runEffect = Effect.fn("search.run")(function* (argv: string[]) {
         catch: (cause) => cause,
       });
       const output = yield* renderDocumentWithJudgeEffect("search", rows, flags, db, ["relevance"]);
-      yield* tryIO("execute search command", () => console.log(output));
+      yield* Console.log(output);
     }),
   );
 });
-
-function run(argv: string[]): Promise<void> {
-  return runEffectPromise(runEffect(argv));
-}
 
 export const command: JudgeCommand = {
   name: "search",
@@ -389,13 +386,9 @@ export const command: JudgeCommand = {
   options,
   usage: "search <query> [options]  |  search --regex=<pattern> [options]",
   judgePresets: ["relevance"],
-  run,
   runEffect,
 };
 
 if (import.meta.main) {
-  runEffectPromise(command.runEffect(process.argv.slice(2))).catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+  runMain(reportFailures(command.runEffect(process.argv.slice(2))), "exit");
 }

@@ -8,7 +8,7 @@
  */
 
 import type { Database } from "bun:sqlite";
-import { Effect } from "effect";
+import { Console, Effect } from "effect";
 import { booleanFlagNames, flagBoolean, flagString, parseArgv } from "../lib/args.ts";
 import {
   buildWhereFragments,
@@ -17,7 +17,8 @@ import {
   SHARED_FILTER_OPTIONS,
 } from "../lib/filters.ts";
 import { openDbScoped } from "../lib/db.ts";
-import { runEffectPromise, tryIO } from "../lib/io.ts";
+import { reportFailures, runMain } from "../lib/cli-runtime.ts";
+import { tryIO } from "../lib/io.ts";
 import { readJsonlEffect } from "../lib/jsonl.ts";
 import {
   extractBlocks,
@@ -311,27 +312,17 @@ const runEffect = Effect.fn("messages.run")(function* (argv: string[]) {
   }
 
   const document = buildDocument("messages", selected);
-  yield* tryIO("write message output", () =>
-    console.log(renderOutput(document, renderOptionsFromFlags(flags))),
-  );
+  yield* Console.log(renderOutput(document, renderOptionsFromFlags(flags)));
 }, Effect.scoped);
-
-function run(argv: string[]): Promise<void> {
-  return runEffectPromise(runEffect(argv));
-}
 
 export const command: Command = {
   name: "messages",
   description: "List the ordered turns of one or more sessions.",
   options,
   usage: undefined,
-  run,
   runEffect,
 };
 
 if (import.meta.main) {
-  runEffectPromise(command.runEffect(process.argv.slice(2))).catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+  runMain(reportFailures(command.runEffect(process.argv.slice(2))), "exit");
 }

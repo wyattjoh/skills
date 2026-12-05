@@ -1,5 +1,4 @@
-import { Effect } from "effect";
-import { runEffectSync, tryIO } from "./io.ts";
+import { Context, Effect } from "effect";
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -12,11 +11,32 @@ const GIT_LOCATION_ENV = [
   "GIT_ALTERNATE_OBJECT_DIRECTORIES",
 ] as const;
 
-function gitEnvironment(): Record<string, string | undefined> {
-  const env = { ...process.env };
-  for (const key of GIT_LOCATION_ENV) delete env[key];
-  return env;
+/** The one external command this skill runs: Git's common directory for a checkout. */
+export interface GitProbe {
+  /** @returns The absolute common directory, or null when `checkout` is not in a repository. */
+  readonly commonDir: (checkout: string) => string | null;
 }
+
+/** Runs `git rev-parse` with the repository-location variables removed from its environment. */
+const liveGitProbe: GitProbe = {
+  commonDir: (checkout) => {
+    // The child's environment, not configuration: Git must not follow a hook's GIT_DIR.
+    const env = { ...process.env };
+    for (const key of GIT_LOCATION_ENV) delete env[key];
+    const result = Bun.spawnSync(
+      ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+      { cwd: checkout, env, stderr: "ignore", stdout: "pipe", timeout: 10_000 },
+    );
+    if (result.exitCode !== 0) return null;
+    const commonDir = result.stdout.toString().trim();
+    return commonDir.length === 0 ? null : commonDir;
+  },
+};
+
+/** The Git probe in use; tests provide a fake. */
+export const GitProbe = Context.Reference<GitProbe>("claude-sessions/GitProbe", {
+  defaultValue: () => liveGitProbe,
+});
 
 /**
  * Resolve a recorded checkout path to the real primary repository root.
@@ -25,38 +45,34 @@ function gitEnvironment(): Record<string, string | undefined> {
  * of one repository shares one identity. Missing paths and non-repositories
  * return null rather than guessing from path text.
  *
+ * @param probe Git probe to ask.
+ * @param cwd Recorded checkout path.
+ * @returns Canonical primary repository root, or null when it cannot be proven.
+ */
+export function projectIdentityWith(probe: GitProbe, cwd: string | null): string | null {
+  if (cwd === null) return null;
+  try {
+    const commonDir = probe.commonDir(realpathSync(cwd));
+    return commonDir === null ? null : realpathSync(dirname(commonDir));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve a checkout's project identity with the real Git.
  * @param cwd Recorded checkout path.
  * @returns Canonical primary repository root, or null when it cannot be proven.
  */
 export function resolveProjectIdentity(cwd: string | null): string | null {
-  return runEffectSync(resolveProjectIdentityEffect(cwd));
+  return projectIdentityWith(liveGitProbe, cwd);
 }
 
-/**
- * Compose canonical-path and read-only Git inspection boundaries.
- * @param cwd - Recorded checkout path.
- * @returns Its primary repository root, or null for any unavailable identity.
- */
-export const resolveProjectIdentityEffect = Effect.fn("project.resolveIdentity")(
-  function* (cwd: string | null) {
-    if (cwd === null) return null;
-    const checkout = yield* tryIO("resolve checkout path", () => realpathSync(cwd));
-    const result = yield* tryIO("inspect Git common directory", () =>
-      Bun.spawnSync(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], {
-        cwd: checkout,
-        env: gitEnvironment(),
-        stderr: "ignore",
-        stdout: "pipe",
-        timeout: 10_000,
-      }),
-    );
-    if (result.exitCode !== 0) return null;
-    const commonDir = result.stdout.toString().trim();
-    if (commonDir.length === 0) return null;
-    return yield* tryIO("resolve primary repository root", () => realpathSync(dirname(commonDir)));
-  },
-  (program) => program.pipe(Effect.catch(() => Effect.succeed(null))),
-);
+/** A resolver bound to the GitProbe in context, for synchronous indexing code. */
+export const projectIdentityResolver = Effect.gen(function* () {
+  const probe = yield* GitProbe;
+  return (cwd: string | null) => projectIdentityWith(probe, cwd);
+});
 
 function globPattern(raw: string): RegExp {
   let pattern = "^";

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { it } from "@effect/vitest";
+import { describe, expect } from "vitest";
 import { Database } from "bun:sqlite";
 import type { TypeSafeClient } from "@typesafe-ai/sdk";
 import { Effect } from "effect";
@@ -143,20 +144,20 @@ describe("openDb", () => {
     });
   });
 
-  it("closes a scoped database after the effect completes", async () => {
-    await withDbPath(async (path) => {
+  it.effect("closes a scoped database after the effect completes", () =>
+    Effect.gen(function* () {
+      const dir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "db-test-")));
+      const path = join(dir, "nested", "index.db");
       let scoped: Database | undefined;
-      await Effect.runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            scoped = yield* openDbScoped(path);
-            yield* Effect.sync(() => scoped?.exec("SELECT 1"));
-          }),
-        ),
-      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          scoped = yield* openDbScoped(path);
+          yield* Effect.sync(() => scoped?.exec("SELECT 1"));
+        }),
+      ).pipe(Effect.ensuring(Effect.promise(() => rm(dir, { recursive: true, force: true }))));
       expect(() => scoped?.exec("SELECT 1")).toThrow();
-    });
-  });
+    }),
+  );
 
   it("enables WAL journal mode", async () => {
     await withDbPath(async (path) => {

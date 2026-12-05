@@ -7,8 +7,9 @@
  *   bun $SKILL_DIR/scripts/cli.ts sessions [options]
  */
 
-import { Effect } from "effect";
-import { runEffectPromise, tryIO } from "../lib/io.ts";
+import { Console, Effect } from "effect";
+import { reportFailures, runMain } from "../lib/cli-runtime.ts";
+import { tryIO } from "../lib/io.ts";
 import { booleanFlagNames, flagString, parseArgv } from "../lib/args.ts";
 import {
   buildWhereFragments,
@@ -206,27 +207,19 @@ const runEffect = Effect.fn("sessions.run")(function* (argv: string[]) {
         db,
         ["task-kind"],
       );
-      yield* tryIO("execute sessions command", () => console.log(output));
+      yield* Console.log(output);
     }),
   );
 });
-
-function run(argv: string[]): Promise<void> {
-  return runEffectPromise(runEffect(argv));
-}
 
 export const command: JudgeCommand = {
   name: "sessions",
   description: "List session metadata and counts.",
   options,
   judgePresets: ["task-kind"],
-  run,
   runEffect,
 };
 
 if (import.meta.main) {
-  runEffectPromise(command.runEffect(process.argv.slice(2))).catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+  runMain(reportFailures(command.runEffect(process.argv.slice(2))), "exit");
 }

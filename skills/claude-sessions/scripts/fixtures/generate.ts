@@ -10,10 +10,14 @@
  *   bun $SKILL_DIR/scripts/fixtures/generate.ts [--root=PATH] [--out=PATH]
  */
 
+import { Console, Effect } from "effect";
 import { parseArgs } from "node:util";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { discoverCorpus, defaultCorpusRoot } from "../lib/corpus.ts";
+import { reportFailures, runMain } from "../lib/cli-runtime.ts";
+import { discoverCorpus } from "../lib/corpus.ts";
+import { corpusRoot } from "../lib/env.ts";
+import { tryPromiseIO } from "../lib/io.ts";
 import { readJsonl } from "../lib/jsonl.ts";
 import { extractBlocks, hasInjectedTag, hasInterruptMarker, parseRecord } from "../lib/records.ts";
 
@@ -482,27 +486,30 @@ async function assertNoLeakedSecrets(outRoot: string): Promise<void> {
   }
 }
 
-async function main(): Promise<void> {
+const runGenerate = Effect.fn("fixtures.generate")(function* (argv: string[]) {
   const { values } = parseArgs({
-    args: process.argv.slice(2),
+    args: argv,
     options: {
       root: { type: "string" },
       out: { type: "string" },
     },
   });
-
-  const root = values.root ?? defaultCorpusRoot();
+  const root = values.root ?? (yield* corpusRoot);
   const outRoot =
     values.out ?? join(dirname(new URL(import.meta.url).pathname), "..", "testdata", "corpus");
+  const output = yield* Console.Console;
+  yield* tryPromiseIO("generate fixtures", () => generate(root, outRoot, output));
+});
 
+async function generate(root: string, outRoot: string, output: Console.Console): Promise<void> {
   const { found, subagent } = await findSamples(root, 400);
 
   const missing = Object.keys(matchers).filter((k) => !found[k]);
   if (missing.length > 0) {
-    console.error(`Warning: no sample found for: ${missing.join(", ")}`);
+    output.error(`Warning: no sample found for: ${missing.join(", ")}`);
   }
   if (!subagent) {
-    console.error("Warning: no subagent transcript found");
+    output.error("Warning: no subagent transcript found");
   }
 
   await rm(outRoot, { recursive: true, force: true });
@@ -601,12 +608,9 @@ async function main(): Promise<void> {
 
   await assertNoLeakedSecrets(outRoot);
 
-  console.log(`Wrote fixtures for: ${Object.keys(fixtures).join(", ")}`);
+  output.log(`Wrote fixtures for: ${Object.keys(fixtures).join(", ")}`);
 }
 
 if (import.meta.main) {
-  main().catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+  runMain(reportFailures(runGenerate(process.argv.slice(2))), "exit");
 }

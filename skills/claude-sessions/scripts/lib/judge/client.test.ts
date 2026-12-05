@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { it } from "@effect/vitest";
+import { ConfigProvider, Effect } from "effect";
+import { describe, expect } from "vitest";
 import type { Fetch } from "@typesafe-ai/sdk";
 import { openDb } from "../db.ts";
-import { judgeRows } from "./client.ts";
+import { judgeRows, judgeRowsEffect } from "./client.ts";
 import { validateJudgeFile, truncateState } from "./state.ts";
 
 const diagnostic = (): void => undefined;
@@ -43,10 +45,6 @@ function makeDb() {
 const connectionFetch: Fetch = async () => {
   throw new TypeError("offline");
 };
-
-afterEach(() => {
-  delete process.env.TYPESAFE_API_KEY;
-});
 
 describe("judgeRows", () => {
   it("sends redacted state and annotates each primitive's uncertainty", async () => {
@@ -110,26 +108,31 @@ describe("judgeRows", () => {
     }
   });
 
-  it("skips every row without constructing a client when the key is missing", async () => {
-    const db = makeDb();
-    let calls = 0;
-    const fetch: Fetch = async () => {
-      calls += 1;
-      return response(goodAnswer(""));
-    };
+  it.effect("skips every row without constructing a client when the key is missing", () =>
+    Effect.gen(function* () {
+      const db = makeDb();
+      let calls = 0;
+      const fetch: Fetch = async () => {
+        calls += 1;
+        return response(goodAnswer(""));
+      };
 
-    try {
-      const result = await judgeRows([{ value: "row" }], "steering", { db, fetch, diagnostic });
+      const result = yield* judgeRowsEffect([{ value: "row" }], "steering", {
+        db,
+        fetch,
+        diagnostic,
+      }).pipe(
+        Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: {} })),
+        Effect.ensuring(Effect.sync(() => db.close())),
+      );
       expect(result.status).toBe("skipped");
       expect(result.reason).toBe("no_api_key");
       expect(result.error_class).toBe(null);
       expect(result.rows_judged).toBe(0);
       expect(result.rows[0]?.judge.reason).toBe("no_api_key");
       expect(calls).toBe(0);
-    } finally {
-      db.close();
-    }
-  });
+    }),
+  );
 
   it("maps connection and rate-limit failures without dropping rows", async () => {
     const connectionDb = makeDb();

@@ -6,28 +6,10 @@
 
 import { Database } from "bun:sqlite";
 import { Effect } from "effect";
+import { dbPath } from "./env.ts";
 import { runEffectSync, tryIO } from "./io.ts";
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-
-/**
- * Return the default on-disk index path under the user's cache directory.
- *
- * @returns The default database path.
- */
-export function defaultDbPath(): string {
-  return join(homedir(), ".cache", "claude-sessions", "index.db");
-}
-
-/**
- * Resolve the index path, honoring the test and deployment override.
- *
- * @returns The configured database path.
- */
-export function resolveDbPath(): string {
-  return process.env.CLAUDE_SESSIONS_DB || defaultDbPath();
-}
+import { dirname } from "node:path";
 
 interface Migration {
   version: number;
@@ -337,10 +319,10 @@ const migrate = Effect.fn("index.migrate")(function* (db: Database) {
 /**
  * Open, create, and migrate the index database.
  *
- * @param path Database path, defaulting to the configured index path.
+ * @param path Database path.
  * @returns An open SQLite database connection.
  */
-export function openDb(path: string = resolveDbPath()): Database {
+export function openDb(path: string): Database {
   return runEffectSync(openDbEffect(path));
 }
 
@@ -349,7 +331,8 @@ export function openDb(path: string = resolveDbPath()): Database {
  * @param path - Database path, defaulting to the configured index path.
  * @returns A connection whose caller is responsible for closing it.
  */
-export const openDbEffect = Effect.fn("index.openDb")(function* (path: string = resolveDbPath()) {
+export const openDbEffect = Effect.fn("index.openDb")(function* (configured?: string) {
+  const path = configured ?? (yield* dbPath);
   if (path !== ":memory:") {
     yield* tryIO("create index directory", () => mkdirSync(dirname(path), { recursive: true }));
   }
@@ -370,7 +353,7 @@ export const openDbEffect = Effect.fn("index.openDb")(function* (path: string = 
  * @param path Database path, defaulting to the configured index path.
  * @returns A scoped database resource.
  */
-export function openDbScoped(path: string = resolveDbPath()) {
+export function openDbScoped(path?: string) {
   return Effect.acquireRelease(openDbEffect(path), (db) => Effect.sync(() => db.close()));
 }
 

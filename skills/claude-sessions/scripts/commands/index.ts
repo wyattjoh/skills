@@ -46,7 +46,6 @@ export interface Command {
    * show a positional: "search <query> [options]".
    */
   usage?: string;
-  run: (argv: string[]) => Promise<void>;
   /** Composed program for the router and standalone CLI runtime boundary. */
   runEffect: (argv: string[]) => Effect.Effect<void, unknown>;
 }

@@ -8,10 +8,11 @@ import {
   UnprocessableEntityError,
 } from "@typesafe-ai/sdk";
 import type { Questions, SystemOneResult } from "@typesafe-ai/sdk";
-import { Effect } from "effect";
+import { Console, Effect } from "effect";
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import { openDbScoped } from "../db.ts";
+import { typesafeApiKey, typesafeDefaultModel } from "../env.ts";
 import { runEffectPromise, tryIO } from "../io.ts";
 import { findPreset } from "./presets/index.ts";
 import { buildJudgeFileState, buildState, judgeFileAsPreset } from "./state.ts";
@@ -55,20 +56,25 @@ function hash(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function modelName(options: Partial<JudgeRowsOptions>): string {
+function modelName(
+  options: Partial<JudgeRowsOptions>,
+  fromEnvironment: string | undefined,
+): string {
   const explicit = options.model?.trim();
   if (explicit) return explicit;
-  const fromEnvironment = process.env.TYPESAFE_DEFAULT_MODEL?.trim();
-  return fromEnvironment || DEFAULT_MODEL;
+  return fromEnvironment?.trim() || DEFAULT_MODEL;
 }
 
-function hasApiKey(options: Partial<JudgeRowsOptions>): boolean {
-  const key = options.apiKey ?? process.env.TYPESAFE_API_KEY;
+function hasApiKey(key: string | undefined): boolean {
   return key !== undefined && key.trim().length > 0;
 }
 
-function diagnosticSink(options: Partial<JudgeRowsOptions>): (message: string) => void {
-  return options.diagnostic ?? ((message) => console.error(message));
+function diagnosticSink(options: Partial<JudgeRowsOptions>) {
+  const diagnostic = options.diagnostic;
+  return (message: string) =>
+    diagnostic === undefined
+      ? Console.error(message)
+      : tryIO("report judge diagnostic", () => diagnostic(message));
 }
 
 function resolvedMaxRows(options: Partial<JudgeRowsOptions>): number {
@@ -405,7 +411,8 @@ export const judgeRowsEffect = Effect.fn("judge.rows")(function* <T extends obje
   const minConfidence = yield* tryIO("validate judge confidence", () =>
     resolvedMinConfidence(options),
   );
-  const model = modelName(options);
+  const model = modelName(options, yield* typesafeDefaultModel);
+  const apiKey = options.apiKey ?? (yield* typesafeApiKey);
   const diagnostic = diagnosticSink(options);
   const selectedRows = rows.slice(0, maxRows);
   const prepared = yield* tryIO("prepare judgment states", () =>
@@ -428,10 +435,7 @@ export const judgeRowsEffect = Effect.fn("judge.rows")(function* <T extends obje
     0,
   );
 
-  if (rows.length > 0)
-    yield* tryIO("report judgment estimate", () =>
-      diagnostic(`judge: estimated input tokens: ${estimatedInputTokens}`),
-    );
+  if (rows.length > 0) yield* diagnostic(`judge: estimated input tokens: ${estimatedInputTokens}`);
 
   const annotations: Array<RowJudgment | undefined> = Array.from({ length: rows.length });
   if (rows.length === 0) {
@@ -446,11 +450,11 @@ export const judgeRowsEffect = Effect.fn("judge.rows")(function* <T extends obje
     };
   }
 
-  if (!hasApiKey(options)) {
+  if (!hasApiKey(apiKey)) {
     for (let index = 0; index < rows.length; index += 1) {
       annotations[index] = skipped("no_api_key");
     }
-    yield* tryIO("report missing API key", () => diagnostic("judge: skipped (no_api_key)"));
+    yield* diagnostic("judge: skipped (no_api_key)");
     const judgedRows = rows.map((row, index) => ({
       ...row,
       judge: annotations[index]!,
@@ -501,7 +505,7 @@ export const judgeRowsEffect = Effect.fn("judge.rows")(function* <T extends obje
       try: () =>
         options.client ??
         new TypeSafeClient({
-          apiKey: options.apiKey ?? process.env.TYPESAFE_API_KEY,
+          apiKey,
           defaultModel: model,
           fetch: options.fetch,
           retry: options.retry,
@@ -568,14 +572,10 @@ export const judgeRowsEffect = Effect.fn("judge.rows")(function* <T extends obje
     ),
   ];
   if (summary.status === "partial") {
-    yield* tryIO("report partial judgments", () =>
-      diagnostic(`judge: partial (${failureReasons.join(", ")})`),
-    );
+    yield* diagnostic(`judge: partial (${failureReasons.join(", ")})`);
   }
   if (summary.status === "skipped" && summary.reason !== "max_rows") {
-    yield* tryIO("report skipped judgments", () =>
-      diagnostic(`judge: skipped (${summary.reason ?? "bad_answer"})`),
-    );
+    yield* diagnostic(`judge: skipped (${summary.reason ?? "bad_answer"})`);
   }
   return { ...summary, rows: completedRows };
 }, Effect.scoped);

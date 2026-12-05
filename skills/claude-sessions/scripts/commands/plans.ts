@@ -7,12 +7,13 @@
  *   bun $SKILL_DIR/scripts/cli.ts plans --pattern=<text> [options]
  */
 
-import { Effect } from "effect";
+import { Console, Effect } from "effect";
+import { reportFailures, runMain } from "../lib/cli-runtime.ts";
 import { runEffectPromise, tryIO, tryPromiseIO } from "../lib/io.ts";
 import { readdir, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { booleanFlagNames, flagString, parseArgv } from "../lib/args.ts";
+import { plansRoot } from "../lib/env.ts";
 import {
   buildDocument,
   OUTPUT_OPTIONS,
@@ -218,7 +219,7 @@ function parseNonNegativeInteger(
 }
 
 function parsePlansArgs(argv: string[]): {
-  search: PlanSearchOptions;
+  search: Omit<PlanSearchOptions, "root"> & { root: string | undefined };
   output: RenderOptions;
 } {
   const { flags, positionals } = parseArgv(argv, booleanFlagNames(options));
@@ -234,7 +235,7 @@ function parsePlansArgs(argv: string[]): {
   return {
     search: {
       pattern,
-      root: root ?? join(homedir(), ".claude", "plans"),
+      root,
       limit: parseNonNegativeInteger(flags, "limit", 10),
       context: parseNonNegativeInteger(flags, "context", 150),
     },
@@ -244,28 +245,19 @@ function parsePlansArgs(argv: string[]): {
 
 const runEffect = Effect.fn("plans.run")(function* (argv: string[]) {
   const parsed = yield* Effect.try({ try: () => parsePlansArgs(argv), catch: (cause) => cause });
-  const rows = yield* searchPlansEffect(parsed.search);
-  yield* tryIO("execute plans command", () =>
-    console.log(renderOutput(buildDocument("plans", rows), parsed.output)),
-  );
+  const root = parsed.search.root ?? (yield* plansRoot);
+  const rows = yield* searchPlansEffect({ ...parsed.search, root });
+  yield* Console.log(renderOutput(buildDocument("plans", rows), parsed.output));
 });
-
-function run(argv: string[]): Promise<void> {
-  return runEffectPromise(runEffect(argv));
-}
 
 export const command: Command = {
   name: "plans",
   description: "Search markdown plans under ~/.claude/plans/.",
   options,
   usage: "plans --pattern=<text> [options]",
-  run,
   runEffect,
 };
 
 if (import.meta.main) {
-  runEffectPromise(command.runEffect(process.argv.slice(2))).catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+  runMain(reportFailures(command.runEffect(process.argv.slice(2))), "exit");
 }

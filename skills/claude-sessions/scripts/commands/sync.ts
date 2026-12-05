@@ -15,10 +15,11 @@
  *   --table                 Print a human-readable table instead of JSON
  */
 
-import { Effect } from "effect";
+import { Console, Effect } from "effect";
 import { booleanFlagNames, flagBoolean, flagString, flagStrings, parseArgv } from "../lib/args.ts";
 import { withDbEffect } from "../lib/effect.ts";
-import { runEffectPromise, tryIO } from "../lib/io.ts";
+import { reportFailures, runMain } from "../lib/cli-runtime.ts";
+import { tryIO } from "../lib/io.ts";
 import { syncEffect, type SyncSummary } from "../lib/ingest.ts";
 import {
   buildDocument,
@@ -78,6 +79,7 @@ function toOutputRow(summary: SyncSummary): Record<string, number> {
 
 const runEffect = Effect.fn("sync.run")(function* (argv: string[]) {
   const opts = yield* tryIO("parse sync arguments", () => parseSyncArgs(argv));
+  const cliConsole = yield* Console.Console;
   return yield* withDbEffect((db) =>
     Effect.gen(function* () {
       const summary = yield* syncEffect({
@@ -88,33 +90,23 @@ const runEffect = Effect.fn("sync.run")(function* (argv: string[]) {
         onProgress: opts.quiet
           ? undefined
           : (info) => {
-              console.error(`sync: ${info.filesProcessed}/${info.totalFiles} files`);
+              cliConsole.error(`sync: ${info.filesProcessed}/${info.totalFiles} files`);
             },
       });
       if (opts.vacuum) yield* tryIO("vacuum index", () => db.exec("VACUUM"));
-      yield* tryIO("write sync output", () => {
-        const document = buildDocument("sync", [toOutputRow(summary)]);
-        console.log(renderOutput(document, opts.output));
-      });
+      const document = buildDocument("sync", [toOutputRow(summary)]);
+      yield* Console.log(renderOutput(document, opts.output));
     }),
   );
 });
-
-function run(argv: string[]): Promise<void> {
-  return runEffectPromise(runEffect(argv));
-}
 
 export const command: Command = {
   name: "sync",
   description: "Incrementally index the conversation corpus into the sqlite index database.",
   options,
-  run,
   runEffect,
 };
 
 if (import.meta.main) {
-  runEffectPromise(command.runEffect(process.argv.slice(2))).catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+  runMain(reportFailures(command.runEffect(process.argv.slice(2))), "exit");
 }

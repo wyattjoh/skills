@@ -9,8 +9,9 @@
  *   bun $SKILL_DIR/scripts/cli.ts interruptions [options]
  */
 
-import { Effect } from "effect";
-import { runEffectPromise, tryIO } from "../lib/io.ts";
+import { Console, Effect } from "effect";
+import { reportFailures, runMain } from "../lib/cli-runtime.ts";
+import { tryIO } from "../lib/io.ts";
 import { booleanFlagNames, parseArgv } from "../lib/args.ts";
 import type { SQLQueryBindings } from "bun:sqlite";
 import type { openDb } from "../lib/db.ts";
@@ -287,14 +288,10 @@ const runEffect = Effect.fn("interruptions.run")(function* (argv: string[]) {
       const output = yield* renderDocumentWithJudgeEffect("interruptions", rows, parsed.flags, db, [
         "steering",
       ]);
-      yield* tryIO("execute interruptions command", () => console.log(output));
+      yield* Console.log(output);
     }),
   );
 });
-
-function run(argv: string[]): Promise<void> {
-  return runEffectPromise(runEffect(argv));
-}
 
 export const command: JudgeCommand = {
   name: "interruptions",
@@ -302,13 +299,9 @@ export const command: JudgeCommand = {
     "List interrupt markers, rejected tool calls, and user turns that follow a tool_use mid-run.",
   options,
   judgePresets: ["steering"],
-  run,
   runEffect,
 };
 
 if (import.meta.main) {
-  runEffectPromise(command.runEffect(process.argv.slice(2))).catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+  runMain(reportFailures(command.runEffect(process.argv.slice(2))), "exit");
 }

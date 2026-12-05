@@ -7,7 +7,7 @@
 
 import { flagBoolean, flagString, type FlagValue } from "./args.ts";
 import type { Database } from "bun:sqlite";
-import { Effect } from "effect";
+import { Console, Effect } from "effect";
 import { runEffectPromise, tryIO } from "./io.ts";
 import { judgeRowsEffect } from "./judge/client.ts";
 import { readJudgeFileEffect } from "./judge/state.ts";
@@ -90,12 +90,10 @@ function skippedJudgeDocument<T extends object>(
   });
 }
 
-function skippedBadAnswerDocument<T extends object>(
-  command: string,
-  rows: T[],
-): OutputDocument<MaybeJudged<T>> {
-  console.error("judge: skipped (bad_answer)");
-  return skippedJudgeDocument(command, rows, "bad_answer");
+function skippedBadAnswerDocument<T extends object>(command: string, rows: T[]) {
+  return Console.error("judge: skipped (bad_answer)").pipe(
+    Effect.as(skippedJudgeDocument(command, rows, "bad_answer")),
+  );
 }
 
 /**
@@ -141,9 +139,7 @@ export const buildDocumentWithJudgeEffect = Effect.fn("output.judge")(function* 
     return buildDocument(command, rows) as OutputDocument<MaybeJudged<T>>;
   }
   if (presetName !== undefined && judgeFilePath !== undefined) {
-    return yield* tryIO("report conflicting judge flags", () =>
-      skippedBadAnswerDocument(command, rows),
-    );
+    return yield* skippedBadAnswerDocument(command, rows);
   }
 
   let judgeFile: JudgeFileDefinition | undefined;
@@ -152,9 +148,7 @@ export const buildDocumentWithJudgeEffect = Effect.fn("output.judge")(function* 
       Effect.catch(() => Effect.succeed(undefined)),
     );
     if (judgeFile === undefined) {
-      return yield* tryIO("report invalid judge definition", () =>
-        skippedBadAnswerDocument(command, rows),
-      );
+      return yield* skippedBadAnswerDocument(command, rows);
     }
   }
 
@@ -162,9 +156,7 @@ export const buildDocumentWithJudgeEffect = Effect.fn("output.judge")(function* 
     return yield* Effect.fail(new Error(`Invalid --judge for ${command}: ${presetName}`));
   }
   if (presetName === "relevance" && !flagString(flags, "query")?.trim()) {
-    return yield* tryIO("report missing judge query", () =>
-      skippedBadAnswerDocument(command, rows),
-    );
+    return yield* skippedBadAnswerDocument(command, rows);
   }
 
   const judgeOptions = yield* tryIO("parse judge options", () => ({
@@ -178,7 +170,7 @@ export const buildDocumentWithJudgeEffect = Effect.fn("output.judge")(function* 
     noCache: !flagBoolean(flags, "cache", true),
     minConfidence: parseMinConfidence(flagString(flags, "min-confidence")),
     query: flagString(flags, "query"),
-    diagnostic: (message: string) => console.error(message),
+    diagnostic: undefined,
     timeoutMs: undefined,
     retry: undefined,
     now: undefined,

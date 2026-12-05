@@ -15,11 +15,10 @@ import { relative } from "node:path";
 import {
   discoverProjectDirsEffect,
   discoverProjectFilesEffect,
-  defaultCorpusRoot,
   type CorpusFileEntry,
 } from "./corpus.ts";
 import { decodeProjectDirLossy } from "./paths.ts";
-import { matchesProjectIdentity, resolveProjectIdentity } from "./project-identity.ts";
+import { matchesProjectIdentity, projectIdentityResolver } from "./project-identity.ts";
 import { readJsonlEffect } from "./jsonl.ts";
 import {
   extractBlocks,
@@ -34,6 +33,7 @@ import {
   type UserRecord,
 } from "./records.ts";
 import { openDbScoped } from "./db.ts";
+import { corpusRoot } from "./env.ts";
 
 export interface SyncOptions {
   root?: string;
@@ -87,6 +87,8 @@ interface SessionRow {
   cache_create_tokens: number;
 }
 
+type IdentityResolver = (cwd: string | null) => string | null;
+
 function matchesProjectFilter(identity: string | null, filters: string[] | undefined): boolean {
   if (!filters || filters.length === 0) return true;
   if (identity === null) return false;
@@ -114,6 +116,7 @@ function projectDirForPath(path: string, root: string): string {
 
 const identityFromFiles = Effect.fn("index.identityFromFiles")(function* (
   files: readonly CorpusFileEntry[],
+  resolveProjectIdentity: IdentityResolver,
 ) {
   const probeBytes = 1024 * 1024;
   for (const file of files) {
@@ -447,6 +450,7 @@ function mergeUniqueJsonArray(existingJson: string, additions: Set<string>): str
  * own prior session row, never another file's.
  */
 function upsertSession(
+  resolveProjectIdentity: IdentityResolver,
   db: Database,
   file: CorpusFileEntry,
   sessionId: string,
@@ -532,7 +536,11 @@ function clearSessionRows(db: Database, sessionId: string): void {
   db.query("DELETE FROM sessions WHERE id = ?").run(sessionId);
 }
 
-function refreshProject(db: Database, projectDir: string): void {
+function refreshProject(
+  resolveProjectIdentity: IdentityResolver,
+  db: Database,
+  projectDir: string,
+): void {
   const stats = db
     .query(
       `SELECT COUNT(*) as session_count, MAX(ended_at) as last_activity
@@ -573,6 +581,7 @@ function refreshProject(db: Database, projectDir: string): void {
 }
 
 const ingestFile = Effect.fn("index.ingestFile")(function* (
+  resolveProjectIdentity: IdentityResolver,
   db: Database,
   file: CorpusFileEntry,
   existing: FilesRow | null,
@@ -597,7 +606,9 @@ const ingestFile = Effect.fn("index.ingestFile")(function* (
     agg.agentName = yield* readAgentName(file);
   }
   yield* tryIO("index session lines", () => ingestLines(db, file, lines, agg));
-  yield* tryIO("update session aggregates", () => upsertSession(db, file, sessionId, agg));
+  yield* tryIO("update session aggregates", () =>
+    upsertSession(resolveProjectIdentity, db, file, sessionId, agg),
+  );
 
   yield* tryIO("record indexed file", () =>
     db
@@ -630,6 +641,7 @@ const ingestFile = Effect.fn("index.ingestFile")(function* (
 });
 
 function removeStaleFiles(
+  resolveProjectIdentity: IdentityResolver,
   db: Database,
   root: string,
   discoveredPaths: Set<string>,
@@ -660,7 +672,7 @@ function removeStaleFiles(
     removed += 1;
   }
 
-  for (const dir of touchedProjectDirs) refreshProject(db, dir);
+  for (const dir of touchedProjectDirs) refreshProject(resolveProjectIdentity, db, dir);
 
   return removed;
 }
@@ -681,9 +693,10 @@ export function sync(options: SyncOptions = {}): Promise<SyncSummary> {
  */
 export const syncEffect = Effect.fn("index.sync")(function* (options: SyncOptions) {
   const start = performance.now();
-  const root = options.root ?? defaultCorpusRoot();
+  const root = options.root ?? (yield* corpusRoot);
   const db = options.db ?? (yield* openDbScoped());
   const progressEvery = options.progressEvery ?? 100;
+  const resolveProjectIdentity = yield* projectIdentityResolver;
 
   const projectDirs = yield* discoverProjectDirsEffect(root);
   if (projectDirs.length === 0) {
@@ -704,7 +717,8 @@ export const syncEffect = Effect.fn("index.sync")(function* (options: SyncOption
           project_identity: string | null;
         } | null,
     );
-    const identity = stored?.project_identity ?? (yield* identityFromFiles(projectFiles));
+    const identity =
+      stored?.project_identity ?? (yield* identityFromFiles(projectFiles, resolveProjectIdentity));
     if (matchesProjectFilter(identity, options.projects)) files.push(...projectFiles);
   }
 
@@ -738,7 +752,7 @@ export const syncEffect = Effect.fn("index.sync")(function* (options: SyncOption
     if (unchanged) {
       summary.unchanged += 1;
     } else {
-      const result = yield* ingestFile(db, file, existingRow);
+      const result = yield* ingestFile(resolveProjectIdentity, db, file, existingRow);
       summary.malformedLines += result.malformedLines;
       if (result.outcome === "added") summary.added += 1;
       else summary.updated += 1;
@@ -755,11 +769,11 @@ export const syncEffect = Effect.fn("index.sync")(function* (options: SyncOption
   }
 
   summary.removed = yield* tryIO("prune stale files", () =>
-    removeStaleFiles(db, root, discoveredPaths, options.projects),
+    removeStaleFiles(resolveProjectIdentity, db, root, discoveredPaths, options.projects),
   );
 
   for (const dir of touchedProjectDirs) {
-    yield* tryIO("refresh project", () => refreshProject(db, dir));
+    yield* tryIO("refresh project", () => refreshProject(resolveProjectIdentity, db, dir));
   }
 
   if (options.onProgress) {

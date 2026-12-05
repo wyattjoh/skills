@@ -1,14 +1,9 @@
 /** Discover project directories, session files and optional subagent transcripts. */
 import { Effect } from "effect";
 import { promises as fs } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { corpusRoot } from "./env.ts";
 import { runEffectPromise, tryPromiseIO } from "./io.ts";
-
-/** @returns The default conversation corpus root. */
-export function defaultCorpusRoot(): string {
-  return join(homedir(), ".claude", "projects");
-}
 
 export interface ProjectDirEntry {
   /** Encoded project directory name. */
@@ -46,8 +41,9 @@ const missingDirectory = (error: unknown): boolean =>
  * @returns Project directories in deterministic name order.
  */
 export const discoverProjectDirsEffect = Effect.fn("corpus.projects")(function* (
-  root: string = defaultCorpusRoot(),
+  configured?: string,
 ) {
+  const root = configured ?? (yield* corpusRoot);
   const entries = yield* readDirectory(root).pipe(
     Effect.catch((error) =>
       missingDirectory(error.cause) ? Effect.succeed([]) : Effect.fail(error),
@@ -64,9 +60,7 @@ export const discoverProjectDirsEffect = Effect.fn("corpus.projects")(function* 
  * @param root - Corpus root to inspect.
  * @returns Project directories in deterministic name order.
  */
-export function discoverProjectDirs(
-  root: string = defaultCorpusRoot(),
-): Promise<ProjectDirEntry[]> {
+export function discoverProjectDirs(root?: string): Promise<ProjectDirEntry[]> {
   return runEffectPromise(discoverProjectDirsEffect(root));
 }
 
@@ -156,9 +150,7 @@ export function discoverProjectFiles(
  * @param root - Corpus root to inspect.
  * @returns Every discovered session and subagent file.
  */
-export const discoverCorpusEffect = Effect.fn("corpus.discover")(function* (
-  root: string = defaultCorpusRoot(),
-) {
+export const discoverCorpusEffect = Effect.fn("corpus.discover")(function* (root?: string) {
   const projectDirs = yield* discoverProjectDirsEffect(root);
   const files: CorpusFileEntry[] = [];
   for (const project of projectDirs) {
@@ -172,6 +164,6 @@ export const discoverCorpusEffect = Effect.fn("corpus.discover")(function* (
  * @param root - Corpus root to inspect.
  * @returns Every discovered session and subagent file.
  */
-export function discoverCorpus(root: string = defaultCorpusRoot()): Promise<CorpusFileEntry[]> {
+export function discoverCorpus(root?: string): Promise<CorpusFileEntry[]> {
   return runEffectPromise(discoverCorpusEffect(root));
 }

@@ -9,11 +9,12 @@
  *   bun $SKILL_DIR/scripts/cli.ts sql --schema
  */
 
-import { Effect } from "effect";
-import { runEffectPromise, tryIO } from "../lib/io.ts";
+import { Console, Effect } from "effect";
+import { reportFailures, runMain } from "../lib/cli-runtime.ts";
+import { tryIO } from "../lib/io.ts";
 import { Database } from "bun:sqlite";
 import { booleanFlagNames, flagBoolean, flagString, parseArgv } from "../lib/args.ts";
-import { resolveDbPath } from "../lib/db.ts";
+import { dbPath } from "../lib/env.ts";
 import {
   buildDocument,
   OUTPUT_OPTIONS,
@@ -288,7 +289,11 @@ const runEffect = Effect.fn("sql.run")(function* (argv: string[]) {
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const db = yield* Effect.acquireRelease(
-        tryIO("execute sql command", () => new Database(resolveDbPath(), { readonly: true })),
+        dbPath.pipe(
+          Effect.flatMap((path) =>
+            tryIO("execute sql command", () => new Database(path, { readonly: true })),
+          ),
+        ),
         (database) => Effect.sync(() => database.close()),
       );
       const rows = yield* tryIO("execute sql command", () =>
@@ -296,29 +301,19 @@ const runEffect = Effect.fn("sql.run")(function* (argv: string[]) {
           ? schemaRows(db)
           : db.query(withDefaultLimit(parsed.statement, parsed.limit)).all(),
       );
-      yield* tryIO("execute sql command", () =>
-        console.log(renderOutput(buildDocument("sql", rows), parsed.output)),
-      );
+      yield* Console.log(renderOutput(buildDocument("sql", rows), parsed.output));
     }),
   );
 });
-
-function run(argv: string[]): Promise<void> {
-  return runEffectPromise(runEffect(argv));
-}
 
 export const command: Command = {
   name: "sql",
   description: "Run a read-only SQL statement against the index database, or print the schema.",
   options,
   usage: "sql <statement> [options]  |  sql --schema",
-  run,
   runEffect,
 };
 
 if (import.meta.main) {
-  runEffectPromise(command.runEffect(process.argv.slice(2))).catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+  runMain(reportFailures(command.runEffect(process.argv.slice(2))), "exit");
 }

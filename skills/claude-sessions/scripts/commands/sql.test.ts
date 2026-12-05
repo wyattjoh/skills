@@ -1,4 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { it } from "@effect/vitest";
+import { Effect } from "effect";
+import { afterAll, beforeAll, describe, expect } from "vitest";
+import { runCli as runCliProgram } from "../cli.ts";
+import { type CliResult, runInProcess, spawnCli } from "../test-support.ts";
 import { openDb } from "../lib/db.ts";
 import { sync } from "../lib/ingest.ts";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -8,32 +12,16 @@ const HERE = dirname(new URL(import.meta.url).pathname);
 const CLI = join(HERE, "..", "cli.ts");
 const FIXTURES_ROOT = join(HERE, "..", "testdata", "corpus");
 
-interface CliResult {
-  code: number;
-  stdout: string;
-  stderr: string;
-}
-
 let tempDir: string;
 let dbPath: string;
 let homePath: string;
 
-async function runCli(args: string[]): Promise<CliResult> {
-  const child = Bun.spawn([process.execPath, CLI, ...args], {
-    env: {
-      ...process.env,
-      HOME: homePath,
-      CLAUDE_SESSIONS_DB: dbPath,
-    },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  return { code, stdout, stderr };
+function runCli(args: string[]): Effect.Effect<CliResult> {
+  return runInProcess(runCliProgram(args), { HOME: homePath, CLAUDE_SESSIONS_DB: dbPath });
+}
+
+function spawn(args: string[]): Promise<CliResult> {
+  return spawnCli(CLI, args, { ...process.env, HOME: homePath, CLAUDE_SESSIONS_DB: dbPath });
 }
 
 beforeAll(async () => {
@@ -64,7 +52,7 @@ afterAll(async () => {
 
 describe("sql command", () => {
   it("returns SELECT rows", async () => {
-    const result = await runCli([
+    const result = await spawn([
       "sql",
       "--no-sync",
       "SELECT session_id FROM sessions ORDER BY session_id",
@@ -83,96 +71,106 @@ describe("sql command", () => {
     expect(document.rows).toEqual([{ session_id: "extra-000" }, { session_id: "extra-001" }]);
   });
 
-  it("applies the default limit only when the statement has no LIMIT", async () => {
-    const defaultLimit = await runCli(["sql", "--no-sync", "SELECT session_id FROM sessions"]);
-    const explicitLimit = await runCli([
-      "sql",
-      "--no-sync",
-      "SELECT session_id FROM sessions LIMIT 3",
-    ]);
+  it.effect("applies the default limit only when the statement has no LIMIT", () =>
+    Effect.gen(function* () {
+      const defaultLimit = yield* runCli(["sql", "--no-sync", "SELECT session_id FROM sessions"]);
+      const explicitLimit = yield* runCli([
+        "sql",
+        "--no-sync",
+        "SELECT session_id FROM sessions LIMIT 3",
+      ]);
 
-    expect(defaultLimit.code).toBe(0);
-    expect(defaultLimit.stderr).toBe("");
-    expect((JSON.parse(defaultLimit.stdout) as { count: number }).count).toBe(200);
-    expect(explicitLimit.code).toBe(0);
-    expect(explicitLimit.stderr).toBe("");
-    expect((JSON.parse(explicitLimit.stdout) as { count: number }).count).toBe(3);
-  });
+      expect(defaultLimit.code).toBe(0);
+      expect(defaultLimit.stderr).toBe("");
+      expect((JSON.parse(defaultLimit.stdout) as { count: number }).count).toBe(200);
+      expect(explicitLimit.code).toBe(0);
+      expect(explicitLimit.stderr).toBe("");
+      expect((JSON.parse(explicitLimit.stdout) as { count: number }).count).toBe(3);
+    }),
+  );
 
-  it("applies the default limit before trailing line and block comments", async () => {
-    const statements = [
-      "SELECT session_id FROM sessions -- trailing line comment",
-      "SELECT session_id FROM sessions /* trailing block comment */",
-      "SELECT session_id FROM sessions; -- trailing line comment",
-      "SELECT session_id FROM sessions; /* trailing block comment */",
-    ];
+  it.effect("applies the default limit before trailing line and block comments", () =>
+    Effect.gen(function* () {
+      const statements = [
+        "SELECT session_id FROM sessions -- trailing line comment",
+        "SELECT session_id FROM sessions /* trailing block comment */",
+        "SELECT session_id FROM sessions; -- trailing line comment",
+        "SELECT session_id FROM sessions; /* trailing block comment */",
+      ];
 
-    for (const statement of statements) {
-      const result = await runCli(["sql", "--no-sync", statement]);
-      const document = JSON.parse(result.stdout) as { count: number };
+      for (const statement of statements) {
+        const result = yield* runCli(["sql", "--no-sync", statement]);
+        const document = JSON.parse(result.stdout) as { count: number };
+
+        expect(result.code).toBe(0);
+        expect(result.stderr).toBe("");
+        expect(document.count).toBe(200);
+      }
+    }),
+  );
+
+  it.effect("rejects non-SELECT and multi-statement input", () =>
+    Effect.gen(function* () {
+      for (const statement of [
+        "INSERT INTO sessions(id, session_id) VALUES ('bad', 'bad')",
+        "DELETE FROM sessions",
+        "PRAGMA user_version",
+        "SELECT 1; SELECT 2",
+      ]) {
+        const result = yield* runCli(["sql", "--no-sync", statement]);
+
+        expect(result.code).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toBe("Error: SQL must be a single SELECT statement\n");
+      }
+    }),
+  );
+
+  it.effect("accepts a WITH SELECT and a trailing semicolon", () =>
+    Effect.gen(function* () {
+      const result = yield* runCli([
+        "sql",
+        "--no-sync",
+        "WITH selected AS (SELECT 7 AS value) SELECT value FROM selected;",
+      ]);
 
       expect(result.code).toBe(0);
       expect(result.stderr).toBe("");
-      expect(document.count).toBe(200);
-    }
-  });
+      expect(JSON.parse(result.stdout)).toEqual({
+        command: "sql",
+        count: 1,
+        rows: [{ value: 7 }],
+      });
+    }),
+  );
 
-  it("rejects non-SELECT and multi-statement input", async () => {
-    for (const statement of [
-      "INSERT INTO sessions(id, session_id) VALUES ('bad', 'bad')",
-      "DELETE FROM sessions",
-      "PRAGMA user_version",
-      "SELECT 1; SELECT 2",
-    ]) {
-      const result = await runCli(["sql", "--no-sync", statement]);
+  it.effect("prints every schema object needed to inspect the index", () =>
+    Effect.gen(function* () {
+      const result = yield* runCli(["sql", "--no-sync", "--schema"]);
+      const document = JSON.parse(result.stdout) as {
+        command: string;
+        rows: Array<{ name: string; sql: string }>;
+      };
+      const names = new Set(document.rows.map((row) => row.name));
 
-      expect(result.code).toBe(1);
-      expect(result.stdout).toBe("");
-      expect(result.stderr).toBe("Error: SQL must be a single SELECT statement\n");
-    }
-  });
-
-  it("accepts a WITH SELECT and a trailing semicolon", async () => {
-    const result = await runCli([
-      "sql",
-      "--no-sync",
-      "WITH selected AS (SELECT 7 AS value) SELECT value FROM selected;",
-    ]);
-
-    expect(result.code).toBe(0);
-    expect(result.stderr).toBe("");
-    expect(JSON.parse(result.stdout)).toEqual({
-      command: "sql",
-      count: 1,
-      rows: [{ value: 7 }],
-    });
-  });
-
-  it("prints every schema object needed to inspect the index", async () => {
-    const result = await runCli(["sql", "--no-sync", "--schema"]);
-    const document = JSON.parse(result.stdout) as {
-      command: string;
-      rows: Array<{ name: string; sql: string }>;
-    };
-    const names = new Set(document.rows.map((row) => row.name));
-
-    expect(result.code).toBe(0);
-    expect(result.stderr).toBe("");
-    expect(document.command).toBe("sql");
-    for (const name of [
-      "files",
-      "projects",
-      "sessions",
-      "messages",
-      "tool_calls",
-      "judgments",
-      "messages_fts",
-      "tool_calls_fts",
-    ]) {
-      expect(names.has(name)).toBe(true);
-    }
-    expect(document.rows.some((row) => row.sql.includes("CREATE VIRTUAL TABLE messages_fts"))).toBe(
-      true,
-    );
-  });
+      expect(result.code).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(document.command).toBe("sql");
+      for (const name of [
+        "files",
+        "projects",
+        "sessions",
+        "messages",
+        "tool_calls",
+        "judgments",
+        "messages_fts",
+        "tool_calls_fts",
+      ]) {
+        expect(names.has(name)).toBe(true);
+      }
+      expect(
+        document.rows.some((row) => row.sql.includes("CREATE VIRTUAL TABLE messages_fts")),
+      ).toBe(true);
+    }),
+  );
 });

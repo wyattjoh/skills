@@ -8,8 +8,9 @@
  */
 
 import type { Database } from "bun:sqlite";
-import { Effect } from "effect";
-import { runEffectPromise, tryIO } from "../lib/io.ts";
+import { Console, Effect } from "effect";
+import { reportFailures, runMain } from "../lib/cli-runtime.ts";
+import { tryIO } from "../lib/io.ts";
 import { booleanFlagNames, flagString, parseArgv } from "../lib/args.ts";
 import { withDbEffect } from "../lib/effect.ts";
 import { parseJsonStringArray } from "../lib/json.ts";
@@ -238,28 +239,18 @@ const runEffect = Effect.fn("stats.run")(function* (argv: string[]) {
       const rows = yield* tryIO("execute stats command", () =>
         collectStats(db, parsed.filters, parsed.by),
       );
-      yield* tryIO("execute stats command", () =>
-        console.log(renderOutput(buildDocument("stats", rows), parsed.output)),
-      );
+      yield* Console.log(renderOutput(buildDocument("stats", rows), parsed.output));
     }),
   );
 });
-
-function run(argv: string[]): Promise<void> {
-  return runEffectPromise(runEffect(argv));
-}
 
 export const command: Command = {
   name: "stats",
   description: "Aggregate tokens, calls, errors, interruptions, and durations.",
   options,
-  run,
   runEffect,
 };
 
 if (import.meta.main) {
-  runEffectPromise(command.runEffect(process.argv.slice(2))).catch((err) => {
-    console.error("Error:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+  runMain(reportFailures(command.runEffect(process.argv.slice(2))), "exit");
 }
