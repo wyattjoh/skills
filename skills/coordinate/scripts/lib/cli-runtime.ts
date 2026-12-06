@@ -102,6 +102,25 @@ export const StdoutLine = Context.Reference<(line: string) => Promise<void>>(
   },
 );
 
+/** A terminal the watch view redraws in place. */
+export interface WatchScreen {
+  /** Writes raw output, escape sequences included; best effort. */
+  readonly write: (output: string) => void;
+  /** Whether the terminal takes ANSI escapes. */
+  readonly ansi: boolean;
+  readonly columns: number;
+  readonly rows: number;
+}
+
+/**
+ * Opens the terminal `watch --deliver` draws its view in. Only the entry point provides the real
+ * stdout; elsewhere there is none and the view is not drawn.
+ */
+export const OpenWatchScreen = Context.Reference<(() => WatchScreen) | undefined>(
+  "coordinate/OpenWatchScreen",
+  { defaultValue: () => undefined },
+);
+
 /**
  * Ends the process from a signal handler, such as a watcher stopping on SIGTERM. Only the entry
  * point provides the real exit; elsewhere it does nothing.

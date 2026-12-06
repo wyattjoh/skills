@@ -113,10 +113,12 @@ import {
   environment,
   envProvider,
   envVar,
+  OpenWatchScreen,
   ProcessExit,
   Stdin,
   StdoutLine,
   terminalId,
+  type WatchScreen,
 } from "./lib/cli-runtime.ts";
 import { localMachine } from "./lib/delegate-capacity.ts";
 import { inspectPlacement, placementLines } from "./lib/placement.ts";
@@ -246,22 +248,38 @@ const execute = <E extends { message: string }>(
     return yield* new CliExit({ code: 2 });
   });
 
-const createWatchTerminalRenderer = (noColor: boolean): ((view: WatchView) => void) => {
-  process.stdout.on("error", () => undefined);
-  const renderer = createWatchViewWriter(
-    (output) => process.stdout.write(output, () => undefined),
-    {
-      ansi: process.stdout.isTTY === true && !noColor,
-      columns: process.stdout.columns ?? 100,
-      rows: process.stdout.rows ?? 24,
-    },
-  );
-  return (view) => {
+/** The watch view's in-place renderer, or undefined when no screen is provided. */
+const watchTerminalRenderer = Effect.gen(function* () {
+  const open = yield* OpenWatchScreen;
+  if (open === undefined) return undefined;
+  const noColor = (yield* envVar("NO_COLOR")) !== undefined;
+  const screen = open();
+  const renderer = createWatchViewWriter(screen.write, {
+    ansi: screen.ansi && !noColor,
+    columns: screen.columns,
+    rows: screen.rows,
+  });
+  return (view: WatchView) => {
     try {
       renderer(view);
     } catch {
       // Rendering is best-effort and never participates in event delivery.
     }
+  };
+});
+
+/**
+ * The process's stdout as the watch screen. A closed stdout must not crash the watcher, so its
+ * errors are ignored once the screen is open.
+ * @returns The screen.
+ */
+const stdoutWatchScreen = (): WatchScreen => {
+  process.stdout.on("error", () => undefined);
+  return {
+    write: (output) => void process.stdout.write(output, () => undefined),
+    ansi: process.stdout.isTTY === true,
+    columns: process.stdout.columns ?? 100,
+    rows: process.stdout.rows ?? 24,
   };
 };
 
@@ -3097,9 +3115,7 @@ const watchCommand = Command.make(
             now: () => Date.now(),
             follow: options.follow || options.deliver,
             emit: yield* StdoutLine,
-            render: options.deliver
-              ? createWatchTerminalRenderer((yield* envVar("NO_COLOR")) !== undefined)
-              : undefined,
+            render: options.deliver ? yield* watchTerminalRenderer : undefined,
           });
         }),
       false,
@@ -3424,6 +3440,7 @@ if (import.meta.main) {
     runCli(process.argv.slice(2)).pipe(
       Effect.provide(coordinateLayer),
       Effect.provideService(ProcessExit, (code) => process.exit(code)),
+      Effect.provideService(OpenWatchScreen, stdoutWatchScreen),
       Effect.provideService(ConfigProvider.ConfigProvider, envProvider(process.env)),
     ),
   );
