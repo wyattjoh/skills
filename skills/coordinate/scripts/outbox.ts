@@ -53,18 +53,39 @@ export const validateOutboxLine = (line: string): string | undefined => {
   return typeof record.type === "string" ? `unknown type ${record.type}` : "a line needs a type";
 };
 
+const USAGE =
+  "Usage: bun outbox.ts validate <json-line> | notify <text> | finding <issue|opportunity> <title> --detail-file <path> [--from <id>] [--path <p>]";
+
+/** A refusal the CLI prints on stderr before exiting 1. */
+class OutboxError extends Error {}
+
 const usage = (): never => {
-  throw new Error(
-    "Usage: bun outbox.ts validate <json-line> | notify <text> | finding <issue|opportunity> <title> --detail-file <path> [--from <id>] [--path <p>]",
-  );
+  throw new OutboxError(USAGE);
 };
+
+/**
+ * What the helper reads and prints. Plain functions rather than Effect services: remote machines
+ * get only this file, with no node_modules to import from.
+ */
+export interface OutboxIo {
+  /** Prints one line on stdout. */
+  readonly log: (line: string) => void;
+  /** Prints one line on stderr. */
+  readonly error: (line: string) => void;
+  /** Reads a whole text file; rejects when it cannot. */
+  readonly readText: (path: string) => Promise<string>;
+}
 
 /**
  * Read finding Markdown from a file and serialize a validated finding record.
  * @param args Finding kind, title, detail-file path, and optional finding metadata.
+ * @param readText Reads the detail file.
  * @returns A JSONL-ready finding record.
  */
-export const createFindingLine = async (args: string[]): Promise<string> => {
+const createFindingLine = async (
+  args: string[],
+  readText: OutboxIo["readText"],
+): Promise<string> => {
   const [kind, title, ...options] = args;
   let detailFile: string | undefined;
   let from: string | undefined;
@@ -100,11 +121,11 @@ export const createFindingLine = async (args: string[]): Promise<string> => {
   const detailPath = detailFile as string;
   let detailMarkdown: string;
   try {
-    detailMarkdown = await Bun.file(detailPath).text();
+    detailMarkdown = await readText(detailPath);
   } catch {
-    throw new Error(`cannot read detail file: ${detailPath}`);
+    throw new OutboxError(`cannot read detail file: ${detailPath}`);
   }
-  if (!nonBlank(detailMarkdown)) throw new Error("finding detail file must not be blank");
+  if (!nonBlank(detailMarkdown)) throw new OutboxError("finding detail file must not be blank");
   const finding: Finding = {
     type: "finding",
     kind: findingKind,
@@ -116,34 +137,46 @@ export const createFindingLine = async (args: string[]): Promise<string> => {
   return JSON.stringify(finding);
 };
 
-const main = async (args: string[]): Promise<void> => {
+const lineFor = async (args: string[], readText: OutboxIo["readText"]): Promise<string> => {
   const [command, ...values] = args;
   if (command === "validate") {
     const line = values.join(" ");
     if (!line) usage();
     const error = validateOutboxLine(line);
-    if (error !== undefined) throw new Error(error);
-    console.log(line);
-    return;
+    if (error !== undefined) throw new OutboxError(error);
+    return line;
   }
   if (command === "notify") {
     const text = values.join(" ");
     if (!nonBlank(text)) usage();
-    console.log(JSON.stringify({ type: "notify", text } satisfies Notify));
-    return;
+    return JSON.stringify({ type: "notify", text } satisfies Notify);
   }
-  if (command === "finding") {
-    console.log(await createFindingLine(values));
-    return;
+  if (command === "finding") return createFindingLine(values, readText);
+  return usage();
+};
+
+/**
+ * Run the helper with an explicit argv: print the line on success, or the refusal on stderr.
+ * Only the entry point turns the exit code into the process's.
+ * @param args Arguments after the script path.
+ * @param io Output and file reads.
+ * @returns The exit code: 0, or 1 after a refusal.
+ */
+export const runOutbox = async (args: string[], io: OutboxIo): Promise<number> => {
+  try {
+    io.log(await lineFor(args, io.readText));
+    return 0;
+  } catch (error) {
+    if (!(error instanceof OutboxError)) throw error;
+    io.error(error.message);
+    return 1;
   }
-  usage();
 };
 
 if (import.meta.main) {
-  try {
-    await main(Bun.argv.slice(2));
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-  }
+  process.exitCode = await runOutbox(Bun.argv.slice(2), {
+    log: (line) => console.log(line),
+    error: (line) => console.error(line),
+    readText: (path) => Bun.file(path).text(),
+  });
 }

@@ -1,9 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { findingDetailProblem } from "./lib/backlog-store/schema.ts";
-import { createFindingLine, outboxFindingDetailProblem, validateOutboxLine } from "./outbox.ts";
+import { outboxFindingDetailProblem, runOutbox, validateOutboxLine } from "./outbox.ts";
+
+/**
+ * Run the helper in-process with the given files.
+ * @param args Arguments after the script path.
+ * @param files Readable files by path.
+ * @returns The exit code and what it printed.
+ */
+const run = async (args: string[], files: Record<string, string> = {}) => {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const code = await runOutbox(args, {
+    log: (line) => stdout.push(line),
+    error: (line) => stderr.push(line),
+    readText: async (path) => {
+      const text = files[path];
+      if (text === undefined) throw new Error(`ENOENT: ${path}`);
+      return text;
+    },
+  });
+  return { code, stdout, stderr };
+};
+
+const USAGE =
+  "Usage: bun outbox.ts validate <json-line> | notify <text> | finding <issue|opportunity> <title> --detail-file <path> [--from <id>] [--path <p>]";
+const DETAIL = "**What** a\n**Where** b\n**Why it matters** c\n**Suggested fix** d";
 
 describe("validateOutboxLine", () => {
   it("refuses a finding detail missing a required section, as finding add does", () => {
@@ -58,43 +80,6 @@ describe("validateOutboxLine", () => {
     ).toBeUndefined();
   });
 
-  it("reads shell-like Markdown literally from the finding detail file", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "coordinate-outbox-"));
-    const detailFile = join(directory, "finding.md");
-    const detailMarkdown =
-      "**What** `backticks` and $(echo hi)\n**Where** a\n**Why it matters** b\n**Suggested fix** c\n";
-    try {
-      await writeFile(detailFile, detailMarkdown);
-      const line = await createFindingLine([
-        "issue",
-        "Literal detail",
-        "--detail-file",
-        detailFile,
-        "--from",
-        "i351",
-        "--path",
-        "skills/coordinate",
-      ]);
-      expect(validateOutboxLine(line)).toBeUndefined();
-      expect(JSON.parse(line)).toEqual({
-        type: "finding",
-        kind: "issue",
-        title: "Literal detail",
-        detailMarkdown,
-        from: "i351",
-        path: "skills/coordinate",
-      });
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("requires detail-file instead of an inline Markdown argument", async () => {
-    await expect(createFindingLine(["issue", "Inline detail", "**What** fails"])).rejects.toThrow(
-      "Usage: bun outbox.ts",
-    );
-  });
-
   it("reports actionable validation errors", () => {
     expect(validateOutboxLine("{")).toBe("not a JSON object");
     expect(validateOutboxLine(JSON.stringify({ type: "notify", text: " " }))).toBe(
@@ -106,5 +91,92 @@ describe("validateOutboxLine", () => {
       ),
     ).toBe("a finding line needs detailMarkdown");
     expect(validateOutboxLine(JSON.stringify({ type: "other" }))).toBe("unknown type other");
+  });
+});
+
+describe("runOutbox", () => {
+  it("prints a finding line built from the detail file, Markdown read literally", async () => {
+    const detailMarkdown =
+      "**What** `backticks` and $(echo hi)\n**Where** a\n**Why it matters** b\n**Suggested fix** c\n";
+    const result = await run(
+      [
+        "finding",
+        "issue",
+        "Literal detail",
+        "--detail-file",
+        "/w/finding.md",
+        "--from",
+        "i351",
+        "--path",
+        "skills/coordinate",
+      ],
+      { "/w/finding.md": detailMarkdown },
+    );
+    expect(result).toEqual({
+      code: 0,
+      stdout: [
+        JSON.stringify({
+          type: "finding",
+          kind: "issue",
+          title: "Literal detail",
+          detailMarkdown,
+          from: "i351",
+          path: "skills/coordinate",
+        }),
+      ],
+      stderr: [],
+    });
+  });
+
+  it("requires detail-file instead of an inline Markdown argument", async () => {
+    expect(await run(["finding", "issue", "Inline detail", "**What** fails"])).toEqual({
+      code: 1,
+      stdout: [],
+      stderr: [USAGE],
+    });
+  });
+
+  it("refuses an unreadable or blank detail file", async () => {
+    const args = ["finding", "issue", "t", "--detail-file", "/w/missing.md"];
+    expect(await run(args)).toEqual({
+      code: 1,
+      stdout: [],
+      stderr: ["cannot read detail file: /w/missing.md"],
+    });
+    expect(await run(args, { "/w/missing.md": "  \n" })).toEqual({
+      code: 1,
+      stdout: [],
+      stderr: ["finding detail file must not be blank"],
+    });
+  });
+
+  it("prints a notify line", async () => {
+    expect(await run(["notify", "fix-a:", "done"])).toEqual({
+      code: 0,
+      stdout: ['{"type":"notify","text":"fix-a: done"}'],
+      stderr: [],
+    });
+  });
+
+  it("echoes a valid line and refuses an invalid one with the reason", async () => {
+    const line = JSON.stringify({
+      type: "finding",
+      kind: "issue",
+      title: "t",
+      detailMarkdown: DETAIL,
+    });
+    expect(await run(["validate", line])).toEqual({ code: 0, stdout: [line], stderr: [] });
+    expect(await run(["validate", '{"type":"notify","text":" "}'])).toEqual({
+      code: 1,
+      stdout: [],
+      stderr: ["a notify line needs text"],
+    });
+  });
+
+  it("prints usage for an unknown or missing command", async () => {
+    expect([await run([]), await run(["other"])]).toEqual([
+      { code: 1, stdout: [], stderr: [USAGE] },
+      { code: 1, stdout: [], stderr: [USAGE] },
+    ]);
   });
 });

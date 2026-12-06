@@ -47,11 +47,12 @@ describe("remoteBrief", () => {
 
       const make = Bun.spawnSync(
         ["bun", helper, "finding", "issue", "test", "--detail-file", detailFile],
-        { stdout: "pipe", stderr: "pipe" },
+        { env: process.env, stdout: "pipe", stderr: "pipe" },
       );
       expect(make.exitCode).toBe(0);
       const line = make.stdout.toString().trimEnd();
       const validate = Bun.spawnSync(["bun", helper, "validate", line], {
+        env: process.env,
         stdout: "pipe",
         stderr: "pipe",
       });
