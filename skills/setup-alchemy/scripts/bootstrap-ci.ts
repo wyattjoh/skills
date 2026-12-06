@@ -662,33 +662,41 @@ export const commandRunner =
     }
   };
 
-const question = async (label: string, hidden = false): Promise<string> => {
-  if (!process.stdin.isTTY)
-    fail(
-      "An interactive terminal is required for missing credentials or confirmation; no saved-profile fallback.",
-    );
-  const output = hidden
-    ? new Writable({ write: (_chunk, _encoding, done) => done() })
-    : process.stdout;
-  if (hidden) process.stdout.write(label);
-  const reader = createInterface({ input: process.stdin, output, terminal: true });
-  const cancel = new AbortController();
-  reader.once("SIGINT", () => cancel.abort());
-  try {
-    return await reader.question(hidden ? "" : label, {
-      // Five minutes to paste a credential; an abandoned prompt should not hold the terminal.
-      signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(300_000)]),
-    });
-  } catch {
-    return fail("Operator input cancelled or timed out; details withheld.");
-  } finally {
-    reader.close();
-    if (hidden) {
-      output.destroy();
-      process.stdout.write("\n");
+/** The operator's terminal: the entry point passes process.stdin and process.stdout. */
+interface OperatorTerminal {
+  readonly input: NodeJS.ReadStream;
+  readonly output: NodeJS.WriteStream;
+}
+
+const terminalQuestion =
+  (terminal: OperatorTerminal) =>
+  async (label: string, hidden = false): Promise<string> => {
+    if (!terminal.input.isTTY)
+      fail(
+        "An interactive terminal is required for missing credentials or confirmation; no saved-profile fallback.",
+      );
+    const output = hidden
+      ? new Writable({ write: (_chunk, _encoding, done) => done() })
+      : terminal.output;
+    if (hidden) terminal.output.write(label);
+    const reader = createInterface({ input: terminal.input, output, terminal: true });
+    const cancel = new AbortController();
+    reader.once("SIGINT", () => cancel.abort());
+    try {
+      return await reader.question(hidden ? "" : label, {
+        // Five minutes to paste a credential; an abandoned prompt should not hold the terminal.
+        signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(300_000)]),
+      });
+    } catch {
+      return fail("Operator input cancelled or timed out; details withheld.");
+    } finally {
+      reader.close();
+      if (hidden) {
+        output.destroy();
+        terminal.output.write("\n");
+      }
     }
-  }
-};
+  };
 
 const help = (
   config: BootstrapConfig,
@@ -722,12 +730,15 @@ export class BootstrapIo extends Context.Service<
     readonly now: () => Date;
   }
 >()("BootstrapIo") {
-  /** The real network, forge CLIs (spawned from `inherited`), terminal, and clock. */
-  static readonly live = (inherited: Readonly<Record<string, string | undefined>>) =>
+  /** The real network, forge CLIs (spawned from `inherited`), `terminal`, and clock. */
+  static readonly live = (
+    inherited: Readonly<Record<string, string | undefined>>,
+    terminal: OperatorTerminal,
+  ) =>
     Layer.succeed(BootstrapIo, {
       fetch,
       run: commandRunner(inherited),
-      question,
+      question: terminalQuestion(terminal),
       now: () => new Date(),
     });
 }
@@ -800,7 +811,9 @@ export const bootstrapCiCli = Effect.fn("bootstrapCiCli")(function* (
 if (import.meta.main) {
   const exit = await Effect.runPromiseExit(
     bootstrapCiCli(process.argv.slice(2)).pipe(
-      Effect.provide(BootstrapIo.live(process.env)),
+      Effect.provide(
+        BootstrapIo.live(process.env, { input: process.stdin, output: process.stdout }),
+      ),
       Effect.provideService(
         ConfigProvider.ConfigProvider,
         ConfigProvider.fromEnv({ preserveEmptyStrings: true }),
