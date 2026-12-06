@@ -131,62 +131,63 @@ Restart Claude Code after adding or changing an agent definition.
 
 ## Skills
 
-| Skill                         | Description                                                                        |
-| ----------------------------- | ---------------------------------------------------------------------------------- |
-| 1password                     | Batch 1Password reads and writes through the SDK with one biometric prompt         |
-| alchemy                       | Answer Alchemy (alchemy.run) questions from an indexed local copy of the docs      |
-| beam-me-up                    | Move a Claude Code session, or a bare worktree, to another machine over SSH        |
-| catppuccin-interfaces         | Apply Catppuccin colors with semantic, accessible interface tokens                 |
-| claude-sessions               | Query indexed Claude Code conversation history with a Bun CLI                      |
-| clean-storage                 | Reclaim disk space from verified build artifacts and tool caches                   |
-| code-walkthrough              | Build an annotated walkthrough page with pinned source and scrolling notes         |
-| converge                      | Loop reviewer and fixer agents over a scope until no blocking findings remain      |
-| coordinate                    | Coordinate one domain's requests through pi or Claude delegates in Herdr spaces    |
-| devenv                        | Answer devenv.sh questions from an indexed local copy of the full documentation    |
-| dialkit                       | Live parameter tweaking and design exploration in React via dialkit                |
-| driving-ios-simulator         | Drive a booted iOS Simulator: tap, swipe, type, read elements, screenshot          |
-| effect                        | Effect v4 patterns: services, layers, error handling, plus the v3 to v4 migration  |
-| executing-workflows-manually  | Run Claude Code workflow scripts in harnesses without the Workflow tool            |
-| harness-handoff               | Transfer a live conversation to Pi or Claude Code in a neighboring Herdr pane      |
-| herdr                         | Control terminals with herdr-core (hc) and visible layout with herdr-app           |
-| herdr-gpui-kit                | Write Herdr mods to GPUI Kit's official coding and design standards                |
-| icon-gen                      | Generate app icons with OpenRouter Gemini and varlock-managed configuration        |
-| json-inspect                  | Generate JSON Schema from JSON files with genson                                   |
-| just                          | Kickstart the just command runner and author justfiles                             |
-| knip                          | Kickstart knip to find and fix unused files, dependencies, and exports             |
-| land-local                    | Rebase, verify, and fast-forward a worktree branch into local main atomically      |
-| linked-docs                   | Retrieve focused evidence from llms.txt sites with Jev-powered hierarchical search |
-| macos-notifications           | Send local macOS Notification Center alerts from task context                      |
-| mermaid                       | Validate, create, and render Mermaid diagrams                                      |
-| name-gen                      | Brainstorm project names, check domains, research conflicts                        |
-| network-topology              | Render a JSON model of nodes, edges, and boundaries as an interactive topology map |
-| new-cli-skill                 | Generate a CLI-usage skill from a name or URL                                      |
-| npm-info                      | Fetch npm package metadata from the registry                                       |
-| pr-create                     | Create a PR from the current branch with a template or generated description       |
-| pr-fix                        | Triage PR review comments and failing CI, then implement agreed fixes              |
-| pr-rebase                     | Rebase onto the latest base, resolve conflicts, force-push with lease              |
-| pr-review                     | Review Git changes with evidence-based findings and optional inline PR submission  |
-| publish-npm                   | Set up npm trusted publishing from GitHub Actions or publish the next version      |
-| raycast-dev                   | Build, maintain, and publish Raycast extensions                                    |
-| reference-submodules          | Manage context repos as pinned shallow git submodules under `.claude/references/`  |
-| release-please                | Configure, operate, and debug release-please                                       |
-| resticprofile                 | Operate the resticprofile CLI for restic backups                                   |
-| screenshots                   | Capture app windows atomically without disrupting the user's desktop               |
-| setup-alchemy                 | Bootstrap Alchemy Cloudflare deploys from Forgejo or GitHub CI                     |
-| setup-forgejo-renovate        | Set up repository-aware Forgejo Renovate with guarded checkbox triggers            |
-| setup-pre-commit-hooks        | Set up polyglot Git hooks for Rust and TypeScript/Bun checks                       |
-| setup-project-memory          | Capture a session learning into .claude/memory, indexed and wired into CLAUDE.md   |
-| simplify-skill                | Simplify skills around goals through an interview and approved rewrite             |
-| skill-audit                   | Audit skill execution for permission denials, tool errors, and corrections         |
-| swift-composable-architecture | Adoption index for The Composable Architecture (TCA 1.26.2), mapped by topic       |
-| swift-sql                     | Type-safe Swift SQL with swift-structured-queries                                  |
-| tidy                          | Interactive code simplification with batched approval                              |
-| to-code                       | Coordinate Pi or Claude tickets in Herdr onto a dedicated local run branch         |
-| varlock                       | Kickstart varlock, the encrypted schema-driven dotenv replacement                  |
-| vhs                           | Interview-driven terminal screencasts rendered to GIF/MP4/WebM                     |
-| whats-next                    | Emit the copy-ready prompt for the next agent session on a wayfinder map           |
-| workspaces                    | Create, operate, and compact multi-repo workspace hubs with enforced memory        |
-| skills-skill                  | Write goal-first agent skills for Claude Code, Codex, and other harnesses          |
+| Skill                         | Description                                                                                   |
+| ----------------------------- | --------------------------------------------------------------------------------------------- |
+| 1password                     | Batch 1Password reads and writes through the SDK with one biometric prompt                    |
+| alchemy                       | Answer Alchemy (alchemy.run) questions from an indexed local copy of the docs                 |
+| beam-me-up                    | Move a Claude Code session, or a bare worktree, to another machine over SSH                   |
+| catppuccin-interfaces         | Apply Catppuccin colors with semantic, accessible interface tokens                            |
+| claude-sessions               | Query indexed Claude Code conversation history with a Bun CLI                                 |
+| clean-storage                 | Reclaim disk space from verified build artifacts and tool caches                              |
+| code-walkthrough              | Build an annotated walkthrough page with pinned source and scrolling notes                    |
+| converge                      | Loop reviewer and fixer agents over a scope until no blocking findings remain                 |
+| coordinate                    | Coordinate one domain's requests through pi or Claude delegates in Herdr spaces               |
+| devenv                        | Answer devenv.sh questions from an indexed local copy of the full documentation               |
+| dialkit                       | Live parameter tweaking and design exploration in React via dialkit                           |
+| driving-ios-simulator         | Drive a booted iOS Simulator: tap, swipe, type, read elements, screenshot                     |
+| effect                        | Effect v4 patterns: services, layers, error handling, plus the v3 to v4 migration             |
+| er-diagram                    | Build and verify a draggable, offline HTML ER canvas with full schemas and relationship lines |
+| executing-workflows-manually  | Run Claude Code workflow scripts in harnesses without the Workflow tool                       |
+| harness-handoff               | Transfer a live conversation to Pi or Claude Code in a neighboring Herdr pane                 |
+| herdr                         | Control terminals with herdr-core (hc) and visible layout with herdr-app                      |
+| herdr-gpui-kit                | Write Herdr mods to GPUI Kit's official coding and design standards                           |
+| icon-gen                      | Generate app icons with OpenRouter Gemini and varlock-managed configuration                   |
+| json-inspect                  | Generate JSON Schema from JSON files with genson                                              |
+| just                          | Kickstart the just command runner and author justfiles                                        |
+| knip                          | Kickstart knip to find and fix unused files, dependencies, and exports                        |
+| land-local                    | Rebase, verify, and fast-forward a worktree branch into local main atomically                 |
+| linked-docs                   | Retrieve focused evidence from llms.txt sites with Jev-powered hierarchical search            |
+| macos-notifications           | Send local macOS Notification Center alerts from task context                                 |
+| mermaid                       | Validate, create, and render Mermaid diagrams                                                 |
+| name-gen                      | Brainstorm project names, check domains, research conflicts                                   |
+| network-topology              | Render a JSON model of nodes, edges, and boundaries as an interactive topology map            |
+| new-cli-skill                 | Generate a CLI-usage skill from a name or URL                                                 |
+| npm-info                      | Fetch npm package metadata from the registry                                                  |
+| pr-create                     | Create a PR from the current branch with a template or generated description                  |
+| pr-fix                        | Triage PR review comments and failing CI, then implement agreed fixes                         |
+| pr-rebase                     | Rebase onto the latest base, resolve conflicts, force-push with lease                         |
+| pr-review                     | Review Git changes with evidence-based findings and optional inline PR submission             |
+| publish-npm                   | Set up npm trusted publishing from GitHub Actions or publish the next version                 |
+| raycast-dev                   | Build, maintain, and publish Raycast extensions                                               |
+| reference-submodules          | Manage context repos as pinned shallow git submodules under `.claude/references/`             |
+| release-please                | Configure, operate, and debug release-please                                                  |
+| resticprofile                 | Operate the resticprofile CLI for restic backups                                              |
+| screenshots                   | Capture app windows atomically without disrupting the user's desktop                          |
+| setup-alchemy                 | Bootstrap Alchemy Cloudflare deploys from Forgejo or GitHub CI                                |
+| setup-forgejo-renovate        | Set up repository-aware Forgejo Renovate with guarded checkbox triggers                       |
+| setup-pre-commit-hooks        | Set up polyglot Git hooks for Rust and TypeScript/Bun checks                                  |
+| setup-project-memory          | Capture a session learning into .claude/memory, indexed and wired into CLAUDE.md              |
+| simplify-skill                | Simplify skills around goals through an interview and approved rewrite                        |
+| skill-audit                   | Audit skill execution for permission denials, tool errors, and corrections                    |
+| swift-composable-architecture | Adoption index for The Composable Architecture (TCA 1.26.2), mapped by topic                  |
+| swift-sql                     | Type-safe Swift SQL with swift-structured-queries                                             |
+| tidy                          | Interactive code simplification with batched approval                                         |
+| to-code                       | Coordinate Pi or Claude tickets in Herdr onto a dedicated local run branch                    |
+| varlock                       | Kickstart varlock, the encrypted schema-driven dotenv replacement                             |
+| vhs                           | Interview-driven terminal screencasts rendered to GIF/MP4/WebM                                |
+| whats-next                    | Emit the copy-ready prompt for the next agent session on a wayfinder map                      |
+| workspaces                    | Create, operate, and compact multi-repo workspace hubs with enforced memory                   |
+| skills-skill                  | Write goal-first agent skills for Claude Code, Codex, and other harnesses                     |
 
 ## Claude Code agents
 

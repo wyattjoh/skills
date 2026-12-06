@@ -1,0 +1,1567 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Interactive ER diagram</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #f5f3ed;
+        --panel: #fffefa;
+        --ink: #18283a;
+        --muted: #4c5d6a;
+        --rule: #d6d8d0;
+        --logical: #205c83;
+        --encoded: #714588;
+        --implicit: #49675f;
+        --accent: #9a3a19;
+        --card-width: 512px;
+        --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+        font:
+          14px/1.4 system-ui,
+          -apple-system,
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        height: 100vh;
+        height: 100dvh;
+        margin: 0;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        overflow: hidden;
+        background: var(--paper);
+        color: var(--ink);
+      }
+      h1,
+      h2,
+      h3,
+      p,
+      ul,
+      ol {
+        margin: 0;
+      }
+      code,
+      kbd {
+        font: 0.95em var(--mono);
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        background: var(--panel);
+        border: 1px solid #bfc9cb;
+        border-radius: 7px;
+        padding: 0.45rem 0.68rem;
+        min-height: 34px;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover,
+      select:hover {
+        background: #f0f4f4;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.55;
+      }
+      :focus-visible {
+        outline: 3px solid #a24722;
+        outline-offset: 3px;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .topbar {
+        z-index: 2;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.55rem 1rem;
+        padding: 0.75rem 1.2rem;
+        background: var(--panel);
+        border-bottom: 1px solid var(--rule);
+      }
+      .identity,
+      .tools,
+      .zoom,
+      .legend,
+      .legend-item,
+      .details-top {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .identity {
+        gap: 0.8rem;
+      }
+      .mark {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border-radius: 9px;
+        background: #18364c;
+        color: #fff9ed;
+      }
+      .identity h1 {
+        font-size: 1.3rem;
+        line-height: 1.15;
+        letter-spacing: -0.03em;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 0.81rem;
+      }
+      .meta code {
+        color: var(--accent);
+        font-weight: 700;
+      }
+      .tools {
+        flex-wrap: wrap;
+        gap: 0.4rem 0.55rem;
+      }
+      #picker {
+        max-width: 20rem;
+        width: min(19rem, 82vw);
+      }
+      .zoom {
+        gap: 0.12rem;
+      }
+      .zoom button {
+        width: 35px;
+        padding-inline: 0;
+        font-size: 1.12rem;
+      }
+      #scale {
+        min-width: 3.35rem;
+        text-align: center;
+        font: 0.84rem var(--mono);
+        color: var(--muted);
+      }
+      #fit {
+        background: #e8eff2;
+        border-color: #9bb1bc;
+        font-weight: 650;
+      }
+      #fit:hover {
+        background: #dbe8ee;
+      }
+      #viewport {
+        position: relative;
+        overflow: hidden;
+        overflow: clip;
+        min-height: 0;
+        touch-action: none;
+        user-select: none;
+        cursor: grab;
+        background-color: var(--paper);
+        background-image: radial-gradient(circle, #c6c9c3 1px, transparent 1.25px);
+        background-size: var(--grid, 20px) var(--grid, 20px);
+        background-position: var(--grid-x, 0px) var(--grid-y, 0px);
+      }
+      #viewport:focus-visible {
+        outline-offset: -4px;
+      }
+      #viewport.dragging {
+        cursor: grabbing;
+      }
+      #world {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 0;
+        height: 0;
+        transform-origin: 0 0;
+      }
+      .zone {
+        position: absolute;
+        display: grid;
+        gap: 4px;
+        width: var(--card-width);
+        pointer-events: none;
+      }
+      .zone h2 {
+        color: var(--domain);
+        font-size: 21px;
+        font-weight: 760;
+        letter-spacing: -0.035em;
+      }
+      .zone p {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .zone b {
+        color: var(--domain);
+        font: 700 13px var(--mono);
+        padding-inline-end: 7px;
+      }
+      #edges {
+        position: absolute;
+        overflow: visible;
+        pointer-events: none;
+      }
+      .edge {
+        color: var(--logical);
+      }
+      .edge[data-kind="foreign-key"] {
+        color: #963c35;
+      }
+      .edge[data-kind="encoded"] {
+        color: var(--encoded);
+      }
+      .edge[data-kind="implicit"] {
+        color: var(--implicit);
+      }
+      .wire {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.35;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        pointer-events: visibleStroke;
+      }
+      [data-kind="encoded"] .wire {
+        stroke-dasharray: 8 5;
+      }
+      [data-kind="implicit"] .wire {
+        stroke-dasharray: 1 5;
+      }
+      .edge text {
+        fill: currentColor;
+        stroke: var(--paper);
+        stroke-width: 5px;
+        paint-order: stroke;
+        stroke-linejoin: round;
+        text-anchor: middle;
+        font: 700 13.5px var(--mono);
+        pointer-events: visiblePainted;
+      }
+      .edge.is-dimmed {
+        opacity: 0.22;
+      }
+      .edge.is-active .wire,
+      .edge:hover .wire {
+        stroke-width: 3.6;
+      }
+      .edge:hover {
+        opacity: 1;
+      }
+      .card {
+        position: absolute;
+        display: grid;
+        grid-template-rows: 39px auto;
+        width: var(--card-width);
+        overflow: visible;
+        background: var(--panel);
+        border: 1px solid #aebcc0;
+        border-top: 3px solid var(--domain);
+        border-radius: 9px;
+        box-shadow: 0 2px 5px #24314a13;
+        cursor: inherit;
+      }
+      .card.is-selected,
+      .card.is-moving,
+      .card:focus-within {
+        z-index: 1;
+      }
+      .card.is-selected {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+      }
+      .card.is-moving {
+        opacity: 1;
+        box-shadow: 0 4px 14px #24314a36;
+      }
+      .card header {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding-inline: 9px 6px;
+        background: var(--tint);
+        border-radius: 6px 6px 0 0;
+      }
+      .card h3 {
+        flex: 1;
+        min-width: 0;
+      }
+      .card button {
+        min-height: 0;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+      }
+      .card button:hover {
+        background: #18283a13;
+      }
+      .card-name {
+        display: block;
+        width: 100%;
+        padding: 2px 3px;
+        text-align: left;
+        white-space: nowrap;
+        font: 750 16px/1.1 var(--mono);
+        color: var(--domain);
+        cursor: inherit;
+      }
+      .card-connections {
+        flex: none;
+        padding: 2px 5px 4px;
+        font: 750 21px/1 var(--mono);
+        color: var(--domain);
+      }
+      .schema {
+        width: 100%;
+        table-layout: fixed;
+        border-collapse: separate;
+        border-spacing: 0;
+        text-align: left;
+        font: 14px/1.35 var(--mono);
+      }
+      .schema thead th {
+        background: #f0f2ef;
+        color: var(--muted);
+        font:
+          700 12px/1.35 system-ui,
+          sans-serif;
+      }
+      .schema thead th:nth-child(1) {
+        width: 172px;
+      }
+      .schema thead th:nth-child(2) {
+        width: 73px;
+      }
+      .schema thead th:nth-child(3) {
+        width: 86px;
+      }
+      .schema th,
+      .schema td {
+        padding: 5px 5px 5px 9px;
+        border-bottom: 1px solid #e5e7e0;
+        white-space: nowrap;
+      }
+      .schema tbody th {
+        font-weight: 600;
+      }
+      .schema tbody td {
+        color: var(--muted);
+      }
+      .schema tbody tr:nth-child(even) {
+        background: #f7f8f4;
+      }
+      .schema tbody tr:last-child > * {
+        border-bottom: 0;
+      }
+      .schema tbody tr:last-child > :first-child {
+        border-bottom-left-radius: 8px;
+      }
+      .schema tbody tr:last-child > :last-child {
+        border-bottom-right-radius: 8px;
+      }
+      .schema td.roles {
+        padding-inline: 3px 7px;
+      }
+      .badges {
+        display: flex;
+        gap: 4px;
+      }
+      .tag {
+        border-radius: 3px;
+        background: #e9eff2;
+        color: #21465c;
+        padding: 2px 4px;
+        font:
+          700 11px/1.35 system-ui,
+          sans-serif;
+        white-space: nowrap;
+      }
+      .tag.tomb {
+        background: #f6e9df;
+        color: #813e20;
+      }
+      .tag.logical {
+        background: #e7eff4;
+        color: var(--logical);
+      }
+      .tag.encoded {
+        background: #f1e9f5;
+        color: var(--encoded);
+      }
+      .tag.implicit {
+        background: #e6efeb;
+        color: var(--implicit);
+      }
+      .source-port {
+        fill: currentColor;
+      }
+      .footer {
+        z-index: 2;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.28rem 1.1rem;
+        padding: 0.48rem 1.2rem;
+        background: var(--panel);
+        border-top: 1px solid var(--rule);
+        font-size: 0.81rem;
+        color: var(--muted);
+      }
+      .legend {
+        flex-wrap: wrap;
+        gap: 0.23rem 0.8rem;
+      }
+      .legend b {
+        color: var(--ink);
+      }
+      .legend svg {
+        flex: none;
+        width: 28px;
+        height: 10px;
+      }
+      .legend-item {
+        gap: 0.3rem;
+      }
+      .hint {
+        text-wrap: pretty;
+      }
+      dialog {
+        width: min(650px, 94vw);
+        max-height: 85dvh;
+        border: 1px solid #aebcc0;
+        border-radius: 12px;
+        background: var(--panel);
+        color: var(--ink);
+        padding: 1.15rem;
+        box-shadow: 0 10px 36px #18283a38;
+      }
+      dialog::backdrop {
+        background: #132c43a6;
+      }
+      .details-top {
+        justify-content: space-between;
+        align-items: start;
+      }
+      .details-top h2 {
+        overflow-wrap: anywhere;
+        font: 750 clamp(0.95rem, 3.1vw, 1.3rem)/1.3 var(--mono);
+      }
+      .details-top .meta {
+        margin-bottom: 0.2rem;
+      }
+      #description {
+        margin-block: 0.7rem;
+      }
+      .details-section {
+        display: grid;
+        gap: 0.4rem;
+        margin-top: 1rem;
+      }
+      .details-section h3 {
+        font-size: 1rem;
+      }
+      #relations {
+        display: grid;
+        gap: 0.5rem;
+        padding: 0;
+        list-style: none;
+      }
+      #relations li {
+        display: grid;
+        gap: 0.2rem;
+        padding: 0.48rem 0.65rem;
+        border: 1px solid var(--rule);
+        border-radius: 6px;
+      }
+      #relations p {
+        overflow-wrap: anywhere;
+      }
+      #relations button {
+        justify-self: start;
+        min-height: 28px;
+        padding: 0.2rem 0.42rem;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        text-align: left;
+      }
+      @media (max-width: 640px) {
+        .topbar,
+        .footer {
+          padding-inline: 0.65rem;
+        }
+        .identity h1 {
+          font-size: 1.12rem;
+        }
+        .tools {
+          width: 100%;
+        }
+        #picker {
+          flex: 1 0 100%;
+          width: 100%;
+          max-width: none;
+        }
+        .hint {
+          font-size: 0.75rem;
+        }
+      }
+      @media (max-height: 450px) {
+        .topbar,
+        .footer {
+          padding-block: 0.26rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="identity">
+        <span class="mark" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            width="23"
+            height="23"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linejoin="round"
+          >
+            <rect x="2.5" y="3.5" width="7" height="7" rx="1" />
+            <rect x="14.5" y="4" width="7" height="5.5" rx="1" />
+            <rect x="14.5" y="15" width="7" height="5.5" rx="1" />
+            <path d="M9.5 6.75h5M6 10.5v7.25h8.5" />
+          </svg>
+        </span>
+        <div>
+          <h1 id="diagram-title">ER diagram</h1>
+          <p class="meta">
+            <span id="schema-source"></span> ·
+            <span id="counts"></span>
+          </p>
+        </div>
+      </div>
+      <nav class="tools" aria-label="Diagram controls">
+        <select id="picker" aria-label="Jump to table">
+          <option value="">Jump to table…</option>
+        </select>
+        <button
+          id="inspect"
+          disabled
+          aria-haspopup="dialog"
+          title="Explain the selected table’s relationships"
+        >
+          Connections
+        </button>
+        <div class="zoom" role="group" aria-label="Zoom">
+          <button id="out" aria-label="Zoom out" title="Zoom out (−)">−</button>
+          <output id="scale" aria-label="Zoom level" aria-live="off">100%</output>
+          <button id="in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+        </div>
+        <button id="fit" title="Fit the current layout (F)">Fit</button>
+        <button id="reset" title="Restore the original positions and starting view">Reset</button>
+      </nav>
+    </header>
+    <main
+      id="viewport"
+      tabindex="0"
+      aria-label="Interactive entity-relationship diagram"
+      aria-describedby="keys"
+    >
+      <p id="keys" class="sr-only">
+        Arrow keys pan the canvas. Plus and minus zoom. F fits the diagram. Tab to a table name and
+        press Enter to select it, or use its arrow keys to move it. Each table has an adjacent
+        button for relationship details. All columns are listed in the cards.
+      </p>
+      <div id="world">
+        <div id="zones" aria-hidden="true"></div>
+        <svg id="edges" width="1" height="1" aria-hidden="true">
+          <defs>
+            <marker
+              id="arrow-foreign-key"
+              markerUnits="userSpaceOnUse"
+              viewBox="0 0 11 8"
+              refX="11"
+              refY="4"
+              markerWidth="11"
+              markerHeight="8"
+              orient="auto"
+            >
+              <path fill="#963c35" d="M0 0 11 4 0 8Z" />
+            </marker>
+            <marker
+              id="arrow-logical"
+              markerUnits="userSpaceOnUse"
+              viewBox="0 0 11 8"
+              refX="11"
+              refY="4"
+              markerWidth="11"
+              markerHeight="8"
+              orient="auto"
+            >
+              <path fill="#205c83" d="M0 0 11 4 0 8Z" />
+            </marker>
+            <marker
+              id="arrow-encoded"
+              markerUnits="userSpaceOnUse"
+              viewBox="0 0 11 8"
+              refX="11"
+              refY="4"
+              markerWidth="11"
+              markerHeight="8"
+              orient="auto"
+            >
+              <path fill="#714588" d="M0 0 11 4 0 8Z" />
+            </marker>
+            <marker
+              id="arrow-implicit"
+              markerUnits="userSpaceOnUse"
+              viewBox="0 0 11 8"
+              refX="11"
+              refY="4"
+              markerWidth="11"
+              markerHeight="8"
+              orient="auto"
+            >
+              <path fill="#49675f" d="M0 0 11 4 0 8Z" />
+            </marker>
+          </defs>
+        </svg>
+        <div id="cards"></div>
+      </div>
+      <noscript>This offline canvas uses JavaScript to draw and move the diagram.</noscript>
+    </main>
+    <footer class="footer">
+      <div class="legend" aria-label="Relationship legend">
+        <span class="legend-item"
+          ><svg aria-hidden="true" viewBox="0 0 28 10">
+            <path stroke="#205c83" stroke-width="2" d="M0 5h22" />
+            <path fill="#205c83" d="m21 1 7 4-7 4z" /></svg
+          >Logical lookup</span
+        >
+        <span class="legend-item"
+          ><svg aria-hidden="true" viewBox="0 0 28 10">
+            <path stroke="#714588" stroke-width="2" stroke-dasharray="5 3" d="M0 5h22" />
+            <path fill="#714588" d="m21 1 7 4-7 4z" /></svg
+          >Encoded / scoped</span
+        >
+        <span class="legend-item"
+          ><svg aria-hidden="true" viewBox="0 0 28 10">
+            <path
+              stroke="#49675f"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-dasharray="1 4"
+              d="M0 5h22"
+            />
+            <path fill="#49675f" d="m21 1 7 4-7 4z" /></svg
+          >Implicit rule</span
+        >
+        <span class="legend-item">
+          <svg aria-hidden="true" viewBox="0 0 28 10">
+            <path stroke="#963c35" stroke-width="2.5" d="M0 5h22" />
+            <path fill="#963c35" d="m21 1 7 4-7 4z" />
+          </svg>
+          Foreign key
+        </span>
+        <span>→ outgoing · ← incoming · ↔ both (including self-links)</span>
+      </div>
+      <p class="hint">Drag space to pan · Drag a table to move it · Scroll or pinch to zoom</p>
+    </footer>
+    <p id="status" class="sr-only" role="status"></p>
+    <dialog id="details" aria-labelledby="detail-name">
+      <div class="details-top">
+        <div>
+          <p class="meta" id="detail-domain"></p>
+          <h2 id="detail-name"></h2>
+        </div>
+        <button id="close-details" autofocus>Close</button>
+      </div>
+      <p id="description"></p>
+      <section class="details-section" aria-labelledby="relation-title">
+        <h3 id="relation-title">Connections</h3>
+        <p class="meta">
+          Arrows run from the referring or dependent field to its target. Only edges marked Foreign
+          key are declared SQL constraints.
+        </p>
+        <ul id="relations"></ul>
+      </section>
+    </dialog>
+    <script type="application/json" id="schema-data">
+      {
+        "title": "Example inventory",
+        "source": "Illustrative schema \u00b7 replace this data block",
+        "groups": [
+          {
+            "id": "inventory",
+            "title": "Inventory",
+            "subtitle": "Illustrative declared constraint"
+          },
+          {
+            "id": "events",
+            "title": "Events",
+            "subtitle": "Independent audit stream"
+          }
+        ],
+        "tables": [
+          {
+            "id": "product",
+            "group": "inventory",
+            "summary": "Items available to order.",
+            "columns": [
+              ["id", "INTEGER", 1, false],
+              ["name", "TEXT", 0, false],
+              ["description", "TEXT", 0, true]
+            ]
+          },
+          {
+            "id": "order_line",
+            "group": "inventory",
+            "summary": "One product and quantity per order position.",
+            "columns": [
+              ["order_id", "INTEGER", 1, false],
+              ["position", "INTEGER", 2, false],
+              ["product_id", "INTEGER", 0, false],
+              ["quantity", "INTEGER", 0, false]
+            ]
+          },
+          {
+            "id": "audit_event",
+            "group": "events",
+            "summary": "Events with no declared relationship in this example.",
+            "columns": [
+              ["id", "INTEGER", 1, false],
+              ["payload", "JSON", 0, false],
+              ["created_at", "TIMESTAMP", 0, false]
+            ]
+          }
+        ],
+        "relationships": [
+          {
+            "from": "order_line",
+            "fromFields": ["product_id"],
+            "to": "product",
+            "toFields": ["id"],
+            "kind": "foreign-key",
+            "label": "product_id",
+            "note": "Many order lines may reference one product."
+          }
+        ]
+      }
+    </script>
+    <script>
+      "use strict";
+      const get = (id) => document.getElementById(id);
+      const viewport = get("viewport");
+      const world = get("world");
+      const picker = get("picker");
+      const details = get("details");
+      const inspect = get("inspect");
+      const svg = get("edges");
+      const kindNames = {
+        "foreign-key": "Foreign key",
+        logical: "Logical lookup",
+        encoded: "Encoded / scoped",
+        implicit: "Implicit rule",
+      };
+      const palette = [
+        ["#824321", "#f7e9dd"],
+        ["#644479", "#f0e8f4"],
+        ["#365a78", "#e8eff7"],
+        ["#315f55", "#e6f0ec"],
+        ["#755927", "#f4edd8"],
+      ];
+      const require = (condition, message) => {
+        if (!condition) throw new Error(message);
+      };
+      function loadSchema() {
+        try {
+          const data = JSON.parse(get("schema-data").textContent);
+          require(typeof data.title === "string" &&
+            typeof data.source === "string", "Missing title or source");
+          require(Array.isArray(data.groups) &&
+            Array.isArray(data.tables) &&
+            data.tables.length &&
+            Array.isArray(
+              data.relationships,
+            ), "Expected groups, tables and relationships arrays, with at least one table");
+          const groups = new Set();
+          const columns = new Map();
+          for (const { id, title } of data.groups) {
+            require(typeof id === "string" &&
+              id &&
+              !groups.has(id) &&
+              typeof title === "string", `Missing or duplicate group: ${id}`);
+            groups.add(id);
+          }
+          for (const { id, group, columns: fields } of data.tables) {
+            require(typeof id === "string" &&
+              id &&
+              !columns.has(id) &&
+              groups.has(group), `Invalid or duplicate table: ${id}`);
+            const names = new Set();
+            require(Array.isArray(fields) && fields.length, `No columns for ${id}`);
+            for (const [name, type, pk, nullable] of fields) {
+              require(typeof name === "string" &&
+                name &&
+                !names.has(name) &&
+                typeof type === "string" &&
+                Number.isInteger(pk) &&
+                pk >= 0 &&
+                typeof nullable === "boolean", `Invalid or duplicate column: ${id}.${name}`);
+              names.add(name);
+            }
+            columns.set(id, names);
+          }
+          const validEndpoint = (id, fields) =>
+            Array.isArray(fields) &&
+            fields.length &&
+            fields.every((field) => columns.get(id)?.has(field));
+          for (const edge of data.relationships) {
+            require(Object.hasOwn(kindNames, edge.kind) &&
+              validEndpoint(edge.from, edge.fromFields) &&
+              validEndpoint(
+                edge.to,
+                edge.toFields,
+              ), `Unknown relationship kind or endpoint: ${edge.from} → ${edge.to}`);
+          }
+          return data;
+        } catch (error) {
+          const message = document.createElement("p");
+          message.setAttribute("role", "alert");
+          message.textContent = `Invalid schema data: ${error.message}`;
+          viewport.prepend(message);
+          throw error;
+        }
+      }
+      const data = loadSchema();
+      const { tables, groups } = data;
+      document.title = `${data.title} · ER diagram`;
+      get("diagram-title").textContent = data.title;
+      get("schema-source").textContent = data.source;
+      const byId = new Map(tables.map((table) => [table.id, table]));
+      const groupInfo = new Map(
+        groups.map((group, i) => [group.id, { ...group, colors: palette[i % palette.length] }]),
+      );
+      const W = Number.parseFloat(getComputedStyle(world).getPropertyValue("--card-width"));
+      const MIN = 0.025;
+      const MAX = 3;
+      const layout = new Map();
+      const edges = data.relationships.map((edge, i) => ({
+        ...edge,
+        id: `edge-${i + 1}`,
+        toField: edge.toFields[0],
+      }));
+      const zones = [];
+
+      function element(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text) node.textContent = text;
+        return node;
+      }
+
+      function svgElement(tag, attrs = {}) {
+        const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+        return node;
+      }
+
+      function color(node, domain) {
+        const [accent, tint] = groupInfo.get(domain).colors;
+        node.style.setProperty("--domain", accent);
+        node.style.setProperty("--tint", tint);
+      }
+
+      function zone(domain, n, x, y, continuation) {
+        const node = element("div", "zone");
+        const { title: name, subtitle } = groupInfo.get(domain);
+        color(node, domain);
+        node.style.left = `${x}px`;
+        node.style.top = `${y}px`;
+        const title = element("h2");
+        title.append(element("b", "", n), continuation ? `${name} (continued)` : name);
+        node.append(title);
+        if (subtitle) node.append(element("p", "", subtitle));
+        get("zones").append(node);
+        zones.push({ x, y, width: W, height: node.offsetHeight });
+        return node.offsetHeight;
+      }
+
+      for (const { id, group } of tables) layout.set(id, { domain: group });
+
+      const incident = new Map(
+        tables.map(({ id }) => [id, edges.filter((edge) => edge.from === id || edge.to === id)]),
+      );
+
+      function tag(text, label, className) {
+        const node = element("span", `tag${className ? ` ${className}` : ""}`);
+        const visible = element("span", "", text);
+        visible.setAttribute("aria-hidden", "true");
+        node.title = label;
+        node.append(visible, element("span", "sr-only", label));
+        return node;
+      }
+
+      const shortKinds = {
+        "foreign-key": "FK",
+        logical: "Lookup",
+        encoded: "Encoded",
+        implicit: "Implicit",
+      };
+
+      function roleBadges(id, column) {
+        const badges = [];
+        for (const [kind, short] of Object.entries(shortKinds)) {
+          const outgoing = incident
+            .get(id)
+            .some(
+              (edge) => edge.kind === kind && edge.from === id && edge.fromFields.includes(column),
+            );
+          const incoming = incident
+            .get(id)
+            .some((edge) => edge.kind === kind && edge.to === id && edge.toFields.includes(column));
+          if (!outgoing && !incoming) continue;
+          const arrow = outgoing ? (incoming ? "↔" : "→") : "←";
+          const direction = outgoing
+            ? incoming
+              ? "incoming and outgoing"
+              : "outgoing"
+            : "incoming";
+          badges.push(tag(`${short} ${arrow}`, `${kindNames[kind]}: ${direction}`, kind));
+        }
+        return badges;
+      }
+
+      function schemaTable(table, titleId) {
+        const schema = element("table", "schema");
+        schema.setAttribute("aria-labelledby", titleId);
+        const heading = schema.createTHead().insertRow();
+        for (const label of ["Column", "SQL type", "Nullability", "Key / roles"]) {
+          const th = element("th", "", label);
+          th.scope = "col";
+          heading.append(th);
+        }
+        const rows = new Map();
+        const fields = schema.createTBody();
+        const composite = table.columns.some(([, , key]) => key > 1);
+        for (const [column, type, key, nullable, tomb] of table.columns) {
+          const row = fields.insertRow();
+          row.dataset.column = column;
+          const name = element("th", "", column);
+          name.scope = "row";
+          const badges = element("div", "badges");
+          if (key)
+            badges.append(
+              tag(
+                composite ? `PK ${key}` : "PK",
+                composite ? `Primary key position ${key}` : "Primary key",
+              ),
+            );
+          if (tomb) badges.append(tag("Tombstone", "Tombstone", "tomb"));
+          badges.append(...roleBadges(table.id, column));
+          const roles = element("td", "roles");
+          roles.append(badges);
+          row.append(
+            name,
+            element("td", "", type),
+            element("td", "", nullable ? "Nullable" : "NOT NULL"),
+            roles,
+          );
+          rows.set(column, row);
+        }
+        return { schema, rows };
+      }
+
+      for (const [id, position] of layout) {
+        const heading = element("h3");
+        const name = element("button", "card-name", id);
+        name.id = `table-${id}`;
+        name.type = "button";
+        name.setAttribute("aria-pressed", "false");
+        heading.append(name);
+        const connections = element("button", "card-connections", "⋯");
+        connections.type = "button";
+        connections.title = "Relationship details";
+        connections.setAttribute("aria-label", `Relationship details for ${id}`);
+        connections.setAttribute("aria-haspopup", "dialog");
+        const head = element("header");
+        head.append(heading, connections);
+        const { schema, rows } = schemaTable(byId.get(id), name.id);
+        const card = element("article", "card");
+        card.dataset.table = id;
+        color(card, position.domain);
+        card.setAttribute("aria-labelledby", name.id);
+        card.append(head, schema);
+        get("cards").append(card);
+        const cardRect = card.getBoundingClientRect();
+        const rowPorts = new Map();
+        for (const [column, row] of rows) {
+          const cell = row.getBoundingClientRect();
+          rowPorts.set(column, cell.top - cardRect.top + cell.height / 2);
+        }
+        Object.assign(position, {
+          card,
+          name,
+          rowPorts,
+          height: cardRect.height,
+        });
+      }
+
+      // Use actual card heights, so the layout also handles long schemas.
+      let column = 0;
+      for (const [i, group] of groups.entries()) {
+        const members = [...layout.values()].filter(({ domain }) => domain === group.id);
+        for (let start = 0; start < members.length; start += 4) {
+          const x = 48 + column++ * (W + 144);
+          let y = 32 + zone(group.id, String(i + 1).padStart(2, "0"), x, 32, start !== 0) + 28;
+          for (const position of members.slice(start, start + 4)) {
+            Object.assign(position, { x, y, originalX: x, originalY: y });
+            y += position.height + 44;
+          }
+        }
+      }
+      for (const edge of edges) {
+        const from = layout.get(edge.from);
+        const to = layout.get(edge.to);
+        const side = from.x <= to.x ? "right" : "left";
+        edge.route = {
+          a: side,
+          b: from.x === to.x ? side : side === "right" ? "left" : "right",
+          loop: edge.from === edge.to,
+        };
+      }
+
+      for (const id of [...byId.keys()].sort()) {
+        const option = element("option", "", id);
+        option.value = id;
+        picker.append(option);
+      }
+      const fieldCount = tables.reduce((n, { columns }) => n + columns.length, 0);
+      get("counts").textContent =
+        `${tables.length} tables · ${fieldCount} fields · ${edges.length} links`;
+
+      const portGroups = new Map();
+
+      function trackPort(edge, end, id, field, side) {
+        const key = `${id}.${field}:${side}`;
+        if (!portGroups.has(key)) portGroups.set(key, []);
+        portGroups.get(key).push([edge, end]);
+      }
+
+      for (const edge of edges) {
+        const node = svgElement("g", {
+          class: "edge",
+          "data-edge": edge.id,
+          "data-kind": edge.kind,
+          "data-from": edge.from,
+          "data-to": edge.to,
+        });
+        const title = svgElement("title");
+        title.textContent = `${edge.from}.${edge.fromFields.join(", ")} → ${edge.to}.${edge.toFields.join(", ")} · ${kindNames[edge.kind]}. ${edge.note}`;
+        const path = svgElement("path", {
+          class: "wire",
+          "marker-end": `url(#arrow-${edge.kind})`,
+        });
+        const dot = svgElement("circle", { class: "source-port", r: "3.25" });
+        const text = svgElement("text");
+        text.textContent = edge.label;
+        node.append(title, path, dot, text);
+        svg.append(node);
+        Object.assign(edge, {
+          node,
+          path,
+          text,
+          dot,
+          labelWidth: text.getComputedTextLength(),
+        });
+        trackPort(edge, "fromOffset", edge.from, edge.fromFields[0], edge.route.a);
+        trackPort(edge, "toOffset", edge.to, edge.toField, edge.route.b);
+      }
+      for (const group of portGroups.values()) {
+        group.forEach(([edge, end], i) => {
+          edge[end] = (i - (group.length - 1) / 2) * Math.min(4, 18 / group.length);
+        });
+      }
+
+      const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
+      const magnitude = ([x, y]) => Math.hypot(x, y);
+      const delta = (a, b) => a.map((n, i) => n - b[i]);
+      const fmt = (point) => point.map((n) => Number(n.toFixed(2))).join(" ");
+
+      function port({ x, y, rowPorts }, side, field, offset) {
+        return [x + (side === "right" ? W : 0), y + rowPorts.get(field) + offset];
+      }
+
+      const direction = (side) => (side === "right" ? 1 : -1);
+      const outward = ([x, y], side, distance) => [x + direction(side) * distance, y];
+      const isAtHome = ({ x, y, originalX, originalY }) => x === originalX && y === originalY;
+
+      function drawEdge(edge) {
+        const source = layout.get(edge.from);
+        const target = layout.get(edge.to);
+        const route = edge.route;
+        let { a: from, b: to } = route;
+        if (!route.loop && (!isAtHome(source) || !isAtHome(target))) {
+          const dx = target.x - source.x;
+          if (Math.abs(dx) >= W + 12) {
+            from = dx > 0 ? "right" : "left";
+            to = dx > 0 ? "left" : "right";
+          } else {
+            to = from;
+          }
+        }
+        const a = port(source, from, edge.fromFields[0], edge.fromOffset);
+        const b = port(target, to, edge.toField, edge.toOffset);
+
+        const reach = route.loop ? 43 : clamp(magnitude(delta(b, a)) * 0.32, 28, 166);
+        const c1 = outward(a, from, reach);
+        const c2 = outward(b, to, reach);
+        const label = route.loop
+          ? outward(mix(a, b, 0.5), from, reach + edge.labelWidth / 2)
+          : outward(a, from, edge.labelWidth / 2 + 8);
+        label[1] += route.loop ? 4 : -7;
+        edge.path.setAttribute("d", `M${fmt(a)} C${fmt(c1)} ${fmt(c2)} ${fmt(b)}`);
+        edge.dot.setAttribute("cx", a[0]);
+        edge.dot.setAttribute("cy", a[1]);
+        edge.text.setAttribute("x", label[0]);
+        edge.text.setAttribute("y", label[1]);
+      }
+
+      const camera = { x: 0, y: 0, k: 1 };
+      let selected = "";
+      let viewMode = "home";
+      let detailsReturn = null;
+      let closingForJump = false;
+
+      function positionCard(position) {
+        position.card.style.transform = `translate(${position.x}px, ${position.y}px)`;
+      }
+
+      function move(id, x, y) {
+        const position = layout.get(id);
+        position.x = x;
+        position.y = y;
+        positionCard(position);
+        incident.get(id).forEach(drawEdge);
+      }
+
+      function paintCamera() {
+        world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.k})`;
+        const grid = 24 * camera.k * Math.max(1, Math.ceil(0.5 / camera.k));
+        viewport.style.setProperty("--grid", `${grid}px`);
+        viewport.style.setProperty("--grid-x", `${camera.x % grid}px`);
+        viewport.style.setProperty("--grid-y", `${camera.y % grid}px`);
+        get("scale").textContent = `${Math.round(camera.k * 100)}%`;
+        get("out").disabled = camera.k <= MIN;
+        get("in").disabled = camera.k >= MAX;
+      }
+
+      function zoom(k, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
+        const scale = clamp(k, MIN, MAX);
+        const ratio = scale / camera.k;
+        camera.x = x - (x - camera.x) * ratio;
+        camera.y = y - (y - camera.y) * ratio;
+        camera.k = scale;
+        viewMode = "manual";
+        paintCamera();
+      }
+
+      function home() {
+        const w = viewport.clientWidth;
+        const h = viewport.clientHeight;
+        const pad = 22;
+        const anchor = layout.values().next().value;
+        const top = zones[0].y;
+        camera.k = clamp(
+          Math.min(1, (w - 2 * pad) / W, (h - 2 * pad) / (anchor.y + anchor.height - top)),
+          MIN,
+          1,
+        );
+        camera.x = pad - anchor.x * camera.k;
+        camera.y = pad - top * camera.k;
+        viewMode = "home";
+        paintCamera();
+      }
+
+      function fit() {
+        const boxes = [...zones];
+        for (const { x, y, height } of layout.values()) boxes.push({ x, y, width: W, height });
+        for (const edge of edges) boxes.push(edge.node.getBBox());
+        const left = Math.min(...boxes.map(({ x }) => x));
+        const top = Math.min(...boxes.map(({ y }) => y));
+        const right = Math.max(...boxes.map(({ x, width }) => x + width));
+        const bottom = Math.max(...boxes.map(({ y, height }) => y + height));
+        const w = viewport.clientWidth;
+        const h = viewport.clientHeight;
+        const pad = Math.min(25, w * 0.045, h * 0.045);
+        camera.k = clamp(
+          Math.min((w - 2 * pad) / (right - left), (h - 2 * pad) / (bottom - top)),
+          MIN,
+          1.2,
+        );
+        camera.x = (w - (left + right) * camera.k) / 2;
+        camera.y = (h - (top + bottom) * camera.k) / 2;
+        viewMode = "fit";
+        paintCamera();
+      }
+
+      function announce(message) {
+        get("status").textContent = message;
+      }
+
+      function restoreLayout() {
+        for (const position of layout.values()) {
+          position.x = position.originalX;
+          position.y = position.originalY;
+          positionCard(position);
+        }
+        edges.forEach(drawEdge);
+        home();
+      }
+
+      function reset() {
+        cancelGesture();
+        select("");
+        restoreLayout();
+        announce("Original layout and starting view restored.");
+      }
+
+      function select(id) {
+        if (id === selected) return;
+        selected = id;
+        for (const [name, position] of layout) {
+          position.card.classList.toggle("is-selected", name === id);
+          position.name.setAttribute("aria-pressed", String(name === id));
+        }
+        for (const { node, from, to } of edges) {
+          const active = from === id || to === id;
+          node.classList.toggle("is-active", active);
+          node.classList.toggle("is-dimmed", !!id && !active);
+        }
+        picker.value = id;
+        inspect.disabled = !id;
+        if (id) announce(`${id} selected. ${incident.get(id).length} connections.`);
+      }
+
+      function centerCard(id, k) {
+        const { x, y, height } = layout.get(id);
+        camera.k = k;
+        camera.x = viewport.clientWidth / 2 - (x + W / 2) * k;
+        camera.y = viewport.clientHeight / 2 - (y + height / 2) * k;
+        viewMode = "manual";
+        paintCamera();
+      }
+
+      function jump(id) {
+        select(id);
+        const zoomTo = Math.min(
+          1.1,
+          (viewport.clientWidth - 24) / W,
+          (viewport.clientHeight - 24) / layout.get(id).height,
+        );
+        centerCard(id, clamp(zoomTo, MIN, MAX));
+        layout.get(id).name.focus({ preventScroll: true });
+      }
+
+      function reveal(id) {
+        const { x, y, height } = layout.get(id);
+        const k = camera.k;
+        const w = viewport.clientWidth;
+        const h = viewport.clientHeight;
+        const left = x * k + camera.x;
+        const top = y * k + camera.y;
+        if (left >= 8 && top >= 8 && left + W * k <= w - 8 && top + height * k <= h - 8) return;
+
+        const rightControl = document.activeElement.matches(".card-connections");
+        const insetX = W * k <= w - 24 ? (w - W * k) / 2 : rightControl ? w - 12 - W * k : 12;
+        camera.x = insetX - x * k;
+        camera.y = Math.max(12, (h - height * k) / 2) - y * k;
+        viewMode = "manual";
+        paintCamera();
+      }
+
+      function showDetails(id) {
+        select(id);
+        const table = byId.get(id);
+        get("detail-name").textContent = id;
+        get("detail-domain").textContent = groupInfo.get(layout.get(id).domain).title;
+        get("description").textContent = table.summary ?? "";
+        const relations = get("relations");
+        relations.replaceChildren();
+        if (!incident.get(id).length)
+          relations.append(element("li", "", "No documented table-to-table connections."));
+        for (const edge of incident.get(id)) {
+          const item = element("li");
+          const path = element("p");
+          path.append(
+            element("code", "", `${edge.from}.${edge.fromFields.join(", ")}`),
+            " → ",
+            element("code", "", `${edge.to}.${edge.toFields.join(", ")}`),
+          );
+          item.append(
+            element("strong", "", `${kindNames[edge.kind]} · ${edge.label}`),
+            path,
+            element("p", "meta", edge.note ?? ""),
+          );
+          const other = edge.from === id ? edge.to : edge.from;
+          if (other !== id) {
+            const go = element("button", "", `Focus ${other}`);
+            go.type = "button";
+            go.addEventListener("click", () => {
+              closingForJump = true;
+              details.close();
+              jump(other);
+            });
+            item.append(go);
+          }
+          relations.append(item);
+        }
+        detailsReturn = document.activeElement;
+        details.showModal();
+        details.scrollTop = 0;
+      }
+
+      get("close-details").addEventListener("click", () => details.close());
+      details.addEventListener("close", () => {
+        if (!closingForJump) detailsReturn?.focus({ preventScroll: true });
+        closingForJump = false;
+        detailsReturn = null;
+      });
+      inspect.addEventListener("click", () => {
+        if (selected) showDetails(selected);
+      });
+      picker.addEventListener("change", () => {
+        if (picker.value) jump(picker.value);
+        else select("");
+      });
+      get("in").addEventListener("click", () => zoom(camera.k * 1.25));
+      get("out").addEventListener("click", () => zoom(camera.k / 1.25));
+      get("fit").addEventListener("click", () => {
+        fit();
+        announce("Current layout fitted to the canvas.");
+      });
+      get("reset").addEventListener("click", reset);
+
+      function localPoint(event) {
+        const rect = viewport.getBoundingClientRect();
+        return [event.clientX - rect.left, event.clientY - rect.top];
+      }
+
+      viewport.addEventListener(
+        "wheel",
+        (event) => {
+          event.preventDefault();
+          const pixels =
+            event.deltaY *
+            (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1);
+          zoom(
+            camera.k * Math.exp(-clamp(pixels, -160, 160) * (event.ctrlKey ? 0.007 : 0.0019)),
+            ...localPoint(event),
+          );
+        },
+        { passive: false },
+      );
+
+      const pointers = new Map();
+      let gesture = null;
+      let suppressClick = false;
+
+      function pinchBasis() {
+        const [a, b] = pointers.values();
+        return {
+          mid: mix(a, b, 0.5),
+          distance: Math.max(1, magnitude(delta(a, b))),
+        };
+      }
+
+      function capture(id) {
+        if (!viewport.hasPointerCapture(id)) viewport.setPointerCapture(id);
+      }
+
+      function cancelGesture() {
+        if (gesture?.id) layout.get(gesture.id).card.classList.remove("is-moving");
+        viewport.classList.remove("dragging");
+        const held = [...pointers.keys()];
+        pointers.clear();
+        gesture = null;
+        for (const id of held)
+          if (viewport.hasPointerCapture(id)) viewport.releasePointerCapture(id);
+      }
+
+      viewport.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || pointers.size >= 2) return;
+        if (pointers.size && event.pointerType !== "touch") return;
+        if (!pointers.size && event.target.closest(".card-connections")) return;
+        suppressClick = false;
+        const point = localPoint(event);
+        pointers.set(event.pointerId, point);
+        if (pointers.size === 2) {
+          if (gesture?.id) layout.get(gesture.id).card.classList.remove("is-moving");
+          const { mid, distance } = pinchBasis();
+          gesture = {
+            mode: "pinch",
+            distance,
+            k: camera.k,
+            anchor: [(mid[0] - camera.x) / camera.k, (mid[1] - camera.y) / camera.k],
+            active: true,
+          };
+          viewMode = "manual";
+          for (const id of pointers.keys()) capture(id);
+          viewport.classList.add("dragging");
+          return;
+        }
+        const id = event.target.closest(".card")?.dataset.table;
+        const origin = id ? layout.get(id) : camera;
+        gesture = {
+          mode: id ? "card" : "pan",
+          id,
+          start: point,
+          x: origin.x,
+          y: origin.y,
+          active: false,
+        };
+      });
+
+      viewport.addEventListener("pointermove", (event) => {
+        if (!pointers.has(event.pointerId) || !gesture) return;
+        const point = localPoint(event);
+        pointers.set(event.pointerId, point);
+        if (gesture.mode === "pinch") {
+          const { mid, distance } = pinchBasis();
+          camera.k = clamp((gesture.k * distance) / gesture.distance, MIN, MAX);
+          camera.x = mid[0] - gesture.anchor[0] * camera.k;
+          camera.y = mid[1] - gesture.anchor[1] * camera.k;
+          paintCamera();
+          return;
+        }
+        const [dx, dy] = delta(point, gesture.start);
+        if (!gesture.active && Math.hypot(dx, dy) < 4) return;
+        if (!gesture.active) {
+          gesture.active = true;
+          capture(event.pointerId);
+          viewport.classList.add("dragging");
+          if (gesture.id) layout.get(gesture.id).card.classList.add("is-moving");
+        }
+        viewMode = "manual";
+        if (gesture.mode === "card") {
+          move(gesture.id, gesture.x + dx / camera.k, gesture.y + dy / camera.k);
+        } else {
+          camera.x = gesture.x + dx;
+          camera.y = gesture.y + dy;
+          paintCamera();
+        }
+      });
+
+      function endPointer(event) {
+        if (!pointers.delete(event.pointerId) || !gesture) return;
+        suppressClick = gesture.active;
+        if (pointers.size) {
+          gesture = {
+            mode: "pan",
+            start: pointers.values().next().value,
+            x: camera.x,
+            y: camera.y,
+            active: true,
+          };
+          return;
+        }
+        cancelGesture();
+      }
+
+      viewport.addEventListener("pointerup", endPointer);
+      viewport.addEventListener("pointercancel", endPointer);
+      viewport.addEventListener("lostpointercapture", (event) => {
+        if (!viewport.hasPointerCapture(event.pointerId)) endPointer(event);
+      });
+      viewport.addEventListener("pointerleave", (event) => {
+        if (!gesture?.active && event.pointerType !== "touch") endPointer(event);
+      });
+
+      viewport.addEventListener("click", (event) => {
+        if (suppressClick && event.detail !== 0) {
+          suppressClick = false;
+          return;
+        }
+        const card = event.target.closest(".card");
+        if (!card) {
+          select("");
+          viewport.focus({ preventScroll: true });
+          return;
+        }
+        if (event.target.closest(".card-connections")) showDetails(card.dataset.table);
+        else select(card.dataset.table);
+      });
+      viewport.addEventListener("dblclick", (event) => {
+        const card = event.target.closest(".card");
+        if (card && !event.target.closest(".card-connections")) jump(card.dataset.table);
+      });
+      viewport.addEventListener("focusin", (event) => {
+        const card = event.target.closest(".card");
+        if (card && !pointers.size) reveal(card.dataset.table);
+      });
+      viewport.addEventListener("keydown", (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        const key = event.key;
+        const arrows = {
+          ArrowLeft: [-1, 0],
+          ArrowRight: [1, 0],
+          ArrowUp: [0, -1],
+          ArrowDown: [0, 1],
+        };
+        const axis = arrows[key];
+        if (axis && event.target.matches("#viewport, .card-name")) {
+          event.preventDefault();
+          viewMode = "manual";
+          const id = event.target.closest(".card")?.dataset.table;
+          if (id) {
+            const { x, y } = layout.get(id);
+            const step = event.shiftKey ? 96 : 24;
+            move(id, x + axis[0] * step, y + axis[1] * step);
+            reveal(id);
+          } else {
+            camera.x -= axis[0] * (event.shiftKey ? 180 : 54);
+            camera.y -= axis[1] * (event.shiftKey ? 180 : 54);
+            paintCamera();
+          }
+        } else if (key === "+" || key === "=" || key === "-") {
+          event.preventDefault();
+          zoom(camera.k * (key === "-" ? 0.8 : 1.25));
+          const id = event.target.closest(".card")?.dataset.table;
+          if (id) reveal(id);
+        } else if (key.toLowerCase() === "f") {
+          event.preventDefault();
+          fit();
+          announce("Current layout fitted to the canvas.");
+        } else if (key === "Escape") {
+          select("");
+        }
+      });
+
+      restoreLayout();
+      new ResizeObserver(() => {
+        if (viewMode === "fit") fit();
+        else if (viewMode === "home") home();
+      }).observe(viewport);
+    </script>
+  </body>
+</html>
