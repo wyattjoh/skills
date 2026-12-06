@@ -89,7 +89,10 @@ Each skill CLI exposes a run Effect called with argv (coordinate's
 `runCoordinateCli`, workspaces' `runWorkspaceCli`). Env reads go through Effect
 `Config`, output through `Console`, and an exit code is a typed `CliExit { code }`
 failure. Only the entry point maps the Exit to an exit code and calls
-`process.exit` or sets `process.exitCode`.
+`process.exit` or sets `process.exitCode`. A script copied alone to machines
+without `node_modules` (coordinate's `outbox.ts`) cannot import `effect`; it
+exposes a plain seam instead, taking argv and injected output and returning the
+exit code.
 
 A test drives that Effect with argv in and exact stdout, stderr and exit code out,
 providing only layers: a `ConfigProvider` built from an env map, a captured
