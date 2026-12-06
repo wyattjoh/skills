@@ -36,7 +36,7 @@ import type { StateKey } from "./state-store.ts";
  */
 export const FAKE_HOME = "homebase";
 
-// Dirs to remove when this process exits, for runs without the root test preload.
+// Dirs to remove when this process exits, for runs without the root vitest setup file.
 const exitDirs: string[] = [];
 
 const removeExitDirs = (): void => {
@@ -45,8 +45,8 @@ const removeExitDirs = (): void => {
 
 /**
  * A fresh temporary directory (real path), removed after the test run even when its test fails:
- * the root preload (`test-setup.ts`) removes it once the run (or, with --parallel, the file)
- * ends; without that preload it goes when the process exits.
+ * the root vitest setup file (`test-setup.ts`) removes it once its test file ends; without that
+ * setup file it goes when the process exits.
  * @param prefix Name prefix.
  * @returns Path.
  */

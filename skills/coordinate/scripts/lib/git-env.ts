@@ -3,7 +3,8 @@
  *
  * `git -C <dir>` and a spawn `cwd` do not override these: when `GIT_DIR` is
  * set, git resolves the repository from the environment. Git exports them into
- * hook environments, and lefthook runs `bun test` from `pre-push`, so every
+ * hook environments, and lefthook runs the test suite (`bun run verify`) from
+ * `pre-push`, so every
  * git spawn strips them. Copied from the workspaces skill, since skills ship
  * independently.
  */

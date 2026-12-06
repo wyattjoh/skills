@@ -15,7 +15,7 @@ function loadMermaid(): Promise<Mermaid> {
     // rather than at module load: this file is imported by render.ts even
     // for callers that never validate (e.g. generateHtml), and eagerly
     // patching globalThis.fetch/Window there leaked into unrelated test
-    // files sharing the same `bun test` worker.
+    // files sharing the same test worker.
     if (!GlobalRegistrator.isRegistered) {
       GlobalRegistrator.register();
     }

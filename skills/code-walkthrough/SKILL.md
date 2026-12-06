@@ -185,4 +185,4 @@ property) · `good` (green, measured/verified) · `quiet` (grey, background).
 - [references/walkthrough-file.md](references/walkthrough-file.md): every field, scope forms, worked example
 - [references/theme.md](references/theme.md): the token system, available classes, contrast rules
 
-Run `bun test` in the skill directory after changing the build script or template.
+Run `bun run test` in the skill directory after changing the build script or template.

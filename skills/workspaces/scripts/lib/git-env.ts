@@ -7,7 +7,8 @@
  * the repository the environment points at.
  *
  * This matters because git exports `GIT_DIR` (and often `GIT_INDEX_FILE`) into
- * hook environments, and lefthook runs `bun test` from `pre-push`. Any test
+ * hook environments, and lefthook runs the test suite (`bun run verify`) from
+ * `pre-push`. Any test
  * that shells out to git therefore inherits a pointer to the developer's real
  * repository. `git init` is the worst of them: it silently re-inits `GIT_DIR`
  * instead of creating the fixture, and when `GIT_DIR` is a linked worktree's

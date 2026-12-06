@@ -92,7 +92,7 @@ describe("spawnGit under an inherited GIT_DIR", () => {
       spawnGit(["-C", decoy, ...identity, "commit", "-q", "--allow-empty", "-m", "init"]).exitCode,
     ).toBe(0);
 
-    // Exactly what lefthook's pre-push hook hands to `bun test`.
+    // Exactly what lefthook's pre-push hook hands to the test suite.
     const poisoned = {
       ...process.env,
       GIT_DIR: join(decoy, ".git"),

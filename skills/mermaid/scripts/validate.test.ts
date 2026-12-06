@@ -21,9 +21,9 @@ const VALIDATE_SCRIPT = `${import.meta.dirname}/validate.ts`;
 
 // The tests below exercise validateMermaid/validateContent, which lazily
 // registers happy-dom's browser globals (including a Window-scoped fetch)
-// process-wide on first use. bun test runs all matched files in shared
-// workers, so without this cleanup the patched fetch leaks into unrelated
-// test files that run afterward in the same worker.
+// process-wide on first use. When a test worker runs more than one file,
+// without this cleanup the patched fetch leaks into unrelated test files that
+// run afterward in the same worker.
 afterAll(async () => {
   if (GlobalRegistrator.isRegistered) {
     await GlobalRegistrator.unregister();

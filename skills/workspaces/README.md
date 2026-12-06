@@ -111,7 +111,7 @@ Full detail: `references/workspace-layout.md`. Binding rules:
 
 ```bash
 cd skills/workspaces
-bun test          # scripts/lib/*.test.ts
+bun run test      # vitest, scripts/**/*.test.ts
 ```
 
 Scripts are Bun + TypeScript with Effect for I/O-bearing logic, per this
