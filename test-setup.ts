@@ -2,6 +2,7 @@ import { afterAll } from "vitest";
 import { mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RUN_PREFIX } from "./test-global-setup.ts";
 
 // vitest runs this file in each worker before every test file; test-global-setup.ts runs once per
 // run and removes dead runs' dirs.
@@ -16,13 +17,24 @@ delete process.env.FORCE_COLOR;
 // TMPDIR, where tens of thousands of leaked coordinate fixtures once kept fseventsd above 100% CPU.
 // Children see it too when spawned with `env: process.env`. The name carries the owning process
 // id, so a later run can tell a dead run's dir from a live one's.
-const RUN_PREFIX = "skills-test-";
-const state = ((globalThis as Record<symbol, unknown>)[Symbol.for("skills.test.setup")] ??= {
-  // A worker may run several files; the host TMPDIR is the one it started with.
+
+/** Per-worker state, kept on globalThis because this file is re-evaluated for every test file. */
+interface WorkerSetupState {
+  /** The host TMPDIR the worker started with (a worker may run several files). */
+  readonly hostTmp: string;
+  /** Private TMPDIRs not yet removed, removed on worker exit. */
+  readonly live: Set<string>;
+  /** Whether the exit and signal handlers are installed. */
+  hooked: boolean;
+}
+
+const stateKey = Symbol.for("skills.test.setup");
+const globals = globalThis as Record<symbol, WorkerSetupState | undefined>;
+const state: WorkerSetupState = (globals[stateKey] ??= {
   hostTmp: tmpdir(),
   live: new Set<string>(),
   hooked: false,
-}) as { hostTmp: string; live: Set<string>; hooked: boolean };
+});
 
 const runTmp = realpathSync(mkdtempSync(join(state.hostTmp, `${RUN_PREFIX}${process.pid}-`)));
 state.live.add(runTmp);

@@ -6,7 +6,8 @@ import { join } from "node:path";
 // parent killed) gets no chance to clean up, so each run first removes earlier runs' dirs whose
 // owner is gone. A dir whose owner is alive is never touched; if a dead run's pid is reused, its
 // dir waits for that process to end rather than risk a live run's.
-const RUN_PREFIX = "skills-test-";
+/** Name prefix of each test file's private TMPDIR; test-setup.ts creates them. */
+export const RUN_PREFIX = "skills-test-";
 // A dir from before names carried a pid is presumed dead once it is this old.
 const STALE_UNOWNED_MS = 24 * 60 * 60 * 1000;
 
