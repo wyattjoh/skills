@@ -18,7 +18,7 @@ async function syncFixtures(): Promise<{
   summary: Awaited<ReturnType<typeof sync>>;
 }> {
   const db = openDb(":memory:");
-  const summary = await sync({ root: FIXTURES_ROOT, db });
+  const summary = await sync({ root: FIXTURES_ROOT, db }, process.env);
   return { db, summary };
 }
 
@@ -104,8 +104,8 @@ describe("sync against generated fixtures", () => {
 
   it("reports zero changed files on a second sync of the fixtures", async () => {
     const db = openDb(":memory:");
-    await sync({ root: FIXTURES_ROOT, db });
-    const second = await sync({ root: FIXTURES_ROOT, db });
+    await sync({ root: FIXTURES_ROOT, db }, process.env);
+    const second = await sync({ root: FIXTURES_ROOT, db }, process.env);
     expect(second.added).toBe(0);
     expect(second.updated).toBe(0);
     db.close();

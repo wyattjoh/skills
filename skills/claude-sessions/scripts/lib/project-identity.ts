@@ -1,4 +1,4 @@
-import { Context, Effect } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -12,16 +12,20 @@ const GIT_LOCATION_ENV = [
 ] as const;
 
 /** The one external command this skill runs: Git's common directory for a checkout. */
-export interface GitProbe {
+interface GitProbeShape {
   /** @returns The absolute common directory, or null when `checkout` is not in a repository. */
   readonly commonDir: (checkout: string) => string | null;
 }
 
-/** Runs `git rev-parse` with the repository-location variables removed from its environment. */
-const liveGitProbe: GitProbe = {
+/**
+ * Runs `git rev-parse` with the repository-location variables removed from its environment.
+ * @param inherited The environment the child starts from (the entry point passes process.env).
+ * @returns The probe.
+ */
+const liveGitProbe = (inherited: Record<string, string | undefined>): GitProbeShape => ({
   commonDir: (checkout) => {
     // The child's environment, not configuration: Git must not follow a hook's GIT_DIR.
-    const env = { ...process.env };
+    const env = { ...inherited };
     for (const key of GIT_LOCATION_ENV) delete env[key];
     const result = Bun.spawnSync(
       ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -31,12 +35,20 @@ const liveGitProbe: GitProbe = {
     const commonDir = result.stdout.toString().trim();
     return commonDir.length === 0 ? null : commonDir;
   },
-};
+});
 
 /** The Git probe in use; tests provide a fake. */
-export const GitProbe = Context.Reference<GitProbe>("claude-sessions/GitProbe", {
-  defaultValue: () => liveGitProbe,
-});
+export class GitProbe extends Context.Service<GitProbe, GitProbeShape>()(
+  "claude-sessions/GitProbe",
+) {
+  /**
+   * The real probe.
+   * @param inherited The environment git starts from, read once at the entry point.
+   * @returns A layer providing the probe.
+   */
+  static readonly layer = (inherited: Record<string, string | undefined>) =>
+    Layer.succeed(GitProbe, liveGitProbe(inherited));
+}
 
 /**
  * Resolve a recorded checkout path to the real primary repository root.
@@ -49,7 +61,7 @@ export const GitProbe = Context.Reference<GitProbe>("claude-sessions/GitProbe", 
  * @param cwd Recorded checkout path.
  * @returns Canonical primary repository root, or null when it cannot be proven.
  */
-export function projectIdentityWith(probe: GitProbe, cwd: string | null): string | null {
+export function projectIdentityWith(probe: GitProbeShape, cwd: string | null): string | null {
   if (cwd === null) return null;
   try {
     const commonDir = probe.commonDir(realpathSync(cwd));
@@ -62,10 +74,14 @@ export function projectIdentityWith(probe: GitProbe, cwd: string | null): string
 /**
  * Resolve a checkout's project identity with the real Git.
  * @param cwd Recorded checkout path.
+ * @param inherited The environment git starts from.
  * @returns Canonical primary repository root, or null when it cannot be proven.
  */
-export function resolveProjectIdentity(cwd: string | null): string | null {
-  return projectIdentityWith(liveGitProbe, cwd);
+export function resolveProjectIdentity(
+  cwd: string | null,
+  inherited: Record<string, string | undefined>,
+): string | null {
+  return projectIdentityWith(liveGitProbe(inherited), cwd);
 }
 
 /** A resolver bound to the GitProbe in context, for synchronous indexing code. */

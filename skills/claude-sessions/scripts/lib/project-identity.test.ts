@@ -24,10 +24,12 @@ describe("matchesProjectIdentity", () => {
 
 describe("resolveProjectIdentity", () => {
   it("resolves the current checkout to its primary repository root", () => {
-    expect(typeof resolveProjectIdentity(".")).toBe("string");
+    expect(typeof resolveProjectIdentity(".", process.env)).toBe("string");
   });
 
   it("returns null for an unresolvable historical path", () => {
-    expect(resolveProjectIdentity("/path/that/does/not/exist/claude-sessions-test")).toBe(null);
+    expect(
+      resolveProjectIdentity("/path/that/does/not/exist/claude-sessions-test", process.env),
+    ).toBe(null);
   });
 });

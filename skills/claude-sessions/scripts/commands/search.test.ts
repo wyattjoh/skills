@@ -12,7 +12,7 @@ import { openDb } from "../lib/db.ts";
 import { sync } from "../lib/ingest.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PROJECT_IDENTITY = resolveProjectIdentity(".")!;
+const PROJECT_IDENTITY = resolveProjectIdentity(".", process.env)!;
 const CLI = join(HERE, "..", "cli.ts");
 const FIXTURES_ROOT = join(HERE, "..", "testdata", "corpus");
 
@@ -70,7 +70,7 @@ async function makeIndexedCorpus(
   const database = await makeDatabase();
   const db = openDb(database.path);
   try {
-    await sync({ root: corpusDir, db });
+    await sync({ root: corpusDir, db }, process.env);
   } finally {
     db.close();
   }
@@ -94,7 +94,7 @@ beforeAll(async () => {
 
   const db = openDb(databasePath);
   try {
-    await sync({ root: FIXTURES_ROOT, db });
+    await sync({ root: FIXTURES_ROOT, db }, process.env);
   } finally {
     db.close();
   }

@@ -18,7 +18,7 @@ import {
   type CorpusFileEntry,
 } from "./corpus.ts";
 import { decodeProjectDirLossy } from "./paths.ts";
-import { matchesProjectIdentity, projectIdentityResolver } from "./project-identity.ts";
+import { GitProbe, matchesProjectIdentity, projectIdentityResolver } from "./project-identity.ts";
 import { readJsonlEffect } from "./jsonl.ts";
 import {
   extractBlocks,
@@ -680,10 +680,14 @@ function removeStaleFiles(
 /**
  * Incrementally sync the corpus while retaining the public Promise API.
  * @param options - Corpus, database, filter and progress settings.
+ * @param inherited - The environment git starts from.
  * @returns Incremental changes and timing information.
  */
-export function sync(options: SyncOptions = {}): Promise<SyncSummary> {
-  return runEffectPromise(syncEffect(options));
+export function sync(
+  options: SyncOptions,
+  inherited: Record<string, string | undefined>,
+): Promise<SyncSummary> {
+  return runEffectPromise(syncEffect(options).pipe(Effect.provide(GitProbe.layer(inherited))));
 }
 
 /**

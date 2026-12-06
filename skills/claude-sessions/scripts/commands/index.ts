@@ -4,6 +4,7 @@
  * import and its entry in `commands` here.
  */
 
+import type { GitProbe } from "../lib/project-identity.ts";
 import { command as errors } from "./errors.ts";
 import { command as interruptions } from "./interruptions.ts";
 import { command as messages } from "./messages.ts";
@@ -47,7 +48,7 @@ export interface Command {
    */
   usage?: string;
   /** Composed program for the router and standalone CLI runtime boundary. */
-  runEffect: (argv: string[]) => Effect.Effect<void, unknown>;
+  runEffect: (argv: string[]) => Effect.Effect<void, unknown, GitProbe>;
 }
 
 /**

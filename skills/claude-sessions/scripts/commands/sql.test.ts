@@ -31,7 +31,7 @@ beforeAll(async () => {
 
   const db = openDb(dbPath);
   try {
-    await sync({ root: FIXTURES_ROOT, db });
+    await sync({ root: FIXTURES_ROOT, db }, process.env);
     const insert = db.query(
       `INSERT INTO sessions
         (id, session_id, project_dir, models, versions)

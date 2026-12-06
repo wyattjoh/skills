@@ -12,7 +12,7 @@ import { openDb } from "../lib/db.ts";
 import { sync } from "../lib/ingest.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PROJECT_IDENTITY = resolveProjectIdentity(".")!;
+const PROJECT_IDENTITY = resolveProjectIdentity(".", process.env)!;
 const CLI = join(HERE, "..", "cli.ts");
 const FIXTURES_ROOT = join(HERE, "..", "testdata", "corpus");
 
@@ -67,7 +67,7 @@ beforeAll(async () => {
 
   const db = openDb(databasePath);
   try {
-    await sync({ root: FIXTURES_ROOT, db });
+    await sync({ root: FIXTURES_ROOT, db }, process.env);
   } finally {
     db.close();
   }
@@ -181,7 +181,7 @@ describe("messages command", () => {
       const thinkingDatabase = yield* Effect.promise(() => makeDatabase());
       const thinkingDb = openDb(thinkingDatabase.path);
       try {
-        yield* Effect.promise(() => sync({ root: thinkingRoot, db: thinkingDb }));
+        yield* Effect.promise(() => sync({ root: thinkingRoot, db: thinkingDb }, process.env));
       } finally {
         thinkingDb.close();
       }
@@ -286,7 +286,7 @@ describe("messages command", () => {
 
       const db = openDb(database.path);
       try {
-        yield* Effect.promise(() => sync({ root: corpusRoot, db }));
+        yield* Effect.promise(() => sync({ root: corpusRoot, db }, process.env));
       } finally {
         db.close();
       }

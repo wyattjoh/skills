@@ -14,7 +14,7 @@ import { steeringPreset } from "../lib/judge/presets/steering.ts";
 import { buildState } from "../lib/judge/state.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PROJECT_IDENTITY = resolveProjectIdentity(".")!;
+const PROJECT_IDENTITY = resolveProjectIdentity(".", process.env)!;
 const CLI = join(HERE, "..", "cli.ts");
 const FIXTURES_ROOT = join(HERE, "..", "testdata", "corpus");
 const PROJECT_DIR = "-Users-testuser-Code-sample-project";
@@ -182,7 +182,7 @@ async function seed(): Promise<void> {
 
   const db = openDb(dbPath);
   try {
-    await sync({ root: FIXTURES_ROOT, db });
+    await sync({ root: FIXTURES_ROOT, db }, process.env);
 
     insertSession(db, FILTER_KEY, FILTER_SESSION);
     insertMessage(

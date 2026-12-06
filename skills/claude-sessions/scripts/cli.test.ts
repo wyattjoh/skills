@@ -61,7 +61,7 @@ beforeAll(async () => {
 
   const db = openDb(seededDbPath);
   try {
-    await sync({ root: FIXTURES_ROOT, db });
+    await sync({ root: FIXTURES_ROOT, db }, process.env);
   } finally {
     db.close();
   }

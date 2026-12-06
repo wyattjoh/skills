@@ -12,7 +12,7 @@ import { openDb } from "../lib/db.ts";
 import { sync } from "../lib/ingest.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PROJECT_IDENTITY = resolveProjectIdentity(".")!;
+const PROJECT_IDENTITY = resolveProjectIdentity(".", process.env)!;
 // The last two path segments of the checkout, e.g. "wyattjoh/skills".
 const PROJECT_SEARCH = PROJECT_IDENTITY.split("/").slice(-2).join("/");
 const CLI = join(HERE, "..", "cli.ts");
@@ -43,7 +43,7 @@ beforeAll(async () => {
 
   const db = openDb(databasePath);
   try {
-    await sync({ root: FIXTURES_ROOT, db });
+    await sync({ root: FIXTURES_ROOT, db }, process.env);
   } finally {
     db.close();
   }
@@ -138,7 +138,7 @@ describe("projects command", () => {
       const database = yield* Effect.promise(() => makeDatabase());
       const db = openDb(database.path);
       try {
-        yield* Effect.promise(() => sync({ root: FIXTURES_ROOT, db }));
+        yield* Effect.promise(() => sync({ root: FIXTURES_ROOT, db }, process.env));
         db.query(
           `INSERT INTO sessions
           (id, session_id, project_dir, project_identity, cwd, ended_at, models, versions)

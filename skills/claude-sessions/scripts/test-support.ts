@@ -2,6 +2,7 @@
 import { Cause, ConfigProvider, Console, Effect, Exit } from "effect";
 import { inspect } from "node:util";
 import { CliExit, reportFailures } from "./lib/cli-runtime.ts";
+import { GitProbe } from "./lib/project-identity.ts";
 
 /** What a CLI run printed and how it exited. */
 export interface CliResult {
@@ -36,7 +37,8 @@ export function captureConsole(): { console: Console.Console; stdout(): string; 
 
 /**
  * Run a CLI program in-process against an explicit environment, as a spawned CLI would run.
- * Unset (undefined) entries are left out, and nothing is read from the test's own environment.
+ * Unset (undefined) entries are left out, and Config reads nothing from the test's own environment;
+ * git, like a spawned CLI's, starts from the test process's environment.
  * @param program - The CLI's run Effect.
  * @param env - The environment the run sees.
  * @returns The captured output and the exit code.
@@ -44,7 +46,7 @@ export function captureConsole(): { console: Console.Console; stdout(): string; 
 export const runInProcess = <E, R>(
   program: Effect.Effect<void, E, R>,
   env: Record<string, string | undefined>,
-): Effect.Effect<CliResult, never, R> =>
+): Effect.Effect<CliResult, never, Exclude<R, GitProbe>> =>
   Effect.gen(function* () {
     const captured = captureConsole();
     const defined = Object.fromEntries(
@@ -56,6 +58,7 @@ export const runInProcess = <E, R>(
         ConfigProvider.ConfigProvider,
         ConfigProvider.fromEnv({ env: defined }),
       ),
+      Effect.provide(GitProbe.layer(process.env)),
       Effect.exit,
     );
     const failure = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;

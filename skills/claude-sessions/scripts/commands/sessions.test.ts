@@ -12,7 +12,7 @@ import { openDb } from "../lib/db.ts";
 import { sync } from "../lib/ingest.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PROJECT_IDENTITY = resolveProjectIdentity(".")!;
+const PROJECT_IDENTITY = resolveProjectIdentity(".", process.env)!;
 const CLI = join(HERE, "..", "cli.ts");
 const FIXTURES_ROOT = join(HERE, "..", "testdata", "corpus");
 
@@ -51,7 +51,7 @@ beforeAll(async () => {
 
   const db = openDb(databasePath);
   try {
-    await sync({ root: FIXTURES_ROOT, db });
+    await sync({ root: FIXTURES_ROOT, db }, process.env);
   } finally {
     db.close();
   }
@@ -257,7 +257,7 @@ describe("sessions command", () => {
       const longPrompt = "x".repeat(250);
       const db = openDb(database.path);
       try {
-        yield* Effect.promise(() => sync({ root: FIXTURES_ROOT, db }));
+        yield* Effect.promise(() => sync({ root: FIXTURES_ROOT, db }, process.env));
         db.query("UPDATE sessions SET first_prompt = ? WHERE session_id = ?").run(
           longPrompt,
           "session-string-content",

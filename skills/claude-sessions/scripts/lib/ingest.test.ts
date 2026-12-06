@@ -103,7 +103,7 @@ describe("sync", () => {
   it("indexes a user record with plain string content", async () => {
     await withCtx(async ({ root, db }) => {
       await writeSession(root, "-Users-test-myapp", "s1", [userRecord({ uuid: "u1" })]);
-      const summary = await sync({ root, db });
+      const summary = await sync({ root, db }, process.env);
       expect(summary.added).toBe(1);
 
       const row = db.query("SELECT text, type FROM messages WHERE uuid = ?").get("u1") as {
@@ -117,7 +117,7 @@ describe("sync", () => {
   it("indexes an assistant record with block array content", async () => {
     await withCtx(async ({ root, db }) => {
       await writeSession(root, "-Users-test-myapp", "s1", [assistantRecord({ uuid: "a1" })]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const row = db.query("SELECT text, model FROM messages WHERE uuid = ?").get("a1") as {
         text: string;
@@ -135,7 +135,7 @@ describe("sync", () => {
       await appendFile(path, "not json at all\n");
       await appendFile(path, JSON.stringify(userRecord({ uuid: "u2" })) + "\n");
 
-      const summary = await sync({ root, db });
+      const summary = await sync({ root, db }, process.env);
       expect(summary.malformedLines).toBe(1);
 
       const count = db.query("SELECT COUNT(*) as n FROM messages").get() as { n: number };
@@ -165,7 +165,7 @@ describe("sync", () => {
         JSON.stringify({ agentType: "general-purpose" }),
       );
 
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const session = db
         .query("SELECT parent_session_id, agent_name FROM sessions WHERE id = ?")
@@ -182,7 +182,7 @@ describe("sync", () => {
       const path = await writeSession(root, "-Users-test-myapp", "s1", [
         userRecord({ uuid: "u1" }),
       ]);
-      const first = await sync({ root, db });
+      const first = await sync({ root, db }, process.env);
       expect(first.added).toBe(1);
 
       await appendFile(
@@ -224,7 +224,7 @@ describe("sync", () => {
           .map((line) => JSON.stringify(line))
           .join("\n") + "\n",
       );
-      const second = await sync({ root, db });
+      const second = await sync({ root, db }, process.env);
       expect(second.updated).toBe(1);
       expect(second.added).toBe(0);
 
@@ -238,7 +238,7 @@ describe("sync", () => {
 
       const freshDb = openDb(":memory:");
       try {
-        await sync({ root, db: freshDb });
+        await sync({ root, db: freshDb }, process.env);
         const fresh = freshDb
           .query("SELECT message_count, tool_call_count, error_count FROM sessions WHERE id = ?")
           .get(s1) as StoredCounts;
@@ -254,7 +254,7 @@ describe("sync", () => {
       const path = await writeSession(root, "-Users-test-myapp", "s1", [
         userRecord({ uuid: "u1", message: { role: "user", content: "aaaaa" } }),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       // Same length, different uuid and content: same size, different mtime.
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -263,7 +263,7 @@ describe("sync", () => {
         JSON.stringify(userRecord({ uuid: "u2", message: { role: "user", content: "bbbbb" } })) +
           "\n",
       );
-      const second = await sync({ root, db });
+      const second = await sync({ root, db }, process.env);
       expect(second.updated).toBe(1);
 
       const count = db.query("SELECT COUNT(*) as n FROM messages").get() as { n: number };
@@ -280,7 +280,7 @@ describe("sync", () => {
 
       const freshDb = openDb(":memory:");
       try {
-        await sync({ root, db: freshDb });
+        await sync({ root, db: freshDb }, process.env);
         const fresh = freshDb
           .query("SELECT message_count, tool_call_count, error_count FROM sessions WHERE id = ?")
           .get(s1) as StoredCounts;
@@ -294,8 +294,8 @@ describe("sync", () => {
   it("does not re-ingest an unchanged file on a second sync", async () => {
     await withCtx(async ({ root, db }) => {
       await writeSession(root, "-Users-test-myapp", "s1", [userRecord({ uuid: "u1" })]);
-      await sync({ root, db });
-      const second = await sync({ root, db });
+      await sync({ root, db }, process.env);
+      const second = await sync({ root, db }, process.env);
       expect(second.added).toBe(0);
       expect(second.updated).toBe(0);
       expect(second.unchanged).toBe(1);
@@ -307,10 +307,10 @@ describe("sync", () => {
       const path = await writeSession(root, "-Users-test-myapp", "s1", [
         userRecord({ uuid: "u1" }),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
       await rm(path);
 
-      const summary = await sync({ root, db });
+      const summary = await sync({ root, db }, process.env);
       expect(summary.removed).toBe(1);
 
       const count = db.query("SELECT COUNT(*) as n FROM messages").get() as { n: number };
@@ -336,7 +336,7 @@ describe("sync", () => {
         { type: "last-prompt", uuid: "last-prompt", lastPrompt: "last prompt noise" },
         userRecord({ uuid: "u1", message: { role: "user", content: "real prompt" } }),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const rows = db
         .query("SELECT type, uuid FROM messages WHERE session_id = ? ORDER BY rowid")
@@ -358,7 +358,7 @@ describe("sync", () => {
           message: { role: "user", content: "<system-reminder>ignore this</system-reminder>" },
         }),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const row = db.query("SELECT is_injected FROM messages WHERE uuid = ?").get("u1") as {
         is_injected: number;
@@ -378,7 +378,7 @@ describe("sync", () => {
           },
         }),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const row = db.query("SELECT is_interrupt_marker FROM messages WHERE uuid = ?").get("u1") as {
         is_interrupt_marker: number;
@@ -425,7 +425,7 @@ describe("sync", () => {
           },
         }),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const row = db
         .query("SELECT name, result_text, is_error, latency_ms FROM tool_calls WHERE id = ?")
@@ -483,7 +483,7 @@ describe("sync", () => {
           },
         }),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const rows = db
         .query(
@@ -530,7 +530,7 @@ describe("sync", () => {
           },
         }),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const session = db.query("SELECT error_count FROM sessions WHERE id = ?").get(s1) as {
         error_count: number;
@@ -549,7 +549,7 @@ describe("sync", () => {
         }),
         assistantRecord({ uuid: "a1", timestamp: "2026-01-01T00:05:00.000Z" }),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const session = db.query("SELECT * FROM sessions WHERE id = ?").get(s1) as Record<
         string,
@@ -580,7 +580,7 @@ describe("sync", () => {
           message: { role: "user", content: "the real question" },
         }),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const session = db.query("SELECT first_prompt FROM sessions WHERE id = ?").get(s1) as {
         first_prompt: string;
@@ -593,9 +593,9 @@ describe("sync", () => {
     await withCtx(async ({ root, db }) => {
       await writeSession(root, "-checkout-main", "s1", [userRecord({ uuid: "u1", cwd: "." })]);
       await writeSession(root, "-checkout-worktree", "s2", [userRecord({ uuid: "u2", cwd: "." })]);
-      const identity = resolveProjectIdentity(".")!;
+      const identity = resolveProjectIdentity(".", process.env)!;
 
-      const summary = await sync({ root, db, projects: [identity] });
+      const summary = await sync({ root, db, projects: [identity] }, process.env);
       expect(summary.scanned).toBe(2);
       expect(summary.added).toBe(2);
 
@@ -610,7 +610,10 @@ describe("sync", () => {
       await writeSession(root, "-Users-test-myapp", "s2", [userRecord({ uuid: "u2" })]);
 
       const calls: Array<{ filesProcessed: number; totalFiles: number }> = [];
-      await sync({ root, db, progressEvery: 1, onProgress: (info) => calls.push(info) });
+      await sync(
+        { root, db, progressEvery: 1, onProgress: (info) => calls.push(info) },
+        process.env,
+      );
 
       expect(calls[calls.length - 1]).toEqual({ filesProcessed: 2, totalFiles: 2 });
     });
@@ -625,7 +628,7 @@ describe("sync", () => {
         userRecord({ uuid: "u2", sessionId: "s2", timestamp: "2026-01-02T00:00:00.000Z" }),
       ]);
 
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const project = db
         .query("SELECT session_count, cwd FROM projects WHERE dir = ?")
@@ -658,7 +661,7 @@ describe("sync", () => {
         }),
       ]);
 
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const rows = db
         .query("SELECT session_id, text FROM messages WHERE uuid = ? ORDER BY session_id")
@@ -682,7 +685,7 @@ describe("sync", () => {
           }),
         ) + "\n",
       );
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const rowsAfter = db
         .query("SELECT session_id, text FROM messages WHERE uuid = ? ORDER BY session_id")
@@ -745,7 +748,7 @@ describe("sync", () => {
         }),
       ]);
 
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const rows = db
         .query(
@@ -767,12 +770,12 @@ describe("sync", () => {
   it("refuses to prune the index when the corpus root has no project directories", async () => {
     await withCtx(async ({ root, db }) => {
       await writeSession(root, "-Users-test-myapp", "s1", [userRecord({ uuid: "u1" })]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const beforeCount = db.query("SELECT COUNT(*) as n FROM messages").get() as { n: number };
       expect(beforeCount.n).toBe(1);
 
-      await expect(sync({ root: join(root, "does-not-exist"), db })).rejects.toThrow();
+      await expect(sync({ root: join(root, "does-not-exist"), db }, process.env)).rejects.toThrow();
 
       const afterCount = db.query("SELECT COUNT(*) as n FROM messages").get() as { n: number };
       expect(afterCount.n).toBe(1);
@@ -792,7 +795,7 @@ describe("sync", () => {
         userRecord({ uuid: "bu1", message: { role: "user", content: "from dir B" } }),
       ]);
 
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const dirAKey = sessionKey("-Users-test-dirA", "dup-id");
       const dirBKey = sessionKey("-Users-test-dirB", "dup-id");
@@ -815,7 +818,7 @@ describe("sync", () => {
           userRecord({ uuid: "au2", message: { role: "user", content: "from dir C" } }),
         ) + "\n",
       );
-      const second = await sync({ root, db });
+      const second = await sync({ root, db }, process.env);
       expect(second.updated).toBe(1);
 
       const after = db
@@ -851,7 +854,7 @@ describe("sync", () => {
           message: { role: "user", content: "first draft haystack" },
         }),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       await appendFile(
         path,
@@ -863,7 +866,7 @@ describe("sync", () => {
           }),
         ) + "\n",
       );
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const stale = db
         .query("SELECT rowid, text FROM messages_fts WHERE messages_fts MATCH 'haystack'")
@@ -937,7 +940,7 @@ describe("sync", () => {
         repeatedToolResult("2026-01-01T00:00:04.000Z"),
         repeatedToolResult("2026-01-01T00:00:05.000Z"),
       ]);
-      await sync({ root, db });
+      await sync({ root, db }, process.env);
 
       const stored = readStoredCounts(db, s1);
       expect(stored).toEqual({ message_count: 3, tool_call_count: 1, error_count: 1 });

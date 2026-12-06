@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "./db.ts";
 import { syncEffect } from "./ingest.ts";
+import { GitProbe } from "./project-identity.ts";
 import { SessionIOError } from "./io.ts";
 import { readJsonlEffect } from "./jsonl.ts";
 import { judgeRowsEffect } from "./judge/client.ts";
@@ -97,6 +98,7 @@ describe("composed session I/O", () => {
       const close = vi.spyOn(Database.prototype, "close");
       const result = yield* Effect.result(syncEffect({ root: join(root, "missing") })).pipe(
         Effect.provideService(ConfigProvider.ConfigProvider, envProvider(join(root, "index.db"))),
+        Effect.provide(GitProbe.layer(process.env)),
       );
       expect(Result.isFailure(result)).toBe(true);
       expect(close).toHaveBeenCalledTimes(1);
@@ -107,7 +109,9 @@ describe("composed session I/O", () => {
     Effect.gen(function* () {
       const db = openDb(":memory:");
       const close = vi.spyOn(db, "close");
-      const result = yield* Effect.result(syncEffect({ root: join(fixture(), "missing"), db }));
+      const result = yield* Effect.result(
+        syncEffect({ root: join(fixture(), "missing"), db }),
+      ).pipe(Effect.provide(GitProbe.layer(process.env)));
       expect(Result.isFailure(result)).toBe(true);
       expect(close).toHaveBeenCalledTimes(0);
       expect(db.query("SELECT 1 AS usable").get()).toEqual({ usable: 1 });

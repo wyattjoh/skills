@@ -1,6 +1,7 @@
 /** The CLI boundary: typed exit codes, failure reporting, and the entry point runner. */
 import { Cause, Console, Data, Effect, Exit } from "effect";
 import { SessionIOError } from "./io.ts";
+import { GitProbe } from "./project-identity.ts";
 
 /** Ends a CLI run with an exit code instead of calling process.exit. */
 export class CliExit extends Data.TaggedError("CliExit")<{ readonly code: number }> {}
@@ -34,12 +35,17 @@ export const reportFailures = <A, E, R>(
   );
 
 /**
- * Run a CLI program from an `import.meta.main` block, the only place that ends the process.
+ * Run a CLI program from an `import.meta.main` block, the only place that ends the process. It
+ * provides the real Git probe, spawning git from the process environment.
  * @param program - A program whose failures are already reported.
  * @param mode - `exit` ends the process at once; `exitCode` lets pending output drain first.
  */
-export function runMain(program: Effect.Effect<void, CliExit>, mode: "exit" | "exitCode"): void {
-  void Effect.runPromiseExit(program).then((exit) => {
+export function runMain(
+  program: Effect.Effect<void, CliExit, GitProbe>,
+  mode: "exit" | "exitCode",
+): void {
+  const live = program.pipe(Effect.provide(GitProbe.layer(process.env)));
+  void Effect.runPromiseExit(live).then((exit) => {
     if (Exit.isSuccess(exit)) return;
     const error = Cause.squash(exit.cause);
     const code = error instanceof CliExit ? error.code : 1;
