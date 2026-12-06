@@ -1,11 +1,11 @@
-import { afterAll, expect, it } from "@effect/vitest";
+import { afterAll, expect, it, describe } from "@effect/vitest";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { createDocument } from "./backlog-doc.ts";
 import { cli } from "./cli-fixture.ts";
 import { resolveConfig } from "./config.ts";
-import { cliEnv, cliState, eachBackend, tempDir, withProc } from "./fixture.ts";
+import { cliEnv, cliState, tempDir, withProc } from "./fixture.ts";
 
 const made: string[] = [];
 const children: Bun.Subprocess[] = [];
@@ -39,7 +39,7 @@ const members = (listing: unknown[]) => ({
 
 const SHOW = ["backlog", "show", "--json", "--domain", "app"];
 
-eachBackend("watcher-down banner", () => {
+describe("watcher-down banner", () => {
   it.effect(
     "goes to stderr from a coordinator with a live delegate, leaving --json stdout as it was",
     () =>

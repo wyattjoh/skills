@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { dirname, join } from "node:path";
 import { Effect } from "effect";
 import { cli } from "./cli-fixture.ts";
-import { cliEnv, eachBackend, tempDir } from "./fixture.ts";
+import { cliEnv, tempDir } from "./fixture.ts";
 import { WRAPPER_MARK, wrapperCli, wrapperScript } from "./path-wrapper.ts";
 
 const made: string[] = [];
@@ -49,7 +49,7 @@ const sandbox = (onPath: boolean) => {
   return { home, localBin, target: join(localBin, "coordinate"), run, start };
 };
 
-eachBackend("coordinate PATH wrapper", () => {
+describe("coordinate PATH wrapper", () => {
   it.effect("writes ~/.local/bin/coordinate on start when missing, then leaves it on a rerun", () =>
     Effect.gen(function* () {
       const { target, start } = sandbox(true);

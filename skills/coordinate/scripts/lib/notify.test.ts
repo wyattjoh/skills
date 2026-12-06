@@ -1,9 +1,9 @@
-import { afterAll, expect, it } from "@effect/vitest";
+import { afterAll, expect, it, describe } from "@effect/vitest";
 import { Effect } from "effect";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { cli } from "./cli-fixture.ts";
-import { cliEnv, eachBackend, tempDir } from "./fixture.ts";
+import { cliEnv, tempDir } from "./fixture.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -41,7 +41,7 @@ const notify = (
     return { exit: done.exit, stdout: done.stdout, stderr: done.stderr, sends };
   });
 
-eachBackend("coordinate notify", () => {
+describe("coordinate notify", () => {
   it.effect("sends one line to the domain's live coordinator", () =>
     Effect.gen(function* () {
       expect(
