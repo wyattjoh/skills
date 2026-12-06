@@ -11,12 +11,11 @@ import { environment } from "./cli-runtime.ts";
  * runs only when no watcher holds the pid file or the holder marked itself stale; any failure of
  * the check reads as no banner.
  * @param config Config.
- * @param envOverride Environment (`HC_TERMINAL_ID`); the Config environment when omitted.
  * @returns The banner line, or undefined.
  */
 export const watcherBanner = Effect.fn("watcherBanner")(
-  function* (config: Config, envOverride?: Record<string, string | undefined>) {
-    const env = envOverride ?? (yield* environment);
+  function* (config: Config) {
+    const env = yield* environment;
     const address = env.HC_TERMINAL_ID;
     if (!address) return undefined;
     const own = yield* hc.get(address);

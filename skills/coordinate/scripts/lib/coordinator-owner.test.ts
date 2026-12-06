@@ -5,7 +5,7 @@ import { Effect, Fiber } from "effect";
 import { createDocument } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
 import { acknowledgeHandoff, resumeWatcher, takeover } from "./coordinator-owner.ts";
-import { hostRun, tempDir, withProc, failureIn } from "./fixture.ts";
+import { hostRun, tempDir, withProc, failureIn, inEnv } from "./fixture.ts";
 import { LEASE_TTL_MS, leaseLive, leaseOf, takeLease } from "./lease.ts";
 import { start } from "./lifecycle.ts";
 import { FAKE_CORE, fakeProc, ok } from "./proc.ts";
@@ -148,12 +148,18 @@ describe("coordinator ownership", () => {
       Effect.gen(function* () {
         const box = yield* sandbox();
         const before = box.snapshot();
-        const err = yield* failureIn(start(box.config, domain, env(successor)), box.fake.layer);
+        const err = yield* failureIn(
+          inEnv(start(box.config, domain), env(successor)),
+          box.fake.layer,
+        );
         expect(message(err)).toContain(`${FAKE_CORE}/${incumbent} holds its lease`);
         expect(message(err)).toContain(`coordinate takeover ${domain}`);
         expect(box.snapshot()).toBe(before);
         expect(box.writes()).toEqual([]);
-        const lines = yield* withProc(start(box.config, domain, env(incumbent)), box.fake.layer);
+        const lines = yield* withProc(
+          inEnv(start(box.config, domain), env(incumbent)),
+          box.fake.layer,
+        );
         expect(lines).toContain(`watcher running (${watcher}, pid ${box.child()?.pid})`);
         expect(box.writes().map(({ argv }) => argv[1])).toEqual(["label"]);
       }),
@@ -184,7 +190,7 @@ describe("coordinator ownership", () => {
           `watcher conflict for ${domain}: ${watcher} (parent ${successor})`,
         );
         const startMismatch = yield* failureIn(
-          start(box.config, domain, env(incumbent)),
+          inEnv(start(box.config, domain), env(incumbent)),
           box.fake.layer,
         );
         expect(message(startMismatch)).toContain(
@@ -314,7 +320,7 @@ describe("coordinator ownership", () => {
       const box = yield* sandbox({ occupied: false });
       const results = yield* Effect.all(
         [incumbent, successor].map((address) =>
-          Effect.exit(withProc(start(box.config, domain, env(address)), box.fake.layer)),
+          Effect.exit(withProc(inEnv(start(box.config, domain), env(address)), box.fake.layer)),
         ),
         { concurrency: "unbounded" },
       );

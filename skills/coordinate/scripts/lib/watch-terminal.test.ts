@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import type { Item } from "./backlog-store/schema.ts";
 import { resolveConfig } from "./config.ts";
-import { tempDir, withProc } from "./fixture.ts";
+import { tempDir, withProc, inEnv } from "./fixture.ts";
 import { fakeProc, ok } from "./proc.ts";
 import { stalePath } from "./watch-lock.ts";
 import {
@@ -96,7 +96,7 @@ describe("domain watcher terminal", () => {
         ];
         const command = (env: Record<string, string | undefined>) =>
           Effect.gen(function* () {
-            yield* withProc(armWatcher(cfg, "app", "t1", false, env), fake.layer);
+            yield* withProc(inEnv(armWatcher(cfg, "app", "t1", false), env), fake.layer);
             const argv = fake.calls.findLast((call) => call.argv[1] === "run")?.argv ?? [];
             return argv.slice(argv.indexOf("--") + 1);
           });
@@ -127,7 +127,7 @@ describe("domain watcher terminal", () => {
       });
 
       yield* withProc(
-        armWatcher(cfg, "app", "t1", false, {
+        inEnv(armWatcher(cfg, "app", "t1", false), {
           COORDINATE_CONFIG: "/sandbox/config.json",
           PATH: bin,
         }),
@@ -156,7 +156,7 @@ describe("domain watcher terminal", () => {
         if (argv[1] === "run") return ok('{"address":"t7"}');
         throw new Error(`unexpected command: ${argv.join(" ")}`);
       });
-      yield* withProc(armWatcher(cfg, "manager", "t1", false, {}), fake.layer);
+      yield* withProc(inEnv(armWatcher(cfg, "manager", "t1", false), {}), fake.layer);
       const argv = fake.calls.find((call) => call.argv[1] === "run")?.argv ?? [];
       expect(argv.slice(argv.indexOf("--") + 3)).toEqual([
         "watch",

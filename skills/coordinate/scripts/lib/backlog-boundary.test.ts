@@ -28,6 +28,7 @@ import {
   initRepo,
   withProc,
   tempDir,
+  inEnv,
 } from "./fixture.ts";
 import { Refused, writeEnded } from "./fleet.ts";
 import { start } from "./lifecycle.ts";
@@ -54,7 +55,7 @@ const started = (prepare: (state: string) => void = () => undefined) =>
     prepare(state);
     const cfg = yield* config(state);
     yield* withProc(
-      start(cfg, "app", { HC_TERMINAL_ID: "t9" }),
+      inEnv(start(cfg, "app"), { HC_TERMINAL_ID: "t9" }),
       fakeProc((argv) => {
         if (argv[1] === "ls") return ok('{"terminals":[]}');
         if (argv[1] === "get")

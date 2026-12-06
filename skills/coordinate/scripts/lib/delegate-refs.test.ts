@@ -3,7 +3,16 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { BacklogError, itemAdd, itemClose } from "./backlog-doc.ts";
 import { resolveConfig, type Config } from "./config.ts";
-import { commitFile, g, gitAndFake, initRepo, tempDir, withProc, failureIn } from "./fixture.ts";
+import {
+  commitFile,
+  g,
+  gitAndFake,
+  initRepo,
+  tempDir,
+  withProc,
+  failureIn,
+  inEnv,
+} from "./fixture.ts";
 import { writeEnded } from "./fleet.ts";
 import {
   delegate as startDelegate,
@@ -82,7 +91,7 @@ const started = () =>
     const state = dir();
     const cfg = yield* config(state);
     yield* withProc(
-      start(cfg, "app", { HC_TERMINAL_ID: "t1" }),
+      inEnv(start(cfg, "app"), { HC_TERMINAL_ID: "t1" }),
       fakeProc(herdrAnswers(COORDINATOR)).layer,
     );
     yield* withProc(itemAdd(cfg, "app", { title: "fix login", json: false, now: NOW }));

@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { seedDocument } from "./backlog-doc.ts";
 import { cli } from "./cli-fixture.ts";
 import { resolveConfig } from "./config.ts";
-import { cliEnv, cliState, eachBackend, readState, tempDir, withProc } from "./fixture.ts";
+import { cliEnv, cliState, eachBackend, readState, tempDir, withProc, inEnv } from "./fixture.ts";
 import { keys } from "./state-store.ts";
 import { start } from "./lifecycle.ts";
 import { fakeProc, ok } from "./proc.ts";
@@ -25,7 +25,7 @@ const started = () =>
     cliState(state);
     const config = yield* resolveConfig({ backlog_dir: join(state, "md"), state_dir: state }, "/c");
     yield* withProc(
-      start(config, "app", { HC_TERMINAL_ID: "t9" }, Date.parse(NOW)),
+      inEnv(start(config, "app", Date.parse(NOW)), { HC_TERMINAL_ID: "t9" }),
       fakeProc((argv) => {
         if (argv[1] === "ls") return ok('{"terminals":[]}');
         if (argv[1] === "get")

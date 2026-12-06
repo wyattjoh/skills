@@ -137,17 +137,15 @@ const loginShell = Effect.map(envVar("SHELL"), (shell): string => {
  * while another coordinator's lease is live), then label this terminal as the domain's coordinator.
  * @param config Config.
  * @param domain Domain.
- * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @param now Milliseconds since the epoch, for the lease.
  * @returns Lines to print.
  */
 export const start = Effect.fn("start")(function* (
   config: Config,
   domain: string,
-  envOverride?: Record<string, string | undefined>,
   now: number = Date.now(),
 ) {
-  const env = envOverride ?? (yield* environment);
+  const env = yield* environment;
   yield* checkDomainName(domain);
   const address = env.HC_TERMINAL_ID;
   if (!address)
@@ -170,7 +168,7 @@ export const start = Effect.fn("start")(function* (
         if (made.legacy)
           lines.push(`recorded legacy Markdown backlog ${made.legacy} (reference only, not read)`);
       }
-      lines.push(watcherInfoLine(yield* armWatcher(config, domain, address, false, env)));
+      lines.push(watcherInfoLine(yield* armWatcher(config, domain, address, false)));
       lines.push(...(yield* harnessPolicyStatus(config, domain)));
       return lines;
     }),
@@ -180,15 +178,10 @@ export const start = Effect.fn("start")(function* (
 /**
  * Stop this coordinator without ending its delegates.
  * @param config Config.
- * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @returns Lines describing stopped coordination and work left running.
  */
-export const stopCoordinator = Effect.fn("stopCoordinator")(function* (
-  config: Config,
-  envOverride?: Record<string, string | undefined>,
-) {
-  const env = envOverride ?? (yield* environment);
-  const { terminal, domain } = yield* ownCoordinator(env);
+export const stopCoordinator = Effect.fn("stopCoordinator")(function* (config: Config) {
+  const { terminal, domain } = yield* ownCoordinator();
   return yield* withCoordinatorClaim(
     config,
     domain,
@@ -637,17 +630,15 @@ const awaitWatcher = Effect.fn("awaitWatcher")(function* (
  * the new coordinator to arm the domain's watcher, and leaves the terminal running either way.
  * @param config Config.
  * @param options Spawn options.
- * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @param wait Readiness bound, poll interval and sleep, injectable for tests.
  * @returns What started and whether it became ready.
  */
 export const spawn = Effect.fn("spawn")(function* (
   config: Config,
   options: SpawnOptions,
-  envOverride?: Record<string, string | undefined>,
   wait: SpawnWait = SPAWN_WAIT,
 ) {
-  const env = envOverride ?? (yield* environment);
+  const env = yield* environment;
   const { domain } = options;
   yield* checkDomainName(domain);
   if (!env.HC_TERMINAL_ID)
@@ -655,7 +646,7 @@ export const spawn = Effect.fn("spawn")(function* (
       message:
         "spawn runs from a coordinator terminal, and HC_TERMINAL_ID is unset: this is not a Herdr terminal",
     });
-  const caller = yield* callerRole(env);
+  const caller = yield* callerRole();
   if (caller.kind !== "coordinator")
     return yield* new Refused({
       message: `spawn runs from a coordinator terminal, and ${caller.address} is not labelled as one (fleet.role=coordinator)`,
@@ -1573,15 +1564,10 @@ export const sendTo = Effect.fn("sendTo")(function* (
  * under when that one lives, else any live coordinator of its domain. With none, nothing is sent and
  * it still succeeds, since the delegate's turn ends either way.
  * @param text One line.
- * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @returns Lines to print.
  */
-export const notifyCoordinator = Effect.fn("notifyCoordinator")(function* (
-  text: string,
-  envOverride?: Record<string, string | undefined>,
-) {
-  const env = envOverride ?? (yield* environment);
-  const caller = yield* callerRole(env);
+export const notifyCoordinator = Effect.fn("notifyCoordinator")(function* (text: string) {
+  const caller = yield* callerRole();
   if (caller.kind === "coordinator")
     return yield* new Refused({
       message: `terminal ${caller.address} is the coordinator; notify is for delegates, use coordinate send`,

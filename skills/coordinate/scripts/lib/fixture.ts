@@ -238,6 +238,27 @@ export const withProcessEnv = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 /**
+ * `effect` run as if from a terminal whose identity is `env` (`HC_TERMINAL_ID` and the like): the
+ * process environment as it is when it runs, without the test runner's own `HC_TERMINAL_ID`, under
+ * `env`. It provides Config, so it takes precedence over `withProc` around it.
+ * @param effect Effect.
+ * @param env Variables to set.
+ * @returns The effect.
+ */
+export const inEnv = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  env: Record<string, string | undefined>,
+): Effect.Effect<A, E, R> =>
+  Effect.suspend(() =>
+    effect.pipe(
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        envProvider({ ...process.env, HC_TERMINAL_ID: undefined, ...env }),
+      ),
+    ),
+  );
+
+/**
  * `effect` with `Proc` provided (the real layer, or a given one), reading the process environment
  * as it is when it runs, for `it.effect` tests.
  * @param effect Effect.

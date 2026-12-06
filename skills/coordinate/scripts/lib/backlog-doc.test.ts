@@ -29,6 +29,7 @@ import {
   withProc,
   stateSnapshot,
   tempDir,
+  inEnv,
 } from "./fixture.ts";
 import { domainOfCaller, Refused } from "./fleet.ts";
 import { decisionKey, FINDING_DETAIL_SHAPE, validateBacklog } from "./backlog-store/schema.ts";
@@ -73,7 +74,10 @@ const started = (prepare: (state: string) => void = () => undefined) =>
     const state = dir();
     prepare(state);
     const cfg = yield* config(state);
-    yield* withProc(start(cfg, "app", { HC_TERMINAL_ID: "t9" }, Date.parse(NOW)), hcFake().layer);
+    yield* withProc(
+      inEnv(start(cfg, "app", Date.parse(NOW)), { HC_TERMINAL_ID: "t9" }),
+      hcFake().layer,
+    );
     return { state, cfg, path: join(state, "backlogs", "app.json") };
   });
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
@@ -89,7 +93,10 @@ describe("start", () => {
       const cfg = yield* config(state);
       mkdirSync(join(state, "md"));
       writeFileSync(join(state, "md", "app-backlog.md"), "## Open\n- i1 not an item {{\n");
-      const lines = yield* withProc(start(cfg, "app", { HC_TERMINAL_ID: "t9" }), hcFake().layer);
+      const lines = yield* withProc(
+        inEnv(start(cfg, "app"), { HC_TERMINAL_ID: "t9" }),
+        hcFake().layer,
+      );
       const path = join(state, "backlogs", "app.json");
       expect(lines.slice(1)).toEqual([
         `created backlog ${path}`,
@@ -108,7 +115,10 @@ describe("start", () => {
     Effect.gen(function* () {
       const { cfg, path } = yield* started();
       yield* withProc(itemAdd(cfg, "app", { title: "keep me", json: false, now: NOW }));
-      const lines = yield* withProc(start(cfg, "app", { HC_TERMINAL_ID: "t9" }), hcFake().layer);
+      const lines = yield* withProc(
+        inEnv(start(cfg, "app"), { HC_TERMINAL_ID: "t9" }),
+        hcFake().layer,
+      );
       expect(lines.slice(1)).toEqual([
         `backlog ${path}`,
         "watcher starting (t-watch)",
@@ -400,7 +410,7 @@ const hcGet = (labels: Record<string, string>) =>
     throw new Error(`unexpected command: ${argv.join(" ")}`);
   });
 const addFrom = (cfg: Effect.Success<ReturnType<typeof config>>, env: Record<string, string>) =>
-  Effect.flatMap(domainOfCaller(undefined, env), (domain) =>
+  Effect.flatMap(inEnv(domainOfCaller(undefined), env), (domain) =>
     findingAdd(cfg, domain, finding({ from: "i1" })),
   );
 
@@ -1318,7 +1328,7 @@ describe("backlog show", () => {
       const cfg = yield* config(state);
       mkdirSync(join(state, "md"));
       writeFileSync(join(state, "md", "app-backlog.md"), "old\n");
-      yield* withProc(start(cfg, "app", { HC_TERMINAL_ID: "t9" }), hcFake().layer);
+      yield* withProc(inEnv(start(cfg, "app"), { HC_TERMINAL_ID: "t9" }), hcFake().layer);
       yield* withProc(itemAdd(cfg, "app", { title: "fix login", json: false, now: NOW }));
       yield* withProc(itemAdd(cfg, "app", { title: "docs", json: false, now: NOW }));
       yield* withProc(itemAdd(cfg, "app", { title: "ignored", json: false, now: NOW }));

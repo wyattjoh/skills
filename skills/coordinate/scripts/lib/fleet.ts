@@ -116,13 +116,10 @@ export const coordinators = Effect.fn("coordinators")(function* (domain: string)
 
 /**
  * The coordinator's own terminal and its domain, from `HC_TERMINAL_ID`.
- * @param envOverride Environment.
  * @returns Terminal and domain.
  */
-export const ownCoordinator = Effect.fn("ownCoordinator")(function* (
-  envOverride?: Record<string, string | undefined>,
-) {
-  const env = envOverride ?? (yield* environment);
+export const ownCoordinator = Effect.fn("ownCoordinator")(function* () {
+  const env = yield* environment;
   const address = env.HC_TERMINAL_ID;
   if (!address)
     return yield* new Refused({
@@ -156,13 +153,10 @@ export type Caller =
  * The calling terminal's role, from `HC_TERMINAL_ID`. Fails closed: with no terminal id, or when
  * `hc get` fails other than `not_found`, the role is unknown and the check fails rather than
  * reading the caller as a delegate.
- * @param envOverride Environment.
  * @returns The caller.
  */
-export const callerRole = Effect.fn("callerRole")(function* (
-  envOverride?: Record<string, string | undefined>,
-) {
-  const env = envOverride ?? (yield* environment);
+export const callerRole = Effect.fn("callerRole")(function* () {
+  const env = yield* environment;
   const address = env.HC_TERMINAL_ID;
   if (!address)
     return yield* new Unchecked({
@@ -176,10 +170,8 @@ export const callerRole = Effect.fn("callerRole")(function* (
     : ({ kind: "other", address, terminal } satisfies Caller);
 });
 
-const requireCoordinator = Effect.fn("requireCoordinator")(function* (
-  env: Record<string, string | undefined>,
-) {
-  const caller = yield* callerRole(env);
+const requireCoordinator = Effect.fn("requireCoordinator")(function* () {
+  const caller = yield* callerRole();
   if (caller.kind === "other")
     return yield* new Refused({
       message: `only a coordinator changes the backlog, and terminal ${caller.address} is not labelled as one; a delegate records what it notices with coordinate finding add`,
@@ -192,15 +184,12 @@ const requireCoordinator = Effect.fn("requireCoordinator")(function* (
  * coordinator routes an item into another domain's backlog that way), else the caller's own domain.
  * Any other terminal is refused.
  * @param flag `--domain` value.
- * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @returns Domain.
  */
 export const coordinatorDomain = Effect.fn("coordinatorDomain")(function* (
   flag: string | undefined,
-  envOverride?: Record<string, string | undefined>,
 ) {
-  const env = envOverride ?? (yield* environment);
-  const caller = yield* requireCoordinator(env);
+  const caller = yield* requireCoordinator();
   return flag ?? caller.domain;
 });
 
@@ -210,10 +199,9 @@ export const ANSWER_VIAS = ["chat", "panel"] as const;
 export const answerRoute = Effect.fn("answerRoute")(function* (
   flag: string | undefined,
   via: (typeof ANSWER_VIAS)[number] | undefined,
-  envOverride?: Record<string, string | undefined>,
 ) {
-  const env = envOverride ?? (yield* environment);
-  const caller = env.HC_TERMINAL_ID ? yield* requireCoordinator(env) : undefined;
+  const env = yield* environment;
+  const caller = env.HC_TERMINAL_ID ? yield* requireCoordinator() : undefined;
   const domain = flag ?? caller?.domain;
   if (!domain)
     return yield* new Refused({
@@ -228,15 +216,10 @@ export const answerRoute = Effect.fn("answerRoute")(function* (
  * every Herdr terminal (`HC_TERMINAL_ID` unset, such as the Backlog panel's `exec`) may do these,
  * and must name the domain with `--domain`. Any terminal not labelled coordinator, delegates included, is still refused.
  * @param flag `--domain` value.
- * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @returns Domain.
  */
-export const answerDomain = Effect.fn("answerDomain")(function* (
-  flag: string | undefined,
-  envOverride?: Record<string, string | undefined>,
-) {
-  const env = envOverride ?? (yield* environment);
-  return (yield* answerRoute(flag, undefined, env)).domain;
+export const answerDomain = Effect.fn("answerDomain")(function* (flag: string | undefined) {
+  return (yield* answerRoute(flag, undefined)).domain;
 });
 
 /**
@@ -245,21 +228,19 @@ export const answerDomain = Effect.fn("answerDomain")(function* (
  * `answerDomain` does, for a status in `OUTSIDE_TERMINAL_STATUSES` only.
  * @param flag `--domain` value.
  * @param status The `--status` value.
- * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @returns Domain.
  */
 export const statusDomain = Effect.fn("statusDomain")(function* (
   flag: string | undefined,
   status: ItemStatus,
-  envOverride?: Record<string, string | undefined>,
 ) {
-  const env = envOverride ?? (yield* environment);
-  if (env.HC_TERMINAL_ID) return yield* coordinatorDomain(flag, env);
+  const env = yield* environment;
+  if (env.HC_TERMINAL_ID) return yield* coordinatorDomain(flag);
   if (!OUTSIDE_TERMINAL_STATUSES.some((allowed) => allowed === status))
     return yield* new Refused({
       message: `from outside a Herdr terminal, item update sets only --status ${OUTSIDE_TERMINAL_STATUSES.join(", ")}; close an item with item close`,
     });
-  return yield* answerDomain(flag, env);
+  return yield* answerDomain(flag);
 });
 
 /**
@@ -276,14 +257,10 @@ export const resolveDomain = Effect.fn("resolveDomain")(function* (flag: string 
  * Resolve the domain for a command delegates may run: the flag when given, else the
  * `fleet.domain` label of the calling terminal, whether coordinator or delegate.
  * @param flag `--domain` value.
- * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @returns Domain.
  */
-export const domainOfCaller = Effect.fn("domainOfCaller")(function* (
-  flag: string | undefined,
-  envOverride?: Record<string, string | undefined>,
-) {
-  const env = envOverride ?? (yield* environment);
+export const domainOfCaller = Effect.fn("domainOfCaller")(function* (flag: string | undefined) {
+  const env = yield* environment;
   if (flag) return flag;
   const address = env.HC_TERMINAL_ID;
   if (!address)

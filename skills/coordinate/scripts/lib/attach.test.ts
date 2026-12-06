@@ -17,6 +17,7 @@ import {
   readState,
   withProc,
   failureIn,
+  inEnv,
 } from "./fixture.ts";
 import { cli } from "./cli-fixture.ts";
 import { HerdrError } from "./herdr.ts";
@@ -85,7 +86,7 @@ const started = (prepare: (state: string) => void = () => undefined) =>
     const state = dir();
     prepare(state);
     const cfg = yield* config(state);
-    yield* withProc(start(cfg, "app", ENV), fakeProc(answers(undefined)).layer);
+    yield* withProc(inEnv(start(cfg, "app"), ENV), fakeProc(answers(undefined)).layer);
     yield* withProc(itemAdd(cfg, "app", { title: "fix login", json: false, now: NOW }));
     yield* withProc(itemAdd(cfg, "app", { title: "fix signup", json: false, now: NOW }));
     return { state, cfg, path: join(state, "backlogs", "app.json") };
@@ -115,7 +116,7 @@ describe("item attach", () => {
         g(repo, "worktree", "add", "-q", worktree, "-b", "wyattjoh/manual");
         mkdirSync(join(worktree, "src"));
         const fake = gitAndFake(answers(handStarted(join(worktree, "src"))));
-        const lines = yield* withProc(attachDelegate(cfg, options({}), ENV), fake.layer);
+        const lines = yield* withProc(inEnv(attachDelegate(cfg, options({})), ENV), fake.layer);
         const labels = [
           "fleet.domain=app",
           "fleet.task=manual",
@@ -163,7 +164,7 @@ describe("item attach", () => {
         answers(handStarted("/r/app/.claude/worktrees/fix-a", { name: "fix-a", labels })),
       );
       const lines = yield* withProc(
-        attachDelegate(cfg, options({ target: "fix-a", id: "i2" }), ENV),
+        inEnv(attachDelegate(cfg, options({ target: "fix-a", id: "i2" })), ENV),
         fake.layer,
       );
       expect(lines).toEqual([`filed fix-a (t4, session ${SESSION}) under i2 [delegated]`]);
@@ -196,7 +197,7 @@ describe("item attach", () => {
         "fleet.worktree": work,
       };
       const fake = gitAndFake(answers(handStarted(work, { name: "fix-a", labels })));
-      yield* withProc(attachDelegate(cfg, options({ target: "fix-a" }), ENV), fake.layer);
+      yield* withProc(inEnv(attachDelegate(cfg, options({ target: "fix-a" })), ENV), fake.layer);
       expect(read(path).items[0].delegates).toEqual([
         {
           name: "fix-a",
@@ -214,7 +215,10 @@ describe("item attach", () => {
     Effect.gen(function* () {
       const { state, cfg, path } = yield* started();
       const fake = gitAndFake(answers(handStarted(state)));
-      const lines = yield* withProc(attachDelegate(cfg, options({ json: true }), ENV), fake.layer);
+      const lines = yield* withProc(
+        inEnv(attachDelegate(cfg, options({ json: true })), ENV),
+        fake.layer,
+      );
       const item = read(path).items[0];
       expect(lines).toEqual([JSON.stringify(item, null, 2)]);
       expect(item.delegates).toEqual([
@@ -256,7 +260,7 @@ describe("item attach", () => {
       const { cfg, path } = yield* started();
       const before = readFileSync(path, "utf8");
       const fake = fakeProc(answers(target));
-      const error = yield* failureIn(attachDelegate(cfg, options({}), ENV), fake.layer);
+      const error = yield* failureIn(inEnv(attachDelegate(cfg, options({})), ENV), fake.layer);
       expect(messageOf(error)).toBe(message);
       expect(readFileSync(path, "utf8")).toBe(before);
       expect(labelCalls(fake.calls.map((call) => call.argv)).length).toBe(0);
@@ -270,7 +274,7 @@ describe("item attach", () => {
         answers(handStarted(state, { foreground: { argv: ["claude"], cwd: state } })),
       );
       const lines = yield* withProc(
-        attachDelegate(cfg, options({ session: "s-typed" }), ENV),
+        inEnv(attachDelegate(cfg, options({ session: "s-typed" })), ENV),
         fake.layer,
       );
       expect(lines[0]).toBe("filed manual (t4, session s-typed) under i1 [delegated]");
@@ -287,7 +291,10 @@ describe("item attach", () => {
       const { state, cfg, path } = yield* started();
       const before = readFileSync(path, "utf8");
       const fake = fakeProc(answers(handStarted(state)));
-      const error = yield* failureIn(attachDelegate(cfg, options({ session }), ENV), fake.layer);
+      const error = yield* failureIn(
+        inEnv(attachDelegate(cfg, options({ session })), ENV),
+        fake.layer,
+      );
       expect(messageOf(error)).toBe(message);
       expect(readFileSync(path, "utf8")).toBe(before);
     }),
@@ -302,7 +309,7 @@ describe("item attach", () => {
           ? { exitCode: 1, stdout: "", stderr: '{"error":{"kind":"unavailable","message":"down"}}' }
           : answer(argv),
       );
-      const error = yield* failureIn(attachDelegate(cfg, options({}), ENV), fake.layer);
+      const error = yield* failureIn(inEnv(attachDelegate(cfg, options({})), ENV), fake.layer);
       expect([error instanceof HerdrError, messageOf(error)]).toEqual([
         true,
         `filed manual under i1 but could not label t4 with fleet.domain=app fleet.task=manual fleet.session=${SESSION} fleet.harness=claude fleet.worktree=${state} fleet.machine=${FAKE_CORE}: down`,
@@ -328,7 +335,7 @@ describe("item attach", () => {
           }
         return answer(argv);
       });
-      yield* withProc(attachDelegate(cfg, options({}), ENV), attach.layer);
+      yield* withProc(inEnv(attachDelegate(cfg, options({})), ENV), attach.layer);
       const ending = gitAndFake((argv) =>
         argv[1] === "get"
           ? ok(JSON.stringify(handStarted(sub, { labels })))
@@ -376,7 +383,10 @@ describe("item attach", () => {
       const fake = fakeProc(answers(handStarted("/x")));
       expect(
         messageOf(
-          yield* failureIn(attachDelegate(cfg, options({ target: "manual" }), ENV), fake.layer),
+          yield* failureIn(
+            inEnv(attachDelegate(cfg, options({ target: "manual" })), ENV),
+            fake.layer,
+          ),
         ),
       ).toBe("manual is already filed under i1");
     }),
@@ -462,7 +472,7 @@ describe("item attach", () => {
       );
 
       const failure = yield* failureIn(
-        attachDelegate(cfg, options({ target: "manual" }), ENV),
+        inEnv(attachDelegate(cfg, options({ target: "manual" })), ENV),
         fakeProc(answers(resumed)).layer,
       );
       expect(messageOf(failure)).toBe("manual is already filed under i1");
@@ -477,8 +487,10 @@ describe("item attach", () => {
       );
       const fake = fakeProc(answers(handStarted("/x")));
       expect([
-        messageOf(yield* failureIn(attachDelegate(cfg, options({}), ENV), fake.layer)),
-        messageOf(yield* failureIn(attachDelegate(cfg, options({ id: "i9" }), ENV), fake.layer)),
+        messageOf(yield* failureIn(inEnv(attachDelegate(cfg, options({})), ENV), fake.layer)),
+        messageOf(
+          yield* failureIn(inEnv(attachDelegate(cfg, options({ id: "i9" })), ENV), fake.layer),
+        ),
       ]).toEqual(["i1 is already done; a delegate needs an open item", "no item i9 in app"]);
       expect(fake.calls.filter((call) => call.argv[2] === "t4").length).toBe(0);
     }),
@@ -488,11 +500,13 @@ describe("item attach", () => {
     Effect.gen(function* () {
       const { state, cfg, path } = yield* started();
       const fake = gitAndFake(answers(handStarted(state)));
-      yield* withProc(attachDelegate(cfg, options({}), ENV), fake.layer);
+      yield* withProc(inEnv(attachDelegate(cfg, options({})), ENV), fake.layer);
       const before = readFileSync(path, "utf8");
       expect([
-        messageOf(yield* failureIn(attachDelegate(cfg, options({ id: "i2" }), ENV), fake.layer)),
-        messageOf(yield* failureIn(attachDelegate(cfg, options({}), ENV), fake.layer)),
+        messageOf(
+          yield* failureIn(inEnv(attachDelegate(cfg, options({ id: "i2" })), ENV), fake.layer),
+        ),
+        messageOf(yield* failureIn(inEnv(attachDelegate(cfg, options({})), ENV), fake.layer)),
       ]).toEqual([
         "manual is already filed under i1; detach it first: coordinate item detach i1 manual",
         "manual is already filed under i1",
@@ -509,7 +523,9 @@ describe("item attach", () => {
           ? ok(JSON.stringify({ address: "t1", state: "live", labels: { "fleet.domain": "app" } }))
           : answers(handStarted("/x"))(argv),
       );
-      expect(messageOf(yield* failureIn(attachDelegate(cfg, options({}), ENV), fake.layer))).toBe(
+      expect(
+        messageOf(yield* failureIn(inEnv(attachDelegate(cfg, options({})), ENV), fake.layer)),
+      ).toBe(
         "only a coordinator changes the backlog, and terminal t1 is not labelled as one; a delegate records what it notices with coordinate finding add",
       );
     }),
@@ -570,7 +586,7 @@ describe("a live delegate on another machine, by name", () => {
       const { cfg, path } = yield* started();
       const fake = fakeProc(remoteAnswers({ "fake-remote/t5": remoteDelegate("fake-remote/t5") }));
       const lines = yield* withProc(
-        attachDelegate(cfg, options({ target: "rem-a" }), ENV),
+        inEnv(attachDelegate(cfg, options({ target: "rem-a" })), ENV),
         fake.layer,
       );
       expect(lines).toEqual([
@@ -589,7 +605,7 @@ describe("a live delegate on another machine, by name", () => {
       yield* withProc(recordDelegate(cfg, "app", { id: "i1", ref: ref("other-name", SESSION) }));
       const fake = fakeProc(remoteAnswers({ "fake-remote/t5": remoteDelegate("fake-remote/t5") }));
       const lines = yield* withProc(
-        detachDelegate(cfg, options({ target: "rem-a" }), ENV),
+        inEnv(detachDelegate(cfg, options({ target: "rem-a" })), ENV),
         fake.layer,
       );
       expect(lines).toEqual([`detached other-name (session ${SESSION}) from i1 [open]`]);
@@ -609,7 +625,10 @@ describe("a live delegate on another machine, by name", () => {
       );
       expect(
         messageOf(
-          yield* failureIn(attachDelegate(cfg, options({ target: "rem-a" }), ENV), fake.layer),
+          yield* failureIn(
+            inEnv(attachDelegate(cfg, options({ target: "rem-a" })), ENV),
+            fake.layer,
+          ),
         ),
       ).toBe("2 live terminals are named rem-a (fake-remote/t5, mini/t2); give its address");
       expect(readFileSync(path, "utf8")).toBe(before);
@@ -624,7 +643,7 @@ describe("item detach", () => {
       yield* withProc(recordDelegate(cfg, "app", { id: "i1", ref: ref("fix-a", SESSION) }));
       const fake = fakeProc(answers(undefined));
       const lines = yield* withProc(
-        detachDelegate(cfg, options({ target: "fix-a" }), ENV),
+        inEnv(detachDelegate(cfg, options({ target: "fix-a" })), ENV),
         fake.layer,
       );
       expect(lines).toEqual([`detached fix-a (session ${SESSION}) from i1 [open]`]);
@@ -641,7 +660,7 @@ describe("item detach", () => {
         yield* withProc(recordDelegate(cfg, "app", { id: "i1", ref: ref("manual", SESSION) }));
         yield* withProc(recordDelegate(cfg, "app", { id: "i1", ref: ref("other", "s-2") }));
         const lines = yield* withProc(
-          detachDelegate(cfg, options({}), ENV),
+          inEnv(detachDelegate(cfg, options({})), ENV),
           fakeProc(answers(handStarted("/x"))).layer,
         );
         expect(lines).toEqual([`detached manual (session ${SESSION}) from i1 [delegated]`]);
@@ -657,7 +676,7 @@ describe("item detach", () => {
         itemClose(cfg, "app", { id: "i1", outcome: "x", dismissed: false, json: false, now: NOW }),
       );
       yield* withProc(
-        detachDelegate(cfg, options({ target: SESSION }), ENV),
+        inEnv(detachDelegate(cfg, options({ target: SESSION })), ENV),
         fakeProc(answers(undefined)).layer,
       );
       expect([read(path).items[0].status, read(path).items[0].delegates]).toEqual(["done", []]);
@@ -672,10 +691,16 @@ describe("item detach", () => {
       const fake = fakeProc(answers(undefined));
       expect([
         messageOf(
-          yield* failureIn(detachDelegate(cfg, options({ target: "fix-a" }), ENV), fake.layer),
+          yield* failureIn(
+            inEnv(detachDelegate(cfg, options({ target: "fix-a" })), ENV),
+            fake.layer,
+          ),
         ),
         messageOf(
-          yield* failureIn(detachDelegate(cfg, options({ target: "nope" }), ENV), fake.layer),
+          yield* failureIn(
+            inEnv(detachDelegate(cfg, options({ target: "nope" })), ENV),
+            fake.layer,
+          ),
         ),
       ]).toEqual(["fix-a is filed under i2, not i1", "i1 has no delegate nope"]);
       expect(readFileSync(path, "utf8")).toBe(before);
@@ -690,7 +715,7 @@ describe("one session, one item", () => {
       yield* withProc(recordDelegate(cfg, "app", { id: "i1", ref: ref("fix-a", "s-1") }));
       yield* withProc(recordDelegate(cfg, "app", { id: "i1", ref: ref("fix-a", "s-2") }));
       const error = yield* failureIn(
-        detachDelegate(cfg, options({ target: "fix-a" }), ENV),
+        inEnv(detachDelegate(cfg, options({ target: "fix-a" })), ENV),
         fakeProc(answers(undefined)).layer,
       );
       expect(messageOf(error)).toBe("fix-a names 2 delegates on i1; pass a session id: s-1, s-2");

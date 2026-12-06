@@ -28,6 +28,7 @@ import {
   tempDir,
   withProc,
   failureIn,
+  inEnv,
 } from "./fixture.ts";
 import { writeEnded } from "./fleet.ts";
 import { setHarnessPolicy } from "./harness-policy.ts";
@@ -316,7 +317,7 @@ describe("start", () => {
         return ok("{}");
       });
       const lines = yield* withProc(
-        start(yield* config(state), "app", { HC_TERMINAL_ID: "t9" }, START_NOW),
+        inEnv(start(yield* config(state), "app", START_NOW), { HC_TERMINAL_ID: "t9" }),
         fake.layer,
       );
       const path = join(state, "backlogs", "app.json");
@@ -381,7 +382,7 @@ describe("start", () => {
       });
       const fake = startFake();
       const error = yield* failureIn(
-        start(cfg, "app", { HC_TERMINAL_ID: "t9" }, START_NOW),
+        inEnv(start(cfg, "app", START_NOW), { HC_TERMINAL_ID: "t9" }),
         fake.layer,
       );
       expect(messageOf(error)).toBe(
@@ -428,7 +429,7 @@ describe("start", () => {
       const { cfg, path } = yield* leasedBy(state, sameCore);
       const fake = handoffFake(t3);
       const lines = yield* withProc(
-        start(cfg, "app", { HC_TERMINAL_ID: "t9" }, START_NOW),
+        inEnv(start(cfg, "app", START_NOW), { HC_TERMINAL_ID: "t9" }),
         fake.layer,
       );
       expect(lines[0]).toBe("labelled t9: fleet.role=coordinator fleet.domain=app");
@@ -445,7 +446,7 @@ describe("start", () => {
       const state = dir();
       const { cfg } = yield* leasedBy(state, sameCore);
       const error = yield* failureIn(
-        start(cfg, "app", { HC_TERMINAL_ID: "t9" }, START_NOW),
+        inEnv(start(cfg, "app", START_NOW), { HC_TERMINAL_ID: "t9" }),
         handoffFake({ state: "live" }).layer,
       );
       expect(messageOf(error)).toBe(
@@ -461,7 +462,7 @@ describe("start", () => {
         const state = dir();
         const { cfg } = yield* leasedBy(state, { ...sameCore, machine: "fake-remote" });
         const fake = handoffFake(undefined);
-        yield* failureIn(start(cfg, "app", { HC_TERMINAL_ID: "t9" }, START_NOW), fake.layer);
+        yield* failureIn(inEnv(start(cfg, "app", START_NOW), { HC_TERMINAL_ID: "t9" }), fake.layer);
         expect(fake.calls.map((call) => call.argv)).toEqual([["hc", "server", "status", "--json"]]);
       }),
   );
@@ -475,7 +476,7 @@ describe("start", () => {
         expiry: "2026-11-23T12:00:00.000Z",
       });
       const lines = yield* withProc(
-        start(cfg, "app", { HC_TERMINAL_ID: "t9" }, START_NOW),
+        inEnv(start(cfg, "app", START_NOW), { HC_TERMINAL_ID: "t9" }),
         startFake().layer,
       );
       expect(lines[0]).toBe("labelled t9: fleet.role=coordinator fleet.domain=app");
@@ -496,7 +497,7 @@ describe("start", () => {
         throw new Error(`unexpected command: ${argv.join(" ")}`);
       });
       const error = yield* failureIn(
-        start(yield* config(state), "app", { HC_TERMINAL_ID: "t9" }),
+        inEnv(start(yield* config(state), "app"), { HC_TERMINAL_ID: "t9" }),
         fake.layer,
       );
       expect(messageOf(error)).toBe(
@@ -1803,7 +1804,7 @@ describe("spawn", () => {
       const state = dir();
       const fake = spawnFake(labels);
       const error = yield* failureIn(
-        spawn(yield* config(state), spawnOptions({ cwd: state }), ENV),
+        inEnv(spawn(yield* config(state), spawnOptions({ cwd: state })), ENV),
         fake.layer,
       );
       expect(messageOf(error)).toBe(
@@ -1829,7 +1830,10 @@ describe("spawn", () => {
       const state = dir();
       const cfg = yield* withDefaultHarness(state, "claude");
       const fake = spawnFake(MANAGER, [listed]);
-      const error = yield* failureIn(spawn(cfg, spawnOptions({ cwd: state }), ENV), fake.layer);
+      const error = yield* failureIn(
+        inEnv(spawn(cfg, spawnOptions({ cwd: state })), ENV),
+        fake.layer,
+      );
       expect(messageOf(error)).toBe(
         `tasks already has a live coordinator: ${named}; go to it instead of spawning another`,
       );
@@ -1853,7 +1857,7 @@ describe("spawn", () => {
       });
       const fake = spawnFake(MANAGER);
       const error = yield* failureIn(
-        spawn(cfg, spawnOptions({ cwd: state, harness: "pi" }), ENV),
+        inEnv(spawn(cfg, spawnOptions({ cwd: state, harness: "pi" })), ENV),
         fake.layer,
       );
       expect(messageOf(error)).toBe(
@@ -1868,9 +1872,11 @@ describe("spawn", () => {
       const state = dir();
       const fake = spawnFake(MANAGER);
       const error = yield* failureIn(
-        spawn(
-          yield* withDefaultHarness(state, "claude"),
-          spawnOptions({ cwd: state, effort: "minimal" }),
+        inEnv(
+          spawn(
+            yield* withDefaultHarness(state, "claude"),
+            spawnOptions({ cwd: state, effort: "minimal" }),
+          ),
           ENV,
         ),
         fake.layer,
@@ -1887,7 +1893,7 @@ describe("spawn", () => {
       const state = dir();
       const fake = spawnFake(MANAGER);
       const error = yield* failureIn(
-        spawn(yield* withDefaultHarness(state, "claude"), spawnOptions({ cwd: state }), {}),
+        inEnv(spawn(yield* withDefaultHarness(state, "claude"), spawnOptions({ cwd: state })), {}),
         fake.layer,
       );
       expect(messageOf(error)).toBe(
@@ -1912,9 +1918,8 @@ describe("spawn", () => {
         domain,
       );
       const result = yield* withProc(
-        spawn(
-          yield* withDefaultHarness(state, "claude"),
-          spawnOptions({ domain, cwd: state }),
+        inEnv(
+          spawn(yield* withDefaultHarness(state, "claude"), spawnOptions({ domain, cwd: state })),
           ENV,
         ),
         fake.layer,
@@ -1933,14 +1938,17 @@ describe("spawn", () => {
     Effect.gen(function* () {
       const state = dir();
       const cfg = yield* withDefaultHarness(state, "claude");
-      const missing = yield* failureIn(spawn(cfg, spawnOptions(), ENV), spawnFake(MANAGER).layer);
+      const missing = yield* failureIn(
+        inEnv(spawn(cfg, spawnOptions()), ENV),
+        spawnFake(MANAGER).layer,
+      );
       expect(messageOf(missing)).toBe(
         "tasks has no backlog yet; pass --cwd <dir>: the folder the tasks coordinator starts in",
       );
       expect(existsSync(tasksDocument(state))).toBe(false);
       const gone = join(state, "gone");
       const absent = yield* failureIn(
-        spawn(cfg, spawnOptions({ cwd: gone }), ENV),
+        inEnv(spawn(cfg, spawnOptions({ cwd: gone })), ENV),
         spawnFake(MANAGER).layer,
       );
       expect(messageOf(absent)).toBe(`${gone} does not exist`);
@@ -1956,7 +1964,7 @@ describe("spawn", () => {
         [{ address: "t8", name: "tasks-coordinator", state: "live" }],
       );
       const error = yield* failureIn(
-        spawn(yield* withDefaultHarness(state, "claude"), spawnOptions({ cwd: state }), ENV),
+        inEnv(spawn(yield* withDefaultHarness(state, "claude"), spawnOptions({ cwd: state })), ENV),
         fake.layer,
       );
       expect(messageOf(error)).toBe("a live terminal is already named tasks-coordinator (t8)");
@@ -1975,7 +1983,10 @@ describe("spawn", () => {
         const state = dir();
         const fake = spawnFake(MANAGER);
         const result = yield* withProc(
-          spawn(yield* withDefaultHarness(state, "claude"), spawnOptions({ cwd: state }), ENV),
+          inEnv(
+            spawn(yield* withDefaultHarness(state, "claude"), spawnOptions({ cwd: state })),
+            ENV,
+          ),
           fake.layer,
         );
         const calls = fake.calls.map((call) => call.argv);
@@ -2071,7 +2082,7 @@ describe("spawn", () => {
         const before = readFileSync(tasksDocument(state), "utf8");
         const fake = spawnFake(MANAGER);
         const error = yield* failureIn(
-          spawn(cfg, spawnOptions({ items: ["first"] }), ENV),
+          inEnv(spawn(cfg, spawnOptions({ items: ["first"] })), ENV),
           fake.layer,
         );
         expect(messageOf(error)).toBe(
@@ -2087,12 +2098,12 @@ describe("spawn", () => {
       const state = dir();
       const cfg = yield* withDefaultHarness(state, "claude");
       const taken = yield* failureIn(
-        spawn(cfg, spawnOptions({ cwd: state, items: ["first"] }), ENV),
+        inEnv(spawn(cfg, spawnOptions({ cwd: state, items: ["first"] })), ENV),
         spawnFake(MANAGER, [], [{ address: "t8", name: "tasks-coordinator", state: "live" }]).layer,
       );
       expect(messageOf(taken)).toBe("a live terminal is already named tasks-coordinator (t8)");
       const blank = yield* failureIn(
-        spawn(cfg, spawnOptions({ cwd: state, items: ["first", " "] }), ENV),
+        inEnv(spawn(cfg, spawnOptions({ cwd: state, items: ["first", " "] })), ENV),
         spawnFake(MANAGER).layer,
       );
       expect(messageOf(blank)).toBe("--item: title is empty");
@@ -2111,7 +2122,7 @@ describe("spawn", () => {
         const caller = readFileSync(join(state, "backlogs", "manager.json"), "utf8");
         const lines = spawnOutput(
           yield* withProc(
-            spawn(cfg, spawnOptions({ cwd: state, items: ["first", "second"] }), ENV),
+            inEnv(spawn(cfg, spawnOptions({ cwd: state, items: ["first", "second"] })), ENV),
             spawnFake(MANAGER).layer,
           ),
         );
@@ -2148,7 +2159,7 @@ describe("spawn", () => {
         const before = readFileSync(tasksDocument(state), "utf8");
         const fake = spawnFake(MANAGER);
         const error = yield* failureIn(
-          spawn(cfg, spawnOptions({ items: ["first"] }), ENV),
+          inEnv(spawn(cfg, spawnOptions({ items: ["first"] })), ENV),
           fake.layer,
         );
         expect(messageOf(error)).toBe(
@@ -2165,7 +2176,10 @@ describe("spawn", () => {
     Effect.gen(function* () {
       const state = dir();
       const cfg = yield* withDefaultHarness(state, "claude");
-      yield* withProc(spawn(cfg, spawnOptions({ cwd: state }), ENV), spawnFake(MANAGER).layer);
+      yield* withProc(
+        inEnv(spawn(cfg, spawnOptions({ cwd: state })), ENV),
+        spawnFake(MANAGER).layer,
+      );
       expect(readJson(tasksDocument(state)).lease).toEqual({
         machine: "fake-core",
         address: "t7",
@@ -2185,7 +2199,7 @@ describe("spawn", () => {
       });
       const later = Date.parse("2026-11-23T00:01:00.000Z");
       const lines = yield* withProc(
-        start(cfg, "tasks", { HC_TERMINAL_ID: "t7" }, later),
+        inEnv(start(cfg, "tasks", later), { HC_TERMINAL_ID: "t7" }),
         own.layer,
       );
       expect(lines[0]).toBe("labelled t7: fleet.role=coordinator fleet.domain=tasks");
@@ -2209,7 +2223,10 @@ describe("spawn", () => {
           tasksDocument(state),
           JSON.stringify({ ...readJson(tasksDocument(state)), lease: gone }),
         );
-        const result = yield* withProc(spawn(cfg, spawnOptions(), ENV), spawnFake(MANAGER).layer);
+        const result = yield* withProc(
+          inEnv(spawn(cfg, spawnOptions()), ENV),
+          spawnFake(MANAGER).layer,
+        );
         expect([result.terminal, result.status]).toEqual(["t7", "ready"]);
         expect(readJson(tasksDocument(state)).lease).toEqual({
           machine: "fake-core",
@@ -2237,7 +2254,10 @@ describe("spawn", () => {
           );
           return ok('{"address":"t7"}');
         });
-        const error = yield* failureIn(spawn(cfg, spawnOptions({ cwd: state }), ENV), fake.layer);
+        const error = yield* failureIn(
+          inEnv(spawn(cfg, spawnOptions({ cwd: state })), ENV),
+          fake.layer,
+        );
         expect(messageOf(error)).toBe(
           "launched t7 but could not verify its lease: tasks already has a coordinator: fake-remote/t1fn holds its lease until 2026-11-23T00:03:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it); left the agent running without coordinator labels",
         );
@@ -2265,7 +2285,9 @@ describe("spawn", () => {
         yield* ownedBy(cfg, "tasks", [first, second]);
         const before = readFileSync(tasksDocument(state), "utf8");
         const fake = spawnFake(MANAGER);
-        const lines = spawnOutput(yield* withProc(spawn(cfg, spawnOptions(), ENV), fake.layer));
+        const lines = spawnOutput(
+          yield* withProc(inEnv(spawn(cfg, spawnOptions()), ENV), fake.layer),
+        );
         const calls = fake.calls.map((call) => call.argv);
         const run = calls.find((argv) => argv[1] === "run") ?? [];
         expect(calls[3]).toEqual([
@@ -2290,7 +2312,7 @@ describe("spawn", () => {
       yield* itemAdd(cfg, "tasks", { title: "old", json: false, now: SPAWN_NOW });
       const lines = spawnOutput(
         yield* withProc(
-          spawn(cfg, spawnOptions({ cwd: state, items: ["new"] }), ENV),
+          inEnv(spawn(cfg, spawnOptions({ cwd: state, items: ["new"] })), ENV),
           spawnFake(MANAGER).layer,
         ),
       );
@@ -2318,7 +2340,7 @@ describe("spawn", () => {
           now: SPAWN_NOW,
         });
         const failed = yield* failureIn(
-          spawn(cfg, spawnOptions({ cwd: state, items: ["first", "second"] }), ENV),
+          inEnv(spawn(cfg, spawnOptions({ cwd: state, items: ["first", "second"] })), ENV),
           spawnFake(MANAGER, [], [], undefined, undefined, "tasks", {
             exitCode: 1,
             stdout: "",
@@ -2328,7 +2350,7 @@ describe("spawn", () => {
         expect(messageOf(failed)).toBe("boom");
         const lines = spawnOutput(
           yield* withProc(
-            spawn(cfg, spawnOptions({ cwd: state, items: ["first", "third"] }), ENV),
+            inEnv(spawn(cfg, spawnOptions({ cwd: state, items: ["first", "third"] })), ENV),
             spawnFake(MANAGER).layer,
           ),
         );
@@ -2365,7 +2387,7 @@ describe("spawn", () => {
       yield* ownedBy(cfg, "tasks", [link]);
       const fake = spawnFake(MANAGER);
       const lines = spawnOutput(
-        yield* withProc(spawn(cfg, spawnOptions({ cwd: `${link}/` }), ENV), fake.layer),
+        yield* withProc(inEnv(spawn(cfg, spawnOptions({ cwd: `${link}/` })), ENV), fake.layer),
       );
       const run = fake.calls.map((call) => call.argv).find((argv) => argv[1] === "run") ?? [];
       expect(readJson(tasksDocument(state)).boundary).toEqual({ owned: [link], adjacent: [] });
@@ -2379,9 +2401,11 @@ describe("spawn", () => {
       const state = dir();
       const fake = spawnFake(MANAGER);
       yield* withProc(
-        spawn(
-          yield* withDefaultHarness(state, "claude"),
-          spawnOptions({ cwd: state, harness: "pi", model: "anthropic/opus", effort: "high" }),
+        inEnv(
+          spawn(
+            yield* withDefaultHarness(state, "claude"),
+            spawnOptions({ cwd: state, harness: "pi", model: "anthropic/opus", effort: "high" }),
+          ),
           ENV,
         ),
         fake.layer,
@@ -2440,11 +2464,13 @@ describe("spawn", () => {
           const fake = spawnFake(MANAGER, [], listed, [], launched);
           const sleeps: number[] = [];
           const result = yield* withProc(
-            spawn(
-              yield* withDefaultHarness(state, "claude"),
-              spawnOptions({ cwd: state }),
+            inEnv(
+              spawn(
+                yield* withDefaultHarness(state, "claude"),
+                spawnOptions({ cwd: state }),
+                fastWait(sleeps),
+              ),
               ENV,
-              fastWait(sleeps),
             ),
             fake.layer,
           );
@@ -2483,11 +2509,13 @@ describe("spawn", () => {
           const state = dir();
           const stale = { address: "t-old", state: "live", parent: "t3" };
           const onlyStale = yield* withProc(
-            spawn(
-              yield* withDefaultHarness(state, "claude"),
-              spawnOptions({ cwd: state }),
+            inEnv(
+              spawn(
+                yield* withDefaultHarness(state, "claude"),
+                spawnOptions({ cwd: state }),
+                fastWait([]),
+              ),
               ENV,
-              fastWait([]),
             ),
             spawnFake(MANAGER, [], [], [stale], {
               address: "t7",
@@ -2497,11 +2525,13 @@ describe("spawn", () => {
           );
           expect([onlyStale.status, onlyStale.watcher]).toEqual(["working", null]);
           const both = yield* withProc(
-            spawn(
-              yield* withDefaultHarness(dir(), "claude"),
-              spawnOptions({ cwd: state }),
+            inEnv(
+              spawn(
+                yield* withDefaultHarness(dir(), "claude"),
+                spawnOptions({ cwd: state }),
+                fastWait([]),
+              ),
               ENV,
-              fastWait([]),
             ),
             spawnFake(MANAGER, [], [], [stale, { address: "t-new", state: "live", parent: "t7" }])
               .layer,
@@ -2516,11 +2546,13 @@ describe("spawn", () => {
         const fake = spawnFake(MANAGER, [], [], [], { address: "t7", state: "exited" });
         const sleeps: number[] = [];
         const result = yield* withProc(
-          spawn(
-            yield* withDefaultHarness(state, "claude"),
-            spawnOptions({ cwd: state }),
+          inEnv(
+            spawn(
+              yield* withDefaultHarness(state, "claude"),
+              spawnOptions({ cwd: state }),
+              fastWait(sleeps),
+            ),
             ENV,
-            fastWait(sleeps),
           ),
           fake.layer,
         );

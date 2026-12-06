@@ -5,7 +5,7 @@ import { hostname } from "node:os";
 import { Effect } from "effect";
 import { itemAdd } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
-import { g, initRepo, tempDir, withProc, failureIn } from "./fixture.ts";
+import { g, initRepo, tempDir, withProc, failureIn, inEnv } from "./fixture.ts";
 import { delegate, start, type DelegateOptions } from "./lifecycle.ts";
 import { FAKE_CORE, fakeProc, ok, type RunOutput } from "./proc.ts";
 import { capacityQueuePath, enqueueCapacityWait, readCapacityQueue } from "./capacity-queue.ts";
@@ -86,7 +86,7 @@ const withItem = (
         ? yield* configFromMachineCores(state, cores)
         : yield* config(state, budget, cores, machineBudgets);
     const setup = fleet(COORDINATOR, [], callerAddress);
-    yield* withProc(start(cfg, "app", { HC_TERMINAL_ID: callerAddress }), setup.layer);
+    yield* withProc(inEnv(start(cfg, "app"), { HC_TERMINAL_ID: callerAddress }), setup.layer);
     yield* withProc(itemAdd(cfg, "app", { title: "native gate work", json: false, now: NOW }));
     return { cfg, path: join(state, "backlogs", "app.json") };
   });

@@ -25,6 +25,7 @@ import {
   readState,
   withProc,
   tempDir,
+  inEnv,
 } from "./fixture.ts";
 import { keys } from "./state-store.ts";
 import { start } from "./lifecycle.ts";
@@ -564,7 +565,7 @@ eachBackend("coordinate CLI Markdown flags", () => {
       cliState(state);
       const cfg = yield* resolveConfig({ backlog_dir: join(state, "md"), state_dir: state }, "/c");
       yield* withProc(
-        start(cfg, "app", { HC_TERMINAL_ID: "t9" }),
+        inEnv(start(cfg, "app"), { HC_TERMINAL_ID: "t9" }),
         fakeProc((argv) => {
           if (argv[1] === "ls") return ok('{"terminals":[]}');
           if (argv[1] === "get")

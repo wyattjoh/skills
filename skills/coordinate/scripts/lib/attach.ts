@@ -10,7 +10,6 @@ import { currentBranch, gitTry } from "./git.ts";
 import { harnessOf } from "./harness.ts";
 import { localMachine, machineOfAddress } from "./delegate-capacity.ts";
 import * as hc from "./herdr.ts";
-import { environment } from "./cli-runtime.ts";
 
 const json = (value: unknown): string[] => [JSON.stringify(value, null, 2)];
 
@@ -55,16 +54,13 @@ export type AttachOptions = {
  * track it. Every refusal runs before anything is written; existing labels are never overwritten.
  * @param config Config.
  * @param options Item, target, `--domain`, `--json`.
- * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @returns Lines to print.
  */
 export const attachDelegate = Effect.fn("attachDelegate")(function* (
   config: Config,
   options: AttachOptions,
-  envOverride?: Record<string, string | undefined>,
 ) {
-  const env = envOverride ?? (yield* environment);
-  const domain = yield* coordinatorDomain(options.domain, env);
+  const domain = yield* coordinatorDomain(options.domain);
   const { backlog } = yield* readDocument(config, domain);
   const problem = unfileable(backlog, options.id);
   if (problem) {
@@ -185,16 +181,13 @@ export const attachDelegate = Effect.fn("attachDelegate")(function* (
  * terminal. Labels stay, so a live terminal shows as an unfiled delegate again.
  * @param config Config.
  * @param options Item, target, `--domain`, `--json`.
- * @param envOverride Environment (`HC_TERMINAL_ID`).
  * @returns Lines to print.
  */
 export const detachDelegate = Effect.fn("detachDelegate")(function* (
   config: Config,
   options: AttachOptions,
-  envOverride?: Record<string, string | undefined>,
 ) {
-  const env = envOverride ?? (yield* environment);
-  const domain = yield* coordinatorDomain(options.domain, env);
+  const domain = yield* coordinatorDomain(options.domain);
   const { backlog } = yield* readDocument(config, domain);
   const found = backlog.items.find((entry) => entry.id === options.id);
   const named = found?.delegates.some(

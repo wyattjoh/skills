@@ -378,7 +378,7 @@ const watcherName = (domain: string): string => `watch-${domainNamePart(domain, 
  * @param domain Domain to watch.
  * @param owner Coordinator terminal address, passed explicitly to the child.
  * @param replace Stop existing watcher terminals and replace the process holding the watch lock.
- * @param envOverride Environment: a set `COORDINATE_CONFIG` is passed on, since Herdr starts the watcher's
+ * A set `COORDINATE_CONFIG` in the Config environment is passed on, since Herdr starts the watcher's
  * terminal with its own environment, and a watcher reading another config would watch other state.
  * @returns The resulting watcher state.
  */
@@ -387,9 +387,8 @@ export const armWatcher = Effect.fn("armWatcher")(function* (
   domain: string,
   owner: string,
   replace = false,
-  envOverride?: Record<string, string | undefined>,
 ) {
-  const env = envOverride ?? (yield* environment);
+  const env = yield* environment;
   yield* checkDomainName(domain);
   const coordinator = yield* hc.get(owner);
   if (
