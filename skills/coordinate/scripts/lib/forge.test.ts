@@ -330,7 +330,21 @@ describe("listPullRequests", () => {
         ["gh", "pr", "list"],
         ["gh", "pr", "view"],
       ]);
-      expect(fake.calls[0]?.argv.at(-1)).not.toContain("statusCheckRollup");
+      expect(fake.calls[0]?.argv).toEqual([
+        "gh",
+        "pr",
+        "list",
+        "-R",
+        "github.com/o/r",
+        "--author",
+        "@me",
+        "--state",
+        "all",
+        "--limit",
+        "200",
+        "--json",
+        "number,url,state,headRefName,headRefOid,baseRefName,reviewDecision",
+      ]);
     }),
   );
 
