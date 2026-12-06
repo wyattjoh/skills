@@ -32,7 +32,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { Console, Context, Effect, Schema } from "effect";
+import { Console, Context, Effect, Layer, Schema } from "effect";
 import { parse as parseYaml } from "yaml";
 import { CliExit, runMain } from "./lib/cli.ts";
 import { convertMdx, splitFrontmatter } from "./lib/mdx.ts";
@@ -130,39 +130,48 @@ const GIT_ENV_KEYS = new Set([
   "GIT_CEILING_DIRECTORIES",
 ]);
 
-const cleanGitEnv = (): Record<string, string> =>
+const cleanGitEnv = (inherited: Record<string, string | undefined>): Record<string, string> =>
   Object.fromEntries(
-    Object.entries(process.env).filter(
+    Object.entries(inherited).filter(
       (e): e is [string, string] => e[1] !== undefined && !GIT_ENV_KEYS.has(e[0]),
     ),
   );
 
+type GitRunner = (args: string[], cwd?: string) => Effect.Effect<string, BuildError>;
+
 /**
  * Runs git with the repository-location variables stripped, failing with a BuildError on a non-zero exit.
  */
-export const Git = Context.Reference<
-  (args: string[], cwd?: string) => Effect.Effect<string, BuildError>
->("alchemy/Git", { defaultValue: () => spawnGit });
+export class Git extends Context.Service<Git, GitRunner>()("alchemy/Git") {}
 
-const spawnGit = Effect.fn("alchemy.git")(function* (args: string[], cwd?: string) {
-  const result = yield* Effect.try({
-    try: () =>
-      Bun.spawnSync(["git", ...args], {
-        cwd,
-        env: cleanGitEnv(),
-        timeout: 120_000,
-        stdio: [null, "pipe", "pipe"],
-      }),
-    catch: (cause) => new BuildError({ operation: `git ${args.join(" ")}`, cause }),
-  });
-  if (result.exitCode !== 0) {
-    return yield* new BuildError({
-      operation: `git ${args.join(" ")}`,
-      cause: result.stderr.toString().trim(),
+/**
+ * The real git runner.
+ * @param inherited The environment git starts from (the entry point passes process.env).
+ * @returns A layer providing Git.
+ */
+export const gitLayer = (inherited: Record<string, string | undefined>) =>
+  Layer.succeed(Git, spawnGit(inherited));
+
+const spawnGit = (inherited: Record<string, string | undefined>): GitRunner =>
+  Effect.fn("alchemy.git")(function* (args: string[], cwd?: string) {
+    const result = yield* Effect.try({
+      try: () =>
+        Bun.spawnSync(["git", ...args], {
+          cwd,
+          env: cleanGitEnv(inherited),
+          timeout: 120_000,
+          stdio: [null, "pipe", "pipe"],
+        }),
+      catch: (cause) => new BuildError({ operation: `git ${args.join(" ")}`, cause }),
     });
-  }
-  return result.stdout.toString().trim();
-});
+    if (result.exitCode !== 0) {
+      return yield* new BuildError({
+        operation: `git ${args.join(" ")}`,
+        cause: result.stderr.toString().trim(),
+      });
+    }
+    return result.stdout.toString().trim();
+  });
 
 /** Sparse, blobless checkout of just the paths we read. Cheap to refresh. */
 const syncCheckout = Effect.fn("alchemy.syncCheckout")(function* (CHECKOUT: string, REF: string) {
@@ -553,7 +562,7 @@ const build = Effect.fn("alchemy.build")(function* ({
  *
  * @param args - Arguments after the script path.
  */
-export const run = (args: ReadonlyArray<string>): Effect.Effect<void, CliExit> => {
+export const run = (args: ReadonlyArray<string>): Effect.Effect<void, CliExit, Git> => {
   const opt = (f: string) => {
     const i = args.indexOf(f);
     return i === -1 ? undefined : args[i + 1];
@@ -571,4 +580,6 @@ export const run = (args: ReadonlyArray<string>): Effect.Effect<void, CliExit> =
   );
 };
 
-if (import.meta.main) await runMain(run(process.argv.slice(2)));
+if (import.meta.main) {
+  await runMain(run(process.argv.slice(2)).pipe(Effect.provide(gitLayer(process.env))));
+}

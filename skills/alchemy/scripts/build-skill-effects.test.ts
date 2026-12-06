@@ -65,13 +65,17 @@ const upstream = () => {
   return src;
 };
 
+// A --src tree without .git needs no git at all.
+const noGit = (args: string[]) =>
+  Effect.fail(new BuildError({ operation: `git ${args[0]}`, cause: "unexpected git call" }));
+
 describe("build-skill CLI", () => {
   it.effect("builds the corpus from --src, then --check reports it current and later stale", () =>
     Effect.gen(function* () {
       const skill = tempRoot();
       const src = upstream();
       const inSkill = <A, E, R>(program: Effect.Effect<A, E, R>) =>
-        Effect.provideService(program, SkillRoot, skill);
+        program.pipe(Effect.provideService(SkillRoot, skill), Effect.provideService(Git, noGit));
 
       const built = yield* runCli(inSkill(run(["--src", src])));
       expect(built).toEqual({
