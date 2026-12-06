@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "mcp": "bun scripts/mcp-server.ts",
-    "test": "bun test"
+    "test": "bun --bun vitest run --root ../.. skills/coordinate/"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

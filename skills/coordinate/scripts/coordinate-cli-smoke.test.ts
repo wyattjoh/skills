@@ -15,7 +15,7 @@ import {
 // test runs in-process (cli-fixture.ts). State a group needs is seeded in-process first.
 const made = removeAfterAll();
 const sandbox = backendSandbox(made);
-const SPAWN_TIMEOUT_MS = 120_000;
+const SPAWN_TIMEOUT_MS = 60_000;
 
 const started = (prefix: string, backend: Parameters<typeof sandbox>[0]) =>
   Effect.gen(function* () {

@@ -22,10 +22,8 @@ export default defineConfig({
     // (caught by an outer timeout) instead of silently orphaning the child.
     pool: "forks",
     maxWorkers: 8,
-    // TEMPORARY (Spec #9): raised from 15s with the spawn timeout scale in test-setup.ts until the
-    // coordinate CLI tests run in-process; AGENT-456 restores 15s after measuring.
-    testTimeout: 120_000,
-    hookTimeout: 120_000,
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
     globalSetup: ["./test-global-setup.ts"],
     setupFiles: ["./test-setup.ts"],
   },

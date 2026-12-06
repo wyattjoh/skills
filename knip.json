@@ -23,6 +23,5 @@
       "project": ["hooks/core/**/*.ts", "pi/**/*.ts"]
     }
   },
-  "ignoreExportsUsedInFile": true,
-  "ignoreDependencies": ["@effect/vitest"]
+  "ignoreExportsUsedInFile": true
 }

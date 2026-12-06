@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun test"
+    "test": "bun --bun vitest run --root ../.. skills/beam-me-up/"
   },
   "dependencies": {
     "@effect/platform-bun": "4.2.0",

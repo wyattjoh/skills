@@ -9,7 +9,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "bun test",
+    "test": "bun --bun vitest run --root ../.. plugins/to-code/",
     "test:mod": "claude plugin test .",
     "demo": "bun demo/build.ts"
   },

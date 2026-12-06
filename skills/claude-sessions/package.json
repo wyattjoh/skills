@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun test",
+    "test": "bun --bun vitest run --root ../.. skills/claude-sessions/",
     "fixtures": "bun scripts/fixtures/generate.ts"
   },
   "dependencies": {

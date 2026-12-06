@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun test"
+    "test": "bun --bun vitest run --root ../.. skills/setup-forgejo-renovate/"
   }
 }

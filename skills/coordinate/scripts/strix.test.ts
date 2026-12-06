@@ -34,12 +34,12 @@ describe.skipIf(!ready)("strix: Boundary checkout map", () => {
   beforeAll(() => {
     run = strixRun();
     local = initRepo();
-  }, 240_000);
+  }, 60_000);
   afterAll(() => {
     if (local !== "") rmSync(local, { recursive: true, force: true });
     const left = run?.teardown() ?? [];
     expect(left).toEqual([]);
-  }, 480_000);
+  }, 120_000);
 
   it("records a strix checkout, lists it in backlog show, and removes it", () => {
     if (!run) return;
@@ -74,7 +74,7 @@ describe.skipIf(!ready)("strix: Boundary checkout map", () => {
     });
     const after = run.cli(["backlog", "show", "--json"]);
     expect(JSON.parse(after.output).boundary).toEqual({ owned: [local], adjacent: [] });
-  }, 480_000);
+  }, 120_000);
 
   it("refuses a machine Herdr does not know and this machine's own name", () => {
     if (!run) return;
@@ -114,7 +114,7 @@ describe.skipIf(!ready)("strix: Boundary checkout map", () => {
       exitCode: 1,
       output: `refused: ${core} is this machine (${core}); its checkout is the owned path itself\n`,
     });
-  }, 240_000);
+  }, 60_000);
 });
 
 describe.skipIf(!ready)("strix: remote delegate launch", () => {
@@ -139,12 +139,12 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
     const second = run.cli(["item", "add", "strix budget"]);
     expect(second.exitCode).toBe(0);
     queuedItem = /\bi\d+\b/.exec(second.output)?.[0] ?? "";
-  }, 360_000);
+  }, 90_000);
   afterAll(() => {
     if (local !== "") rmSync(local, { recursive: true, force: true });
     const left = run?.teardown() ?? [];
     expect(left).toEqual([]);
-  }, 720_000);
+  }, 180_000);
 
   const launch = (name: string, extra: readonly string[] = [], timeoutMs = 60_000) =>
     run?.cli(
@@ -172,7 +172,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
       exitCode: 1,
       output: `refused: ${local} has no checkout on strix; record one with coordinate backlog boundary add ${local} --machine strix --checkout <path>\n`,
     });
-  }, 360_000);
+  }, 90_000);
 
   it("refuses a machine that lacks the harness, naming the machine's own domain", () => {
     if (!run) return;
@@ -184,7 +184,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
       output:
         "refused: strix lacks pi on its login PATH; setting up strix belongs to strix's own domain, so file it there\n",
     });
-  }, 360_000);
+  }, 90_000);
 
   it("refuses a recorded checkout that is not a Git repository there", () => {
     if (!run) return;
@@ -221,7 +221,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
     } finally {
       rmSync(other, { recursive: true, force: true });
     }
-  }, 360_000);
+  }, 90_000);
 
   it("starts Claude Code on strix in a remote worktree while this machine's budget is full", () => {
     if (!run) return;
@@ -378,7 +378,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
         30,
       ),
     ).toEqual({ exitCode: 0, output: "0\n" });
-  }, 720_000);
+  }, 180_000);
 
   it("applies strix's own budget: refuses when it is full and queues with --queue-if-full", () => {
     if (!run) return;
@@ -446,7 +446,7 @@ describe.skipIf(!ready)("strix: remote delegate launch", () => {
     expect(
       onStrix(`test -e ${shellWord(`${remote}/.claude/worktrees/${name}`)} || echo absent`, 20),
     ).toEqual({ exitCode: 0, output: "absent\n" });
-  }, 720_000);
+  }, 180_000);
 });
 
 describe.skipIf(!ready)("strix: watching a remote delegate", () => {
@@ -471,12 +471,12 @@ describe.skipIf(!ready)("strix: watching a remote delegate", () => {
       run.cli(["backlog", "boundary", "add", local, "--machine", STRIX, "--checkout", remote])
         .exitCode,
     ).toBe(0);
-  }, 360_000);
+  }, 90_000);
   afterAll(() => {
     if (local !== "") rmSync(local, { recursive: true, force: true });
     const left = run?.teardown() ?? [];
     expect(left).toEqual([]);
-  }, 720_000);
+  }, 180_000);
 
   it("fires settled and gone for Claude Code on strix, and status names its machine", () => {
     if (!run) return;
@@ -565,7 +565,7 @@ describe.skipIf(!ready)("strix: watching a remote delegate", () => {
         event.includes(' kind="gone"'),
       ),
     ).toEqual([gone]);
-  }, 2_400_000);
+  }, 600_000);
 });
 
 // Whether a process running the given command line exists on strix; the pattern is split so the
@@ -675,13 +675,13 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
     // The fresh worktree is not trusted on strix yet: answer the dialog for the suite's own delegate.
     if (settled(address, 120_000) === "blocked")
       expect(answerTrustDialog(address, worktree)).toBe(true);
-  }, 1_200_000);
+  }, 300_000);
   afterAll(() => {
     if (planted.length > 0) onStrix(`kill -9 ${planted.join(" ")} 2>/dev/null; true`, 20);
     if (local !== "") rmSync(local, { recursive: true, force: true });
     const left = run?.teardown() ?? [];
     expect(left).toEqual([]);
-  }, 720_000);
+  }, 180_000);
 
   it("send delivers a message to a remote delegate by its name", () => {
     if (!run) return;
@@ -704,7 +704,7 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
       }).stdout.toString();
     }
     expect(screen.includes(`pong-${run.id}`)).toBe(true);
-  }, 1_600_000);
+  }, 400_000);
 
   it("end stops the remote terminal and its leftover processes on strix, recording machine and worktree", () => {
     if (!run) return;
@@ -800,7 +800,7 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
       space: true,
       machine: STRIX,
     });
-  }, 1_600_000);
+  }, 400_000);
 
   it("resume restarts the ended remote delegate on strix in its worktree", () => {
     if (!run) return;
@@ -852,7 +852,7 @@ describe.skipIf(!ready)("strix: remote send, end and resume", () => {
     ]);
     expect(runningOnStrix(session, true)).toBe(true);
     expect(existsSync(join(run.stateDir, "ended", `${session}.json`))).toBe(false);
-  }, 1_600_000);
+  }, 400_000);
 });
 
 /**
@@ -900,12 +900,12 @@ describe.skipIf(!ready)("strix: draining a remote delegate's outbox", () => {
       run.cli(["backlog", "boundary", "add", local, "--machine", STRIX, "--checkout", remote])
         .exitCode,
     ).toBe(0);
-  }, 360_000);
+  }, 90_000);
   afterAll(() => {
     if (local !== "") rmSync(local, { recursive: true, force: true });
     const left = run?.teardown() ?? [];
     expect(left).toEqual([]);
-  }, 720_000);
+  }, 180_000);
 
   it("briefs the delegate on its outbox and applies each finding and notify line once", () => {
     if (!run) return;
@@ -1007,7 +1007,7 @@ describe.skipIf(!ready)("strix: draining a remote delegate's outbox", () => {
     expect(outboxEvents()).toEqual([]);
     expect(outboxEvents()).toEqual([]);
     expect(findings()).toEqual([applied]);
-  }, 2_400_000);
+  }, 600_000);
 });
 
 describe.skipIf(!ready)("strix: remote settle and bundle fetch", () => {
@@ -1032,12 +1032,12 @@ describe.skipIf(!ready)("strix: remote settle and bundle fetch", () => {
       run.cli(["backlog", "boundary", "add", local, "--machine", STRIX, "--checkout", remote])
         .exitCode,
     ).toBe(0);
-  }, 480_000);
+  }, 120_000);
   afterAll(() => {
     if (local !== "") rmSync(local, { recursive: true, force: true });
     const left = run?.teardown() ?? [];
     expect(left).toEqual([]);
-  }, 720_000);
+  }, 180_000);
 
   it("reads the settled report in place and fetches the branch as a bundle", () => {
     if (!run) return;
@@ -1146,7 +1146,7 @@ describe.skipIf(!ready)("strix: remote settle and bundle fetch", () => {
       exitCode: 1,
       output: `watcher for ${run.domain} is down; arm it (coordinate watch --arm)\nrefused: no delegate nobody-${run.id}: no live terminal or ended record has that name\n`,
     });
-  }, 3_600_000);
+  }, 900_000);
 
   it("fetches an ended remote delegate's large branch bundle across read chunks", () => {
     if (!run) return;
@@ -1203,7 +1203,7 @@ describe.skipIf(!ready)("strix: remote settle and bundle fetch", () => {
       exitCode: 1,
       output: `refused: wyattjoh/${still} has no commits past ${base.slice(0, 7)} on strix; nothing to fetch\n`,
     });
-  }, 2_400_000);
+  }, 600_000);
 });
 
 describe.skipIf(!ready)("strix: sweep remote worktrees", () => {
@@ -1224,12 +1224,12 @@ describe.skipIf(!ready)("strix: sweep remote worktrees", () => {
         .exitCode,
     ).toBe(0);
     mkdirSync(join(run.stateDir, "ended"), { recursive: true });
-  }, 480_000);
+  }, 120_000);
   afterAll(() => {
     if (local !== "") rmSync(local, { recursive: true, force: true });
     const left = run?.teardown() ?? [];
     expect(left).toEqual([]);
-  }, 720_000);
+  }, 180_000);
 
   it("reports remote worktrees by git on strix, removes the SAFE one there, and keeps live records", () => {
     if (!run) return;
@@ -1350,7 +1350,7 @@ describe.skipIf(!ready)("strix: sweep remote worktrees", () => {
       output: `pruned 1 of 2 ended records whose folder is gone\n  ${gone}\n`,
     });
     expect([existsSync(keepRecord), existsSync(goneRecord)]).toEqual([true, false]);
-  }, 2_400_000);
+  }, 600_000);
 });
 
 describe.skipIf(!ready)("strix: sweep a remote worktree fetched and landed here", () => {
@@ -1370,12 +1370,12 @@ describe.skipIf(!ready)("strix: sweep a remote worktree fetched and landed here"
         .exitCode,
     ).toBe(0);
     mkdirSync(join(run.stateDir, "ended"), { recursive: true });
-  }, 480_000);
+  }, 120_000);
   afterAll(() => {
     if (local !== "") rmSync(local, { recursive: true, force: true });
     const left = run?.teardown() ?? [];
     expect(left).toEqual([]);
-  }, 720_000);
+  }, 180_000);
 
   it("reports it SAFE once its tip is on main here, removes it on strix and keeps the unmerged branch there", () => {
     if (!run) return;
@@ -1453,7 +1453,7 @@ describe.skipIf(!ready)("strix: sweep a remote worktree fetched and landed here"
       exitCode: 0,
       output: ["absent", "main " + base.slice(0, 7), `${branch} ${sha}`, ""].join("\n"),
     });
-  }, 2_400_000);
+  }, 600_000);
 });
 
 // A coordinator on strix also needs a Herdr route to this Mac's store, bun on its login PATH,
@@ -1523,7 +1523,7 @@ describe.skipIf(!coordinatorReadiness.ready)(
         state_prefix: coordinator.prefix,
       });
       wrapperBefore = wrapper();
-    }, 480_000);
+    }, 120_000);
     afterAll(() => {
       coordinator?.cli(["watch", "--stop", "--domain", run?.domain ?? ""], 60_000);
       for (const space of strixSpaces)
@@ -1536,7 +1536,7 @@ describe.skipIf(!coordinatorReadiness.ready)(
       if (local !== "") rmSync(local, { recursive: true, force: true });
       const left = run?.teardown() ?? [];
       expect([held, left]).toEqual([[], []]);
-    }, 960_000);
+    }, 240_000);
 
     it("starts with an empty test namespace, takes its lease, and writes to this Mac's store", () => {
       if (!run || !coordinator) return;
@@ -1581,7 +1581,7 @@ describe.skipIf(!coordinatorReadiness.ready)(
           entry.title,
         ]),
       ).toEqual([[item, "strix coordinator"]]);
-    }, 960_000);
+    }, 240_000);
 
     it("launches a delegate on strix and one on this Mac, and receives both settled events", () => {
       if (!run || !coordinator) return;
@@ -1680,7 +1680,7 @@ describe.skipIf(!coordinatorReadiness.ready)(
         ).output,
         readFileSync(join(thereWorktree, ".scratch", "REPORT.md"), "utf8"),
       ]).toEqual(["done\n", "done\n"]);
-    }, 3_600_000);
+    }, 900_000);
 
     it("shows the backlog in its panel read on strix", () => {
       if (!run || !coordinator) return;
@@ -1720,6 +1720,6 @@ describe.skipIf(!coordinatorReadiness.ready)(
           ],
         ],
       ]);
-    }, 480_000);
+    }, 120_000);
   },
 );
