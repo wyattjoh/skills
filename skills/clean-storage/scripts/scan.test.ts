@@ -59,7 +59,7 @@ const fakeHost = (machine: Machine) => {
         : files.has(path)
           ? Effect.succeed("other" as const)
           : Effect.fail(missing(path)),
-    run: (argv, options = {}) =>
+    run: (argv, options) =>
       Effect.sync(() => {
         const [command, ...args] = argv;
         if (command === "du") return ok(`${machine.sizes?.[args[1]] ?? 0}\t${args[1]}\n`);

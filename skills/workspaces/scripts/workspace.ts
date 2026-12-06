@@ -235,7 +235,7 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
       .command("sync")
       .description("regenerate CLAUDE.md from workspace.yaml")
       .option("--check", "exit 1 if generated files are stale instead of writing"),
-  ).action((options: { workspace?: string; check?: boolean }) =>
+  ).action((options: { workspace: string | undefined; check: boolean | undefined }) =>
     select(
       Effect.gen(function* () {
         const { root, manifest } = yield* loadWorkspace(options.workspace);
@@ -263,7 +263,7 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
 
   withWorkspaceOption(
     manifestCommand.command("freeze").description("capture member HEAD SHAs into workspace.lock"),
-  ).action((options: { workspace?: string }) =>
+  ).action((options: { workspace: string | undefined }) =>
     select(
       Effect.gen(function* () {
         const { root, manifest } = yield* loadWorkspace(options.workspace);
@@ -291,7 +291,7 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
       .command("status")
       .description("cross-repo status: branch, dirtiness, bound stacks per member")
       .option("--json", "emit JSON"),
-  ).action((options: { workspace?: string; json?: boolean }) =>
+  ).action((options: { workspace: string | undefined; json: boolean | undefined }) =>
     select(
       Effect.gen(function* () {
         const { root, manifest } = yield* loadWorkspace(options.workspace);
@@ -310,7 +310,7 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
       .command("stacks")
       .description("list stacks across members bound to this workspace's stack prefix")
       .option("--json", "emit JSON"),
-  ).action((options: { workspace?: string; json?: boolean }) =>
+  ).action((options: { workspace: string | undefined; json: boolean | undefined }) =>
     select(
       Effect.gen(function* () {
         const { root, manifest } = yield* loadWorkspace(options.workspace);
@@ -349,7 +349,7 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
       .command("member-dir")
       .description("print the absolute path of one member repository")
       .requiredOption("--member <name>", "member name as declared in workspace.yaml"),
-  ).action((options: { workspace?: string; member: string }) =>
+  ).action((options: { workspace: string | undefined; member: string }) =>
     select(
       Effect.gen(function* () {
         const { root, manifest } = yield* loadWorkspace(options.workspace);
@@ -383,7 +383,7 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
       .command("context")
       .description("print the ordered context layer files for the enter flow")
       .option("--json", "emit JSON"),
-  ).action((options: { workspace?: string; json?: boolean }) =>
+  ).action((options: { workspace: string | undefined; json: boolean | undefined }) =>
     select(
       Effect.gen(function* () {
         const { root, manifest } = yield* loadWorkspace(options.workspace);
@@ -419,7 +419,7 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
       .command("audit")
       .description("run all workspace integrity checks; exits 1 on errors")
       .option("--json", "emit JSON"),
-  ).action((options: { workspace?: string; json?: boolean }) =>
+  ).action((options: { workspace: string | undefined; json: boolean | undefined }) =>
     select(
       Effect.gen(function* () {
         const { root } = yield* loadWorkspace(options.workspace);
@@ -448,11 +448,11 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
       .option("--body <body>", "entry body text"),
   ).action(
     (options: {
-      workspace?: string;
+      workspace: string | undefined;
       category: string;
       title: string;
-      links?: string;
-      body?: string;
+      links: string | undefined;
+      body: string | undefined;
     }) =>
       select(
         Effect.gen(function* () {
@@ -494,7 +494,7 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
       .command("inventory")
       .description("emit live ADRs, journal switches, and context layers as a structured picture")
       .option("--json", "emit JSON"),
-  ).action((options: { workspace?: string; json?: boolean }) =>
+  ).action((options: { workspace: string | undefined; json: boolean | undefined }) =>
     select(
       Effect.gen(function* () {
         const { root, manifest } = yield* loadWorkspace(options.workspace);
@@ -518,7 +518,7 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
         "move current ADRs into docs/adr/archive/ (clean tree required); prints the mapping",
       )
       .option("--json", "emit JSON"),
-  ).action((options: { workspace?: string; json?: boolean }) =>
+  ).action((options: { workspace: string | undefined; json: boolean | undefined }) =>
     select(
       Effect.gen(function* () {
         const { root } = yield* loadWorkspace(options.workspace);
@@ -549,7 +549,7 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
 export const runWorkspaceCli = (argv: readonly string[]): Effect.Effect<void, CliExit, GitExec> =>
   Effect.gen(function* () {
     const written: Array<{ stream: "out" | "err"; text: string }> = [];
-    const chosen: { program?: Program } = {};
+    const chosen: { program: Program | undefined } = { program: undefined };
     const cli = buildCli(
       (program) => {
         chosen.program = program;

@@ -41,7 +41,7 @@ const missingDirectory = (error: unknown): boolean =>
  * @returns Project directories in deterministic name order.
  */
 export const discoverProjectDirsEffect = Effect.fn("corpus.projects")(function* (
-  configured?: string,
+  configured: string | undefined,
 ) {
   const root = configured ?? (yield* corpusRoot);
   const entries = yield* readDirectory(root).pipe(

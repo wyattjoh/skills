@@ -5,6 +5,7 @@ export class ReviewIoError extends Schema.TaggedError<ReviewIoError>()("ReviewIo
   message: Schema.String,
 }) {}
 
+/** What a gh call printed and how it exited. */
 export interface GhResult {
   readonly stdout: string;
   readonly stderr: string;
@@ -18,7 +19,7 @@ export class ReviewIo extends Context.Service<
     /** Runs gh with args, writing stdin when given, and returns its output and exit code. */
     readonly gh: (
       args: readonly string[],
-      stdin?: string,
+      stdin: string | undefined,
     ) => Effect.Effect<GhResult, ReviewIoError>;
     readonly readText: (path: string) => Effect.Effect<string, ReviewIoError>;
   }

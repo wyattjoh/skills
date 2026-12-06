@@ -17,6 +17,7 @@ export class HostError extends Schema.TaggedError<HostError>()("HostError", {
 
 const failure = (cause: unknown) => new HostError({ detail: String(cause) });
 
+/** Where and how to start the idb companion for one simulator. */
 export interface CompanionLaunch {
   readonly udid: string;
   readonly developerDir: string;

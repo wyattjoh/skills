@@ -67,10 +67,17 @@ export class ScanHostError extends Data.TaggedError("ScanHostError")<{
 
 const hostFailure = (cause: unknown) => new ScanHostError({ cause });
 
+/** One entry of a directory listing, as much of it as the scan needs. */
 export interface DirEntry {
   readonly name: string;
   readonly isDirectory: boolean;
   readonly isSymbolicLink: boolean;
+}
+
+/** Where a command runs, and whether its output is also passed through to the terminal. */
+interface RunOptions {
+  readonly cwd: string | undefined;
+  readonly echo: boolean;
 }
 
 /** Everything the scan reads, runs, or removes on the machine. */
@@ -89,7 +96,7 @@ export class ScanHost extends Context.Service<
      */
     readonly run: (
       argv: readonly string[],
-      options?: { readonly cwd?: string; readonly echo?: boolean },
+      options: RunOptions,
     ) => Effect.Effect<{ readonly stdout: string; readonly exitCode: number }, ScanHostError>;
     /** Removes a directory tree. */
     readonly remove: (path: string) => Effect.Effect<void, ScanHostError>;
@@ -115,7 +122,7 @@ export class ScanHost extends Context.Service<
             (await stat(path)).isDirectory() ? ("dir" as const) : ("other" as const),
           catch: hostFailure,
         }),
-      run: (argv, options = {}) =>
+      run: (argv, options) =>
         Effect.tryPromise({
           try: async () => {
             let command = $`${[...argv]}`.nothrow();
@@ -229,10 +236,8 @@ const isDirectory = (path: string): Effect.Effect<boolean, never, ScanHost> =>
   );
 
 /** Runs a command, capturing its output; see ScanHost.run. */
-const run = (
-  argv: readonly string[],
-  options?: { readonly cwd?: string; readonly echo?: boolean },
-) => ScanHost.use((host) => host.run(argv, options));
+const run = (argv: readonly string[], options: RunOptions = { cwd: undefined, echo: false }) =>
+  ScanHost.use((host) => host.run(argv, options));
 
 /** Size in kilobytes via du, which is far faster than walking a large tree. */
 const sizeKb = (path: string): Effect.Effect<number, never, ScanHost> =>
@@ -290,7 +295,10 @@ const verifyCargo = (path: string): Effect.Effect<boolean, never, ScanHost> =>
 const verifyGitIgnored = (path: string): Effect.Effect<boolean, never, ScanHost> =>
   Effect.gen(function* () {
     const parent = path.slice(0, path.lastIndexOf("/"));
-    const root = yield* run(["git", "rev-parse", "--show-toplevel"], { cwd: parent }).pipe(
+    const root = yield* run(["git", "rev-parse", "--show-toplevel"], {
+      cwd: parent,
+      echo: false,
+    }).pipe(
       Effect.map((result) => result.stdout.trim()),
       Effect.orElseSucceed(() => ""),
     );
