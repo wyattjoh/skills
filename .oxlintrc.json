@@ -30,6 +30,25 @@
         "typescript/no-explicit-any": "off",
         "no-empty-function": "off"
       }
+    },
+    {
+      "files": ["plugins/coordinate/herdr/**"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
     }
-  ]
+  ],
+  "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "bun:test",
+            "message": "Root tests run on vitest: import from \"vitest\" or \"@effect/vitest\". Only plugins/coordinate/herdr stays on bun:test."
+          }
+        ]
+      }
+    ]
+  }
 }
