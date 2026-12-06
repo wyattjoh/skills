@@ -19,7 +19,6 @@ import { runWorkspaceCli } from "./workspace.ts";
 
 const SCRIPT = join(import.meta.dirname, "workspace.ts");
 // The context command separates path and description with this character.
-const DASH = String.fromCodePoint(0x2014);
 
 const created: string[] = [];
 
@@ -282,14 +281,14 @@ layer(GitExec.layer(process.env))("workspace CLI in-process", (test) => {
       const layerPath = join(root, "docs", "constitution.md");
       expect(yield* runCli(["context", "--workspace", root])).toEqual({
         code: 0,
-        stdout: `✓ 1. constitution: ${layerPath} ${DASH} Invariant principles`,
+        stdout: `✓ 1. constitution: ${layerPath} - Invariant principles`,
         stderr: "",
       });
 
       rmSync(layerPath);
       expect(yield* runCli(["context", "--workspace", root])).toEqual({
         code: 1,
-        stdout: `✗ 1. constitution: ${layerPath} ${DASH} Invariant principles`,
+        stdout: `✗ 1. constitution: ${layerPath} - Invariant principles`,
         stderr: "workspaces: 1 context layer path(s) missing: docs/constitution.md",
       });
     }),
@@ -490,7 +489,7 @@ layer(GitExec.layer(process.env))("workspace CLI smoke", (test) => {
       rmSync(join(root, "docs", "constitution.md"));
       expect(yield* spawnCli(root, ["context"])).toEqual({
         code: 1,
-        stdout: `✗ 1. constitution: ${join(root, "docs", "constitution.md")} ${DASH} Invariant principles\n`,
+        stdout: `✗ 1. constitution: ${join(root, "docs", "constitution.md")} - Invariant principles\n`,
         stderr: "workspaces: 1 context layer path(s) missing: docs/constitution.md\n",
       });
     }),

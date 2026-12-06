@@ -241,7 +241,7 @@ layer(GitExec.layer(process.env))("auditWorkspace", (test) => {
       );
       writeFileSync(
         join(root, ".claude", "memory", "MEMORY.md"),
-        "# Memory index\n\n- [Known fact](known-fact.md) — a fact\n",
+        "# Memory index\n\n- [Known fact](known-fact.md): a fact\n",
       );
       expect(yield* auditWorkspace(root)).toEqual([]);
     }),

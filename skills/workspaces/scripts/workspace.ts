@@ -398,7 +398,7 @@ const buildCli = (select: (program: Program) => void, output: CliOutput): Comman
           for (const [index, layer] of layers.entries()) {
             const symbol = layer.exists ? "✓" : "✗";
             yield* Console.log(
-              `${symbol} ${index + 1}. ${layer.name}: ${layer.absolutePath} — ${layer.description}`,
+              `${symbol} ${index + 1}. ${layer.name}: ${layer.absolutePath} - ${layer.description}`,
             );
           }
         }
