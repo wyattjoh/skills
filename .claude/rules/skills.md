@@ -41,7 +41,7 @@ skills/<name>/
 | **Location**      | All executable scripts go in `scripts/` subdirectory                                                                                        |
 | **Runtime**       | Bun + TypeScript; no bash scripts. Prefer Effect-TS for nontrivial script logic. Each skill has its own `package.json` in `skills/<name>/`. |
 | **Path notation** | Use `$SKILL_DIR` in documentation to reference the skill root                                                                               |
-| **Tests**         | Place test files alongside scripts with `.test.ts` suffix                                                                                   |
+| **Tests**         | Place test files alongside scripts with `.test.ts` suffix; vitest via `bun run test`                                                        |
 | **Test fixtures** | Use `scripts/testdata/` directory. Excluded from lint/fmt via `package.json`                                                                |
 | **Separation**    | `scripts/` = executable code, `references/` = docs/templates/static data                                                                    |
 | **File naming**   | Use lowercase with hyphens for all reference files (e.g., `error-patterns.md`)                                                              |
@@ -76,18 +76,25 @@ Where `$SKILL_DIR` is the base directory Claude Code reports when the skill load
 
 ## Tests
 
-Tests use `bun:test`. Import test utilities from `bun:test`:
+Tests run on vitest on Bun (`vitest.config.ts` at the root). Import plain test
+utilities from `vitest` and Effect tests from `@effect/vitest`:
 
 ```ts
-import { describe, it, expect } from "bun:test";
-// Also available: beforeEach, afterEach, mock, spyOn
+import { describe, expect, vi } from "vitest";
+import { it, layer } from "@effect/vitest";
 ```
 
-Run tests for a skill:
+Run tests for one skill, from the skill folder or the root:
 
 ```bash
-cd skills/<name> && bun test
+cd skills/<name> && bun run test
+bun --bun vitest run skills/<name>/
 ```
+
+A skill CLI exposes a run Effect that takes argv: env through Effect `Config`,
+output through `Console`, exit codes as a typed `CliExit` failure, and only the
+entry point calls `process.exit`. Tests drive it in-process with layers; see
+`.claude/rules/testing.md`.
 
 ## What goes where
 

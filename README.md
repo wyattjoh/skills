@@ -232,7 +232,7 @@ Lefthook runs staged formatting and lint checks before commits, then runs type c
 and tests before pushes. Run the repository checks manually before submitting changes:
 
 ```bash
-bun test
+bun run test
 bun run check
 bun run lint
 bun run format:check

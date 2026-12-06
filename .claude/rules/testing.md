@@ -19,7 +19,7 @@ const result = spawnGit(["-C", dir, "init", "-q", "-b", "main"]);
 expect(result.exitCode).toBe(0);
 ```
 
-lefthook runs `bun test` from `pre-push`, and a hook invoked inside a linked
+lefthook runs `bun run verify` (and with it the test suite) from `pre-push`, and a hook invoked inside a linked
 worktree has `GIT_DIR` set to `.git/worktrees/<name>`. A fixture that inherits
 it writes to the developer's real repository: `git init` re-inits that gitdir
 and, because it has no work tree, sets `core.bare=true` in the _shared_ config,
@@ -44,22 +44,24 @@ with. Always pass `env` (at minimum `env: process.env`) when a test spawns a
 helper CLI. In particular, explicitly pass sandbox paths such as
 `XDG_STATE_HOME` so spawned helpers cannot write to real user state.
 
-When the parent has a TTY, `bun test --parallel` sets `FORCE_COLOR=1` in its
-workers, and a spawned Bun CLI then wraps `console.error` output in ANSI codes.
-The root `test-setup.ts` preload (wired in `bunfig.toml`) deletes it, so exact
-stderr assertions hold in both interactive and piped runs. Keep that preload.
+When the parent has a TTY, vitest's workers can inherit `FORCE_COLOR`, and a
+spawned Bun CLI then wraps `console.error` output in ANSI codes. The root
+`test-setup.ts` (vitest `setupFiles` in `vitest.config.ts`, run before each
+test file in every `forks` worker) deletes it, so exact stderr assertions hold in
+both interactive and piped runs. Keep that setup file.
 
 # Temp dirs live in the run's private TMPDIR
 
-The same preload points `TMPDIR` at a private `skills-test-<pid>-*` dir and removes it
-when the run (or, under `--parallel`, each file) ends, including on SIGINT, SIGTERM or
-SIGHUP. Each run first removes earlier runs' dirs whose owning pid is gone (or, for a dir
+The same setup file points `TMPDIR` at a private `skills-test-<pid>-*` dir per test
+file and removes it when the file ends, or when the worker exits, including on SIGINT,
+SIGTERM or SIGHUP. `test-global-setup.ts` (vitest `globalSetup`, once per run before any
+worker starts) first removes earlier runs' dirs whose owning pid is gone (or, for a dir
 with no pid in its name, older than a day), never one a live run owns. Coordinate's `tempDir`
 registers its dirs for removal there, and the run fails when any other
 `coordinate-*` dir remains, so a raw `mkdtempSync` fixture must remove its own
 dir in `finally` or `afterAll`. Leaked fixtures once piled up by the tens of
 thousands in the host's TMPDIR and kept fseventsd busy. The `plugins/coordinate/herdr`
-suite has its own preloads and no such guard, so its fixtures must clean up
+suite stays on `bun:test` with its own `bunfig.toml` preloads and no such guard, so its fixtures must clean up
 themselves.
 
 A test that needs a directory outside Git must not assume TMPDIR is outside a
@@ -71,18 +73,63 @@ strips that variable.
 
 # Caches outside the run's TMPDIR
 
-`bun run test` and the preload set `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`, so test
+`bun run test` and the setup file set `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`, so test
 processes and the CLIs they spawn write no Bun transpiler cache under
-`XDG_CACHE_HOME`; the cache made no measurable difference to suite time. A plain
-`bun test` still caches for its own workers, since they start before the preload.
+`XDG_CACHE_HOME`; the cache made no measurable difference to suite time. A bare
+`bun --bun vitest run` still caches for its workers, since they compile before the
+setup file runs.
 Caches that belong to the tools on `PATH` are left alone on purpose: `mise` shims
 update the user's mise cache and state when a test spawns `bun`, and the
 `plugins/coordinate/herdr` checks use Herdr's own data and cache homes. Those are
 the tools' normal state, not fixtures.
 
+# CLIs are tested in-process through their run Effect
+
+Each skill CLI exposes a run Effect called with argv (coordinate's
+`runCoordinateCli`, workspaces' `runWorkspaceCli`). Env reads go through Effect
+`Config`, output through `Console`, and an exit code is a typed `CliExit { code }`
+failure. Only the entry point maps the Exit to an exit code and calls
+`process.exit` or sets `process.exitCode`.
+
+A test drives that Effect with argv in and exact stdout, stderr and exit code out,
+providing only layers: a `ConfigProvider` built from an env map, a captured
+`Console`, and the skill's I/O services (coordinate's fake `Proc`, `GitExec`).
+Pure lib functions stay plain unit tests.
+
+```ts
+// skills/workspaces/scripts/workspace.test.ts
+const runCli = (argv: string[]) =>
+  Effect.gen(function* () {
+    const captured = captureConsole();
+    const code = yield* runWorkspaceCli(argv).pipe(
+      Effect.provideService(Console.Console, captured.console),
+      Effect.as(0),
+      Effect.catchTag("CliExit", (exit) => Effect.succeed(exit.code)),
+    );
+    return { code, stdout: captured.stdout.join("\n"), stderr: captured.stderr.join("\n") };
+  });
+
+expect(yield * runCli(["member-dir", "--member", "nope", "--workspace", root])).toEqual({
+  code: 1,
+  stdout: "",
+  stderr: 'workspaces: unknown member "nope" (declared: app)',
+});
+```
+
+Keep about one real-process smoke test per top-level command group, spawning
+`bun <cli>.ts` with the existing stubs and an explicit `env`; every other CLI test
+runs in-process. Coordinate's smoke tests run on both backends; elsewhere in
+coordinate, `eachBackend` wraps only blocks whose outcome depends on storage
+(reads, writes, renames, migration, parity), and other blocks run once on `files`.
+
+Effect tests use `it.effect`, `it.live` and `layer` from `@effect/vitest`; a
+test file calls `Effect.runPromise` or `Effect.runSync` nowhere. Each skill keeps
+its own copies of the small helpers (captured Console, env ConfigProvider,
+`CliExit`), as it does the git-env key list, since skills ship independently.
+
 # Positive test expectations
 
-Do not use Bun's negation modifier in expectation chains.
+Do not use vitest's `.not` modifier in expectation chains.
 
 State the expected result directly. Prefer exact strings, objects, arrays,
 numeric exit codes, collection sizes, and mock call counts.

@@ -49,7 +49,7 @@ Claude edits matching files:
   and `references/` inside the skill directory as needed.
 - Frontmatter requires `name` and a `description` with trigger phrases so the skill
   activates reliably.
-- Helper scripts use Bun + TypeScript. Run `bun test` to exercise their tests.
+- Helper scripts use Bun + TypeScript. Run `bun run test` to exercise their tests.
 
 ## Authoring agents
 
@@ -74,7 +74,7 @@ edits. `version` is intentionally omitted so installs track the commit SHA. Run
 | Command                | Description                                        |
 | ---------------------- | -------------------------------------------------- |
 | `bun run verify`       | The gate (pre-push and CI): see below              |
-| `bun test`             | Run all tests in the `skills/` directory           |
+| `bun run test`         | Run the vitest suite on Bun (`vitest.config.ts`)   |
 | `bun run check`        | Type-check skill TypeScript files (`tsc --noEmit`) |
 | `bun run lint`         | Lint with oxlint (config: `.oxlintrc.json`)        |
 | `bun run format`       | Format with oxfmt (config: `.oxfmtrc.json`)        |
@@ -87,7 +87,7 @@ edits. `version` is intentionally omitted so installs track the commit SHA. Run
 a passing run is what a commit or brief stop point means by "checks pass". It runs
 `bun install --frozen-lockfile` in the root and `plugins/coordinate/herdr` every time (a no-op
 install is well under a second, and it updates a stale `node_modules` after a dependency
-bump), then runs format:check, lint, knip, check, the test suite, `just check` in
+bump), then runs format:check, lint, knip, check, the vitest suite (`bun run test`), `just check` in
 `plugins/coordinate/herdr` and the to-code Claude mod suite (`claude plugin test .` in
 `plugins/to-code`), plus two diff checks against `origin/main` (else `main`, or
 `VERIFY_BASE`): no added line contains an em dash, and the changed files gain no oxlint

@@ -18,7 +18,7 @@ backlog. The backlog is read-only except for answering an ask, dismissing an ite
 policy editor delegates all policy writes to the Coordinate CLI. The panel follows the focused
 terminal. Its toolbar shows the focused domain's name as a muted crumb (pressing it opens that domain) left of Open coordinator, and a green dot marks a domain with a live coordinator there and on each Domains row. Every screen the panel opens (a crumb, a row, a link, a domain) goes through `go` or `openDomain` in index.ts, which record the screen left in a back/forward history (`visitScreen` and `stepScreen` in model.ts, at most `SCREEN_HISTORY_LIMIT` screens each way, kept across domains while the panel lives); opening a new screen drops the screens ahead. Opening the answer flow (`openWaiting`) records a step to its record's detail, so Back leaves the flow and Forward returns to that detail, not the flow; moving between its cards, closing it and focus moving to another domain record none, and a step skips an entry naming the screen already shown. The mouse's back and forward buttons step through it from anywhere in the panel: one `on_mouse_down` handler for both on the panel root. The policy dialog has no history. It is not a Claude Code plugin: no `.claude-plugin/`, no marketplace entry, no mod or pi
 extension. It is its own project with its own `package.json`, `bunfig.toml` and `justfile`. Root
-`bun test` and `knip` skip it, and root `bun run check` skips its `src/` (its
+`bun run test` (vitest) and `knip` skip it, and root `bun run check` skips its `src/` (its
 tests need the renderer preload and its mod sources need Herdr's host `.d.ts` files); root
 `check` still type-checks its Bun `scripts/`, and root lint and format cover all of it. It depends on
 `@wyattjoh/herdr-ui`, which the root install does not provide. `bun run verify` (CI, pre-push) runs `bun install --frozen-lockfile`
@@ -102,12 +102,14 @@ Mod constraints that `claude plugin validate` enforces:
 
 | Files                                                                       | Runner                              | Imports               |
 | --------------------------------------------------------------------------- | ----------------------------------- | --------------------- |
-| `hooks/core/*.spec.ts`, `fleet/*.spec.ts`, `pi/*.spec.ts`, `demo/*.spec.ts` | `bun test`                          | `bun:test`            |
+| `hooks/core/*.spec.ts`, `fleet/*.spec.ts`, `pi/*.spec.ts`, `demo/*.spec.ts` | `bun run test` (root vitest)        | `vitest`              |
 | `tests/*.test.ts`                                                           | `claude plugin test plugins/<name>` | `claude-code/testing` |
 
-`claude plugin test` runs every `*.test.ts` under the plugin, so bun tests use the
-`.spec.ts` suffix. `bunfig.toml` ignores `plugins/*/tests/**` so `bun test` skips the mod
-tests. `bun run verify` runs the to-code mod suite as its `to-code mod test` step, skipped
+`claude plugin test` runs every `*.test.ts` under the plugin, so vitest tests use the
+`.spec.ts` suffix. The root `vitest.config.ts` includes those `*.spec.ts` and excludes
+`plugins/*/tests/**` and `plugins/coordinate/**`. `plugins/coordinate/herdr` stays on
+`bun:test` with its own `bunfig.toml` and preloads; the oxlint `no-restricted-imports`
+rule bans `bun:test` everywhere else. `bun run verify` runs the to-code mod suite as its `to-code mod test` step, skipped
 in CI and when `claude` is not on PATH. In a mod test, answer each op the plugin calls beneath
 it, wrapped in `value`:
 `on("process.run", async () => ({ value: { exitCode: 0, stdout, stderr: "", ... } }))`.
