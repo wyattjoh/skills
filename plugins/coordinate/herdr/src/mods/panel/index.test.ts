@@ -4469,8 +4469,8 @@ test("Start is visible but inert when delegated, while Change status remains ava
   ]).toEqual(["Start", theme().solid, "function"]);
 });
 
-test("Start runs item start with the exact arguments, shows Starting…, then the pending request", async () => {
-  const { ctx, render } = await openStatusDetail("i6");
+test("Start runs item start with the exact arguments, shows Starting…, then returns to the domain", async () => {
+  const { ctx, view, render } = await openStatusDetail("i6");
   host.files.set(DOC, JSON.stringify(withStart(everyStatus(), "i6")));
   get(render(), "item-actions-start").click!({}, ctx.cx);
   const busy = render();
@@ -4481,6 +4481,14 @@ test("Start runs item start with the exact arguments, shows Starting…, then th
   ]).toEqual(["Starting…", undefined, true]);
   await settle();
   expect(startExecs()).toEqual([[...cliPrefix, "item", "start", "--domain", "alpha", "--", "i6"]]);
+  expect([view.shownScreen(), view.history.back.at(-1), view.history.forward]).toEqual([
+    { kind: "domain", domain: "alpha" },
+    { kind: "item", domain: "alpha", id: "i6" },
+    [],
+  ]);
+  expect(ids(render(), "starting-i6")).toEqual(["starting-i6"]);
+  view.stepHistory("back", ctx.cx as never);
+  await settle();
   const root = render();
   expect([
     text(get(root, "item-actions-start")),
@@ -4534,8 +4542,22 @@ test("a refused Start keeps the note, and opening another item empties it", asyn
     "refused: no item i6 in alpha",
     "keep me",
   ]);
+  expect(view.shownScreen()).toEqual({ kind: "item", domain: "alpha", id: "i6" });
   openDetail(view, "i1", ctx.cx);
   expect(view.startNoteInput!.value()).toBe("");
+});
+
+test("a Start finishing after another screen opened stays on that screen", async () => {
+  const { ctx, view, render } = await openStatusDetail("i6");
+  host.files.set(DOC, JSON.stringify(withStart(everyStatus(), "i6")));
+  get(render(), "item-actions-start").click!({}, ctx.cx);
+  openDetail(view, "i1", ctx.cx);
+  await settle();
+  expect(startExecs()).toEqual([[...cliPrefix, "item", "start", "--domain", "alpha", "--", "i6"]]);
+  expect([view.shownScreen(), view.history.back.at(-1)]).toEqual([
+    { kind: "item", domain: "alpha", id: "i1" },
+    { kind: "item", domain: "alpha", id: "i6" },
+  ]);
 });
 
 test("a pending start request reads Starting on the item's row and detail until it clears", async () => {

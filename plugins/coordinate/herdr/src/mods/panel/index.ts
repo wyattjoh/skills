@@ -2538,8 +2538,9 @@ export default class Panel extends View {
     return this.statusChange?.running !== undefined || this.itemStart?.running === true;
   }
 
-  // Ask the coordinator to start an item through the coordinate CLI. A reload after exit 0 shows
-  // the pending request from the document; a refusal shows inline and leaves the item as it was.
+  // Ask the coordinator to start an item through the coordinate CLI. Exit 0 returns to the item's
+  // domain page, as a step Back returns from, while its detail is still shown, and reloads to show
+  // the pending request; a refusal shows inline and leaves the item as it was.
   startItem(domain: string, item: Item, cx: Context) {
     if (this.actionRunning() || !canStartItem(item) || item.startRequested !== undefined) return;
     const { command, args } = startCommand(
@@ -2564,6 +2565,14 @@ export default class Panel extends View {
       this.itemStart =
         error === undefined ? undefined : { domain, id: item.id, running: false, error };
       if (error === undefined) this.startNoteInput?.set_value("");
+      const shown = this.shownScreen();
+      if (
+        error === undefined &&
+        shown.kind === "item" &&
+        shown.domain === domain &&
+        shown.id === item.id
+      )
+        this.openDomain(domain, task);
       if (error === undefined) this.load(task, true);
       task.notify();
     });
