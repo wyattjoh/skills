@@ -1,6 +1,7 @@
 ---
 name: implementor
 description: 'MUST USE when implementing a single scoped task from an approved plan, spec, or ticket. Implements exactly that task, drives its own review loop with a reviewer subagent until the review is clean, verifies the result against the project''s checks, and reports back. Does not touch work belonging to other tasks. Use PROACTIVELY when handed "Implement the following plan", "implement task N", or a ticket file to build.'
+model: sonnet
 tools:
   - Read
   - Write
