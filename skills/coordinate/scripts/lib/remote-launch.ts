@@ -297,8 +297,11 @@ const Executed = Schema.Struct({
 });
 
 /**
- * A `Proc` that runs every program on another Herdr machine through `hc exec --on`, in its login
- * shell and the given working folder there, with git's repository-location variables unset. Its
+ * A `Proc` that runs every program on another Herdr machine through `hc exec --on`, with the user's
+ * login PATH there (read from `$SHELL -lc`, as `hc.execOn` and so `preflightRemote` do, since
+ * `sh -l` reads no zsh profile and the core's own PATH can lack tools such as a mise shim), in the
+ * given working folder there, with git's repository-location variables unset. `options.env` only
+ * reaches the local `hc`: Herdr runs the program in the remote core's environment. Its
  * exit code and output come back exactly, so the git helpers judge a remote checkout as they judge
  * a local one. When the machine does not answer, or the working folder is missing there, the run
  * fails with a `SpawnError` saying which.
@@ -326,7 +329,7 @@ export const remoteProc = (machine: string, local: Proc["Service"]): Proc["Servi
           "--",
           "sh",
           "-lc",
-          `${UNSET_GIT}; if [ -n "$1" ]; then cd "$1" 2>/dev/null || { echo '${MISSING_CWD_MARKER}' >&2; exit ${MISSING_CWD_EXIT}; }; fi; shift; exec "$@"`,
+          `${hc.LOGIN_PATH_SCRIPT}\n${UNSET_GIT}; if [ -n "$1" ]; then cd "$1" 2>/dev/null || { echo '${MISSING_CWD_MARKER}' >&2; exit ${MISSING_CWD_EXIT}; }; fi; shift; exec "$@"`,
           "sh",
           options?.cwd ?? "",
           ...argv,

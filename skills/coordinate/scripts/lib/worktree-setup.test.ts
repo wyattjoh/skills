@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "@effect/vitest";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { tempDir } from "./fixture.ts";
@@ -51,9 +51,10 @@ const refusal = (host: SetupHost, dir: string, where = "", timeoutMs?: number) =
 const log = (dir: string): string => readFileSync(join(dir, ".scratch", "setup.log"), "utf8");
 
 // Answers `hc exec --on <machine> --json --timeout <s> -- sh -lc <wrapper> sh <cwd> <argv...>` the
-// way Herdr does, running the wrapper here (without a login shell) and base64-encoding its output,
-// and `hc file read --on <machine> <path> --json` from this filesystem.
-const fakeHerdr: Proc["Service"] = {
+// way Herdr does, running the wrapper here (without a login shell) in the remote core's environment
+// and base64-encoding its output, and `hc file read --on <machine> <path> --json` from this
+// filesystem. The local hc process's own environment never reaches the remote program.
+const fakeHerdrWith = (coreEnv: Record<string, string>): Proc["Service"] => ({
   run: (argv) =>
     Effect.sync(() => {
       if (argv[0] === "hc" && argv[1] === "file" && argv[2] === "read") {
@@ -71,7 +72,7 @@ const fakeHerdr: Proc["Service"] = {
       if (argv[0] !== "hc" || argv[1] !== "exec") throw new Error(`unexpected ${argv.join(" ")}`);
       const [, wrapper, ...rest] = argv.slice(argv.indexOf("--") + 2);
       const done = Bun.spawnSync(["sh", "-c", wrapper ?? "", ...rest], {
-        env: cleanGitEnv(process.env),
+        env: coreEnv,
         stdout: "pipe",
         stderr: "pipe",
       });
@@ -86,7 +87,9 @@ const fakeHerdr: Proc["Service"] = {
         stderr: "",
       };
     }),
-};
+});
+
+const fakeHerdr = fakeHerdrWith(cleanGitEnv(process.env));
 
 describe("raw-byte host reads", () => {
   it.effect("reports a failed base64 read as unreadable", () =>
@@ -202,6 +205,34 @@ describe("runWorktreeSetup on another machine", () => {
         true,
         `worktree setup command 1 of 1 (false) exited 1; output in ${dir}/.scratch/setup.log on fake-remote; the worktree ${dir} stays and no harness was started`,
       ]);
+    }),
+  );
+
+  it.effect("finds tools on the login PATH there, not only the core's PATH", () =>
+    Effect.gen(function* () {
+      // A remote core started without the user's tool PATH (only /usr/bin:/bin), whose login
+      // shell's profile (zsh ~/.zprofile, say) adds the folder that holds bun.
+      const dir = worktree({ worktreeSetup: ["bun install --frozen-lockfile"] });
+      const tools = join(dir, "login-bin");
+      mkdirSync(tools);
+      writeFileSync(join(tools, "bun"), '#!/bin/sh\necho "stub bun $*"\n');
+      chmodSync(join(tools, "bun"), 0o755);
+      const loginShell = join(dir, "zsh");
+      writeFileSync(
+        loginShell,
+        `#!/bin/sh\n[ "$1" = -lc ] && [ "$2" = env ] || exit 64\nprintf 'PATH=%s\\n' '${tools}:/usr/bin:/bin'\n`,
+      );
+      chmodSync(loginShell, 0o755);
+      const remote = remoteSetupHost(
+        "fake-remote",
+        fakeHerdrWith({ HOME: dir, PATH: "/usr/bin:/bin", SHELL: loginShell }),
+      );
+      expect(yield* run(remote, dir, " on fake-remote")).toEqual([
+        `ran 1 worktree setup command from ${SETUP_FILE} on fake-remote, log ${dir}/.scratch/setup.log`,
+      ]);
+      expect(log(dir)).toBe(
+        "$ bun install --frozen-lockfile\nstub bun install --frozen-lockfile\n[exit 0]\n\n",
+      );
     }),
   );
 
