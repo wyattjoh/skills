@@ -788,8 +788,11 @@ const answeredEvents = (
  * Discussion events for requests recorded since the last read, in document order, skipping keys
  * already fired. A null snapshot seeds existing events without notifying on arm.
  */
-const discussionEvents = (items: readonly Item[], fired: readonly string[] | null) => {
-  const discussions = items.flatMap((item) => {
+const discussionEvents = (
+  backlog: Pick<Backlog, "items" | "findings">,
+  fired: readonly string[] | null,
+) => {
+  const itemDiscussions = backlog.items.flatMap((item) => {
     const seen = new Map<string, number>();
     return item.decided
       .flatMap(({ text, at }) => (isDiscussion(text) ? [{ text, at }] : []))
@@ -806,6 +809,22 @@ const discussionEvents = (items: readonly Item[], fired: readonly string[] | nul
         };
       });
   });
+  const findingDiscussions = backlog.findings.flatMap((finding) => {
+    const seen = new Map<string, number>();
+    return (finding.discussions ?? []).map(({ text, at }) => {
+      const base = `${finding.id} ${at} ${text}`;
+      const ordinal = (seen.get(base) ?? 0) + 1;
+      seen.set(base, ordinal);
+      return {
+        key: `${finding.id} ${at} #${ordinal} ${text}`,
+        event: watchEvent("discuss", { finding: finding.id }, "", {
+          title: finding.title,
+          request: text.startsWith("Discuss ") ? text.slice("Discuss ".length) : text,
+        }),
+      };
+    });
+  });
+  const discussions = [...itemDiscussions, ...findingDiscussions];
   if (fired === null) return { events: [], fired: discussions.map((entry) => entry.key) };
   const seen = new Set(fired);
   const fresh = discussions.filter((entry) => !seen.has(entry.key));
@@ -2151,7 +2170,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         snapshot.answered = answered.fired;
         snapshot.answeredComplete = true;
         snapshot.answeredPending = answered.answeredPending;
-        const discussed = discussionEvents(document.value.backlog.items, snapshot.discussed);
+        const discussed = discussionEvents(document.value.backlog, snapshot.discussed);
         lines.push(...discussed.events);
         snapshot.discussed = discussed.fired;
         const started = startEvents(document.value.backlog.items, snapshot.started);

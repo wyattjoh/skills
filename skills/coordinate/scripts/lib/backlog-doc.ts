@@ -4,6 +4,7 @@ import { Effect, Option } from "effect";
 import {
   addAskToFinding,
   answerFinding,
+  discussionNoteFromAnswer,
   addBoundary,
   addCheckout,
   addFinding,
@@ -757,7 +758,10 @@ export const findingAnswer = Effect.fn("findingAnswer")(function* (
   },
 ) {
   const finding = yield* change(config, domain, (backlog) => answerFinding(backlog, input));
-  return input.json ? json(finding) : [`answered ${input.askId} on ${finding.id}: ${input.answer}`];
+  if (input.json) return json(finding);
+  const verb =
+    discussionNoteFromAnswer(input.answer) === undefined ? "answered" : "discussion requested for";
+  return [`${verb} ${input.askId} on ${finding.id}: ${input.answer}`];
 });
 
 export const findingClose = Effect.fn("findingClose")(function* (

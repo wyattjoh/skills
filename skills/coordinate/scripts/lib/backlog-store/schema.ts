@@ -503,6 +503,10 @@ export type Finding = {
   status: "open" | "acted" | "dismissed";
   asks?: Ask[];
   answered?: AnsweredAsk[];
+  /**
+   * Durable discussion requests, retained after the corresponding ask is answered.
+   */
+  discussions?: { text: string; at: string }[];
   closedAt: string | null;
   outcome: string | null;
   /**
@@ -1290,6 +1294,17 @@ export const validateBacklog = (value: unknown): Validated => {
       )
         errors.push(`${askWhere}.rec must be one of its options`);
     };
+    if ("discussions" in finding) {
+      list(`${where}.discussions`, finding.discussions).forEach((entry: unknown, at: number) => {
+        const discussionWhere = `${where}.discussions[${at}]`;
+        if (!isRecord(entry)) {
+          errors.push(`${discussionWhere} must be an object`);
+          return;
+        }
+        nonEmpty(`${discussionWhere}.text`, entry.text);
+        nonEmpty(`${discussionWhere}.at`, entry.at);
+      });
+    }
     if (Array.isArray(finding.asks))
       finding.asks.forEach((ask: unknown, at: number) => {
         const askWhere = `${where}.asks[${at}]`;

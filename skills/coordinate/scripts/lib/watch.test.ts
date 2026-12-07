@@ -16,7 +16,12 @@ import {
   readDocument,
 } from "./backlog-doc.ts";
 import { emptyBacklog, type ItemUpdate } from "./backlog-store/ops.ts";
-import { decisionKey, FINDING_DETAIL_SHAPE, type Item } from "./backlog-store/schema.ts";
+import {
+  decisionKey,
+  FINDING_DETAIL_SHAPE,
+  validateBacklog,
+  type Item,
+} from "./backlog-store/schema.ts";
 import { resolveConfig } from "./config.ts";
 import { writeEnded } from "./fleet.ts";
 import {
@@ -1954,6 +1959,103 @@ describe("watch discussion events", () => {
       expect(yield* arm("2026-11-10")).toEqual([
         '<event kind="discuss" item="i1"><title>Fix login</title><request>"Which session store?"</request></event>',
       ]);
+    }),
+  );
+});
+
+describe("watch finding discussion history", () => {
+  it.live(
+    "seeds history, fires repeated requests across restarts, and retains answered requests",
+    () =>
+      Effect.gen(function* () {
+        const { config, arm, documentFile, stateFile } = yield* dueDomain();
+        yield* withProc(
+          findingAdd(config, "app", {
+            kind: "issue",
+            title: "Flaky gate",
+            detail: undefined,
+            detailMarkdown: FINDING_DETAIL,
+            path: undefined,
+            from: undefined,
+            source: undefined,
+            json: false,
+            now: NOW,
+          }),
+        );
+        const discussion = { text: 'Discuss "Fix it?": compare options', at: "2026-11-10" };
+        const append = () => {
+          const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+          const finding = backlog.findings[0];
+          finding.discussions = [...(finding.discussions ?? []), discussion];
+          writeFileSync(documentFile, JSON.stringify(backlog));
+        };
+        const line =
+          '<event kind="discuss" finding="f4"><title>Flaky gate</title><request>"Fix it?": compare options</request></event>';
+        append();
+        expect(yield* arm("2026-11-10")).toEqual(alive);
+        append();
+        append();
+        expect(yield* arm("2026-11-10")).toEqual([line, line]);
+        expect(yield* arm("2026-11-10")).toEqual(alive);
+        expect(JSON.parse(readFileSync(stateFile, "utf8")).discussed).toEqual([
+          'f4 2026-11-10 #1 Discuss "Fix it?": compare options',
+          'f4 2026-11-10 #2 Discuss "Fix it?": compare options',
+          'f4 2026-11-10 #3 Discuss "Fix it?": compare options',
+        ]);
+        yield* withProc(
+          findingAsk(config, "app", { ...update("f4", { ask: "Fix it?" }), json: false }),
+        );
+        const finding = (yield* withProc(readDocument(config, "app"))).backlog.findings[0]!;
+        append();
+        yield* withProc(
+          findingAnswer(config, "app", {
+            id: "f4",
+            askId: finding.asks![0]!.id!,
+            answer: "yes",
+            relayed: true,
+            now: NOW,
+            json: false,
+          }),
+        );
+        expect(yield* arm("2026-11-10")).toEqual([line]);
+        expect(yield* arm("2026-11-10")).toEqual(alive);
+      }),
+  );
+
+  it.live("validates optional finding discussion records", () =>
+    Effect.gen(function* () {
+      const { config, documentFile } = yield* dueDomain();
+      yield* withProc(
+        findingAdd(config, "app", {
+          kind: "issue",
+          title: "Flaky gate",
+          detail: undefined,
+          detailMarkdown: FINDING_DETAIL,
+          path: undefined,
+          from: undefined,
+          source: undefined,
+          json: false,
+          now: NOW,
+        }),
+      );
+      const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+      expect(validateBacklog(backlog).ok).toBe(true);
+      backlog.findings[0].discussions = [{ text: 'Discuss "Fix it?"', at: "2026-11-10" }];
+      expect(validateBacklog(backlog).ok).toBe(true);
+      backlog.findings[0].discussions = [{ text: "", at: 1 }, null];
+      expect(validateBacklog(backlog)).toEqual({
+        ok: false,
+        errors: [
+          "findings[0].discussions[0].text must be a non-empty string",
+          "findings[0].discussions[0].at must be a non-empty string",
+          "findings[0].discussions[1] must be an object",
+        ],
+      });
+      backlog.findings[0].discussions = "invalid";
+      expect(validateBacklog(backlog)).toEqual({
+        ok: false,
+        errors: ["findings[0].discussions must be a list"],
+      });
     }),
   );
 });

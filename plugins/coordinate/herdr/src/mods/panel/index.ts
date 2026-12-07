@@ -2084,8 +2084,13 @@ export default class Panel extends View {
       this.domain === undefined
     )
       return;
-    const answer = chosenAnswer(open.draft);
-    if (answer === undefined) return;
+    const selected = chosenAnswer(open.draft);
+    if (selected === undefined) return;
+    const discussionNote = open.draft.text.replace(/\r\n|\r|\n/g, " ").trim();
+    const answer =
+      open.recordKind === "finding" && open.draft.discuss && discussionNote !== ""
+        ? `Discuss: ${discussionNote}`
+        : selected;
     const noteText =
       open.recordKind !== "item"
         ? ""

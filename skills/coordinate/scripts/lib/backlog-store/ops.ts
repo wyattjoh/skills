@@ -383,6 +383,28 @@ export const answerFinding = (
   const answer = input.answer.trim();
   if (!answer) return { ok: false, reason: "answer is empty" };
   if (/[\r\n]/.test(answer)) return { ok: false, reason: "answer must be one line" };
+  const discussionNote = discussionNoteFromAnswer(answer);
+  if (discussionNote !== undefined) {
+    const at = input.now.slice(0, 10);
+    const updated: Finding = {
+      ...finding,
+      asks: asks.map((entry) =>
+        entry.id === ask.id ? { ...entry, discuss: { note: discussionNote, at } } : entry,
+      ),
+      discussions: [
+        ...(finding.discussions ?? []),
+        { text: discussionDecision(questionOf(ask), discussionNote), at },
+      ],
+    };
+    return {
+      ok: true,
+      backlog: {
+        ...backlog,
+        findings: backlog.findings.map((entry) => (entry.id === finding.id ? updated : entry)),
+      },
+      value: updated,
+    };
+  }
   const updated: Finding = {
     ...finding,
     asks: asks.filter((entry) => entry.id !== ask.id),

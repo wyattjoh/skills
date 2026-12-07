@@ -264,6 +264,102 @@ eachBackend("coordinate CLI asks", () => {
 });
 
 eachBackend("coordinate Discuss answers", () => {
+  it.effect("keeps finding asks open for Discuss until a real answer", () =>
+    Effect.gen(function* () {
+      const state = tempDir("coordinate-finding-discuss-");
+      made.push(state);
+      const run = (args: string[]) => cli(args, cliEnv(state, COORDINATOR));
+      expect((yield* run(["start", "app"])).exit).toBe(0);
+      expect(
+        (yield* run([
+          "finding",
+          "add",
+          "Flaky gate",
+          "--kind",
+          "issue",
+          "--detail-md",
+          "**What**: flake\n\n**Where**: tests\n\n**Why it matters**: delays\n\n**Suggested fix**: investigate",
+          "--domain",
+          "app",
+        ])).exit,
+      ).toBe(0);
+      for (const question of ["Fix first?", "Ship now?"]) {
+        expect((yield* run(["ask", "f1", "--question", question, "--domain", "app"])).exit).toBe(0);
+      }
+      const finding = () => readState(state, keys.backlog("app")).findings[0];
+      const original = JSON.stringify(finding().asks[0]);
+      const discuss = yield* run([
+        "finding",
+        "answer",
+        "f1",
+        "--ask-id",
+        "a1",
+        "--expected-ask",
+        original,
+        "--answer",
+        "Discuss: compare options",
+        "--domain",
+        "app",
+      ]);
+      expect([discuss.exit, discuss.stdout]).toEqual([
+        0,
+        "discussion requested for a1 on f1: Discuss: compare options\n",
+      ]);
+      expect(finding().asks).toMatchObject([
+        { id: "a1", discuss: { note: "compare options" } },
+        { id: "a2", discuss: null },
+      ]);
+      expect(finding().answered ?? []).toEqual([]);
+      expect(finding().discussions).toMatchObject([
+        { text: 'Discuss "Fix first?": compare options' },
+      ]);
+      const stale = yield* run([
+        "finding",
+        "answer",
+        "f1",
+        "--ask-id",
+        "a1",
+        "--expected-ask",
+        original,
+        "--answer",
+        "Yes",
+        "--domain",
+        "app",
+      ]);
+      expect(stale.exit).toBe(1);
+      expect(stale.stderr).toContain("ask changed; refresh it before answering");
+      expect(
+        (yield* run([
+          "finding",
+          "answer",
+          "f1",
+          "--ask-id",
+          "a1",
+          "--answer",
+          "Discuss",
+          "--domain",
+          "app",
+        ])).exit,
+      ).toBe(0);
+      expect(finding().asks[0].discuss.note).toBe("");
+      expect(
+        (yield* run([
+          "finding",
+          "answer",
+          "f1",
+          "--ask-id",
+          "a1",
+          "--answer",
+          "Yes",
+          "--domain",
+          "app",
+        ])).exit,
+      ).toBe(0);
+      expect(finding().asks).toMatchObject([{ id: "a2" }]);
+      expect(finding().answered).toMatchObject([{ id: "a1", answer: "Yes", discuss: null }]);
+    }),
+  );
+
   it.effect(
     "keeps the ask open through both answer commands and clears discussion on revision or answer",
     () =>

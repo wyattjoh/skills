@@ -687,6 +687,127 @@ test("sends a lone finding answer from Waiting on you through the finding CLI", 
   expect(view.answerQueues.size).toBe(0);
 });
 
+test.each([
+  ["  compare migrations  ", "Discuss: compare migrations"],
+  ["   ", "Discuss"],
+  ["  first  line\nsecond\r\nthird\rfourth  ", "Discuss: first  line second third fourth"],
+])("sends a finding discussion immediately with note %j", async (note, answer) => {
+  focusDomain("alpha");
+  const ask = {
+    id: "a1",
+    question: "Block the release?",
+    context: null,
+    options: ["Yes", "No"],
+    rec: "No",
+    recReason: null,
+    discuss: null,
+  };
+  const original = withFindings();
+  host.files.set(
+    DOC,
+    JSON.stringify({
+      ...original,
+      nextAskId: 2,
+      findings: original.findings.map((finding) =>
+        finding.id === "f2" ? { ...finding, asks: [ask] } : finding,
+      ),
+    }),
+  );
+  const { ctx, render } = await mount();
+  get(render(), "waiting-ask-a1").click!({}, ctx.cx);
+  get(render(), "answer-flow-ask-f2-discuss").click!({}, ctx.cx);
+  typeInto(host.inputs[0]!, note, ctx.cx);
+  get(render(), "answer-flow-ask-f2-answer-submit").click!({}, ctx.cx);
+  await settle();
+  expect(host.execs.filter(({ args }) => args.includes("answer"))).toEqual([
+    {
+      command: "/usr/bin/env",
+      args: [
+        "-u",
+        "HC_TERMINAL_ID",
+        "bun",
+        "/Users/test/.claude/skills/coordinate/scripts/coordinate.ts",
+        "finding",
+        "answer",
+        "--domain",
+        "alpha",
+        "--ask-id",
+        "a1",
+        "--expected-ask",
+        JSON.stringify(ask),
+        `--answer=${answer}`,
+        "f2",
+      ],
+    },
+  ]);
+});
+
+test("queues and sends a finding discussion with its note and original ask", async () => {
+  focusDomain("alpha");
+  const ask = {
+    id: "a2",
+    question: "Block the release?",
+    context: null,
+    options: ["Yes", "No"],
+    rec: "No",
+    recReason: null,
+    discuss: null,
+  };
+  const backlog = withManyAsks(1);
+  host.files.set(
+    DOC,
+    JSON.stringify({
+      ...backlog,
+      nextAskId: 3,
+      nextId: withFindings().nextId,
+      findings: withFindings().findings.map((finding) =>
+        finding.id === "f2" ? { ...finding, asks: [ask] } : finding,
+      ),
+    }),
+  );
+  const { ctx, view, render } = await mount();
+  get(render(), "waiting-ask-a2").click!({}, ctx.cx);
+  measureFlow(render(), ctx.cx, render, [
+    { id: "i1", expandedHeight: 300 },
+    { id: "f2", expandedHeight: 300 },
+  ]);
+  get(render(), "answer-flow-ask-f2-discuss").click!({}, ctx.cx);
+  typeInto(host.inputs[0]!, "  compare\nmigrations  ", ctx.cx);
+  get(render(), "answer-flow-ask-f2-answer-submit").click!({}, ctx.cx);
+  ctx.tick(600);
+  await settle();
+  expect(
+    view.answerQueues
+      .get("alpha")
+      ?.map(({ answer, note, expectedAsk }) => ({ answer, note, expectedAsk })),
+  ).toEqual([
+    { answer: "Discuss: compare migrations", note: undefined, expectedAsk: JSON.stringify(ask) },
+  ]);
+  get(render(), "answer-flow-send").click!({}, ctx.cx);
+  await settle();
+  expect(host.execs.filter(({ args }) => args.includes("answer"))).toEqual([
+    {
+      command: "/usr/bin/env",
+      args: [
+        "-u",
+        "HC_TERMINAL_ID",
+        "bun",
+        "/Users/test/.claude/skills/coordinate/scripts/coordinate.ts",
+        "finding",
+        "answer",
+        "--domain",
+        "alpha",
+        "--ask-id",
+        "a2",
+        "--expected-ask",
+        JSON.stringify(ask),
+        "--answer=Discuss: compare migrations",
+        "f2",
+      ],
+    },
+  ]);
+});
+
 test("hides the Waiting on you card when no items have open asks", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(recordAnswer(everyStatus(), "i1", "Coordinate backlog")));
