@@ -13,6 +13,8 @@ Give the delegate its sources directly:
 - For PR drafts, follow the repo's template: map /pr Summary to its equivalent (such as What), and add Evidence and Merge Danger only where the template has none.
 - For work on a PR head, launch on that head, or fetch it and fast-forward a clean branch with `git merge --ff-only origin/<head>`. For paginated GitHub API JSON, name `gh api --paginate --slurp`, which yields one JSON array of pages.
 
+Before dispatching parallel delegates, compare their intended edit paths, not wiki coverage globs. For overlapping paths, assign one writer for shared hunks or land that work in order; keep disjoint work parallel. At settle, compare actual changed paths as an advisory for scope drift, not proof of a conflict. Run the full gate on the fresh combined tip before landing.
+
 Shape Stop points to the batch:
 
 - A docs-only batch accepted as one combined result: staged checks for each commit and one full gate on the clean final tip. Full verification per commit only when each commit tree needs independent proof.

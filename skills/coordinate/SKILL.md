@@ -66,6 +66,8 @@ Raise at most five questions at once, most consequential first; the rest wait as
 
 A **subagent** is a child launched by the current coordinator harness, never a Coordinate delegate or separate Herdr session. Use native subagents as a flexible option for suitable scoped work, whether or not the user explicitly asks for one. A request to launch a subagent always stays inside the current harness; if its native launch mechanism is unavailable, say so rather than falling back to Herdr. Invoking Coordinate alone does not authorize a separate delegate launch. The user's “new task”, “launch an agent”, or “delegate” explicitly requests a separate Coordinate/Herdr session. A request for a subagent, including a subagent review, does not.
 
+Plan parallel delegates' edit paths; check overlaps at settle ([brief.md](references/brief.md)).
+
 For an explicitly requested separate delegate, use one per task, each in its own Herdr space:
 
 ```sh
