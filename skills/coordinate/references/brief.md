@@ -110,3 +110,7 @@ the coordinator's watcher still fires.
 ## Remote delegates (the delegate outbox variant)
 
 A delegate started on another machine (see [remote.md](remote.md)) has no coordinate CLI. Write its brief exactly as above: `coordinate delegate` appends a Delegate outbox section to the copy it writes there, telling the delegate to record each finding and notify through a copied `.scratch/outbox.ts` helper that validates and appends a JSON line to `.scratch/OUTBOX.jsonl`, which the watcher applies. A `--skill` launch with no `--brief` gets no brief and so no outbox section: give a remote skill launch a `--brief`.
+
+## Worktree setup
+
+A repo can commit `.claude/coordinate.json` with `{"worktreeSetup": ["<command>", ...]}`; a `--repo` launch runs it before the harness starts, logging to the worktree's `.scratch/setup.log`. On a failed setup the worktree and branch remain with no harness: fix the cause from the log, then remove both (after checking they hold nothing) before relaunching under the same name.

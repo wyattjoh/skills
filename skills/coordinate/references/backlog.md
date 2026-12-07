@@ -2,6 +2,25 @@
 
 One JSON document per domain, written only by the `coordinate` CLI through `backlog`, `item` and `finding` commands. `coordinate backlog show` renders it as Markdown (closed items hidden unless `--done`, which also lists archived ones) and `--json` prints the document. Pass an id as `coordinate backlog show <id>` to read just one item or finding, including closed and archived items. `coordinate item show <id>` and `coordinate finding show <id>` are aliases; with an id, `--json` prints the same single-record view as MCP `backlog_show`. It is working memory, not docs: plans, specs and reports live where the user keeps docs. When `start` finds an old `<domain>-backlog.md`, it records the path as `legacy` and never parses it.
 
+## Recording state changes
+
+| State change                                       | Command                                                                                 |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| New work                                           | `coordinate item add "<title>" [--touch <repo>] [--due YYYY-MM-DD]` (prints the id)     |
+| Building here, pushed for review, parked, reopened | `item update <id> --status building\|in-review\|parked\|open`                           |
+| What it touches, a due date                        | `--touch <repo>`, `--due YYYY-MM-DD` (the watcher fires on the date)                    |
+| Waits on another item                              | `--blocked-by <id>\|<domain>:<id>` (`--unblock` removes); the watcher fires `unblocked` |
+| A decision                                         | `--decided-md "<the user's words>"`                                                     |
+| An ask or answer                                   | [Decide or ask](../SKILL.md#decide-or-ask)                                              |
+| Delegated                                          | `delegate <name> --item <id> ...`                                                       |
+| Its last delegate ended                            | `end <name> --item-status open\|in-review\|parked\|waiting-user\|building`              |
+| A running session filed, unfiled                   | `item attach <id> <delegate>`, `item detach <id> <delegate>`                            |
+| Done or dismissed                                  | `item close <id> --outcome-md "<outcome>"` (`--dismissed`)                              |
+| Policies, Boundary, focus                          | `backlog policy add\|ls\|rm\|replace`, `backlog boundary add\|rm`, `backlog focus`      |
+| The domain renamed                                 | `backlog rename <new>`                                                                  |
+| A finding                                          | `finding add`, `finding close`, `finding promote` ([Delegate](../SKILL.md#delegate))    |
+| Knowledge learned                                  | [Wiki](../SKILL.md#wiki)                                                                |
+
 ## Document
 
 | Field      | Holds                                                                                                                          |
@@ -108,7 +127,7 @@ It refuses an unreadable source and a target that already holds a different docu
 
 Each backlog carries a `lease` (`{ machine, address, expiry }`) naming the coordinator that holds the domain. `coordinate start` takes it for its terminal, and `coordinate spawn` for the coordinator it launches. The watcher renews it every minute; it expires three minutes after the last renewal. Both state backends serialize competing lifecycle commands and use version-checked lease writes.
 
-Start refuses another live coordinator label or live lease, naming its terminal. It can recover an expired lease with no live foreign label or watcher, or a lease on this core whose terminal Herdr confirms has gone and whose watcher has exited. A foreign-core lease cannot be declared abandoned early. Expiry compares clocks across machines, so they must stay in sync. Use [`coordinate takeover <domain>`](../SKILL.md#restart) for a same-core handoff between live terminals; timeout or an unverified lease, label or watcher is not success.
+Start refuses another live coordinator label or live lease, naming its terminal. It can recover an expired lease with no live foreign label or watcher, or a lease on this core whose terminal Herdr confirms has gone and whose watcher has exited. A foreign-core lease cannot be declared abandoned early. Expiry compares clocks across machines, so they must stay in sync. Use [`coordinate takeover <domain>`](takeover.md) for a same-core handoff between live terminals; timeout or an unverified lease, label or watcher is not success.
 
 `coordinate backlog list [--domain <d>] [--json]` lists every domain with its lease, whether it is live, and the terminal address to reach its holder from this machine; read-only, from any machine. `--documents` adds each stored document and why any is unreadable.
 

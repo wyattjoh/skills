@@ -1,6 +1,9 @@
 # Wiki
 
-Read this before writing a page, on a `lint-due` event, or when `wiki lint` or `wiki commit` fails. The rules every session follows (single writer, history not present, query, ingest) are in [SKILL.md](../SKILL.md#wiki).
+Read this before writing a page, on a `lint-due` event, or when `wiki lint` or `wiki commit` fails. When to query and ingest is in [SKILL.md](../SKILL.md#wiki).
+
+- **Single writer.** You write your domain's wiki; only the manager writes the shared one. Request a shared change with `coordinate item add "<change> (from <domain>)" --domain manager`. Delegates contribute through reports and findings.
+- **History, not present.** Date or commit-tie each claim about code ("As of 2026-11-23 (abc1234), ..."). When the code changes, add a superseding dated claim and keep `sources` naming where each came from.
 
 ## Pages
 
