@@ -3,22 +3,17 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  addedLines,
   changedFiles,
-  emDashLines,
   formatTable,
   herdrPlan,
   installPlan,
   modPlan,
   type GitContext,
   newWarnings,
-  parseAddedLines,
   parseOxlintWarnings,
   resolveBase,
   type Warning,
 } from "../scripts/verify.ts";
-
-const EM_DASH = String.fromCodePoint(0x2014);
 
 // Fixtures never inherit a hook's repository location (.claude/rules/testing.md).
 const GIT_ENV_KEYS = new Set([
@@ -85,42 +80,6 @@ const fixture = (): GitContext & { git: (...args: string[]) => void } => {
   git("commit", "-q", "-m", "base");
   return { cwd, env, git };
 };
-
-describe("parseAddedLines", () => {
-  it("numbers added lines in the new file and skips deletions", () => {
-    const diff = [
-      "diff --git a/x.md b/x.md",
-      "--- a/x.md",
-      "+++ b/x.md",
-      "@@ -2,0 +3,2 @@",
-      "+one",
-      "+two",
-      "@@ -9 +10 @@",
-      "-old",
-      "+new",
-      "diff --git a/y.md b/y.md",
-      "--- a/y.md",
-      "+++ /dev/null",
-      "@@ -1 +0,0 @@",
-      "-gone",
-    ].join("\n");
-    expect(parseAddedLines(diff)).toEqual([
-      { file: "x.md", line: 3, text: "one" },
-      { file: "x.md", line: 4, text: "two" },
-      { file: "x.md", line: 10, text: "new" },
-    ]);
-  });
-});
-
-describe("emDashLines", () => {
-  it("names each added line holding an em dash as file:line", () => {
-    const lines = [
-      { file: "a.md", line: 1, text: `plain - dash` },
-      { file: "a.md", line: 2, text: `an ${EM_DASH} dash` },
-    ];
-    expect(emDashLines(lines)).toEqual(["a.md:2"]);
-  });
-});
 
 const warning = (file: string, rule: string, line: number): Warning => ({
   file,
@@ -202,26 +161,15 @@ describe("git range", () => {
     expect(resolveBase(repo, "HEAD")).toBe("HEAD");
   });
 
-  it("collects committed, uncommitted and untracked additions since the base", () => {
+  it("lists committed, uncommitted and untracked changed files that still exist", () => {
     const repo = fixture();
     repo.git("checkout", "-q", "-b", "work");
-    writeFileSync(join(repo.cwd, "kept.ts"), `export const a = 1;\n// committed ${EM_DASH}\n`);
+    writeFileSync(join(repo.cwd, "kept.ts"), "export const a = 1;\n// committed\n");
     repo.git("rm", "-q", "gone.ts");
     repo.git("commit", "-q", "-am", "work");
-    writeFileSync(
-      join(repo.cwd, "kept.ts"),
-      `export const a = 1;\n// committed ${EM_DASH}\n// edited\n`,
-    );
-    writeFileSync(join(repo.cwd, "new.md"), `fresh\nline ${EM_DASH}\n`);
+    writeFileSync(join(repo.cwd, "kept.ts"), "export const a = 1;\n// committed\n// edited\n");
+    writeFileSync(join(repo.cwd, "new.md"), "fresh\n");
 
-    expect(addedLines(repo, "main")).toEqual([
-      { file: "kept.ts", line: 2, text: `// committed ${EM_DASH}` },
-      { file: "kept.ts", line: 3, text: "// edited" },
-      { file: "new.md", line: 1, text: "fresh" },
-      { file: "new.md", line: 2, text: `line ${EM_DASH}` },
-      { file: "new.md", line: 3, text: "" },
-    ]);
-    expect(emDashLines(addedLines(repo, "main"))).toEqual(["kept.ts:2", "new.md:2"]);
     expect(changedFiles(repo, "main")).toEqual(["kept.ts", "new.md"]);
   });
 });
@@ -240,7 +188,6 @@ describe("git context", () => {
     };
 
     expect(resolveBase(hooked, undefined)).toBe("main");
-    expect(addedLines(hooked, "main")).toEqual([{ file: "kept.ts", line: 2, text: "// hooked" }]);
     expect(changedFiles(hooked, "main")).toEqual(["kept.ts"]);
   });
 });

@@ -17,8 +17,6 @@ type Run = { exitCode: number; output: string };
  */
 export type GitContext = { cwd: string; env: Env };
 
-const EM_DASH = String.fromCodePoint(0x2014);
-
 const LINT_EXTENSIONS = /\.(?:[cm]?[jt]sx?|vue|astro|svelte)$/;
 
 /**
@@ -81,67 +79,8 @@ export const resolveBase = (context: GitContext, override: string | undefined): 
   return candidates.find((ref) => resolves(context, ref)) ?? null;
 };
 
-export type AddedLine = { file: string; line: number; text: string };
-
-/**
- * The added lines of a zero-context unified diff, numbered in the new file.
- */
-export const parseAddedLines = (diff: string): AddedLine[] => {
-  const added: AddedLine[] = [];
-  let file: string | null = null;
-  let next = 0;
-  for (const raw of diff.split("\n")) {
-    if (raw.startsWith("+++ ")) {
-      const path = raw.slice(4);
-      file = path === "/dev/null" ? null : path.replace(/^b\//, "");
-      continue;
-    }
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      next = Number(hunk[1]);
-      continue;
-    }
-    if (file === null || !raw.startsWith("+")) continue;
-    added.push({ file, line: next, text: raw.slice(1) });
-    next += 1;
-  }
-  return added;
-};
-
 const untrackedFiles = (context: GitContext): string[] =>
   gitLines(context, ["ls-files", "--others", "--exclude-standard"]);
-
-const readText = (path: string): string | null => {
-  const bytes = readFileSync(path);
-  return bytes.includes(0) ? null : bytes.toString("utf8");
-};
-
-const DIFF_ARGS = ["diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames"];
-
-/**
- * Lines added since `base`: the committed range `base...HEAD`, uncommitted changes to
- * tracked files, and every line of untracked files.
- */
-export const addedLines = (context: GitContext, base: string): AddedLine[] => {
-  const committed = gitLines(context, [...DIFF_ARGS, `${base}...HEAD`]).join("\n");
-  const uncommitted = gitLines(context, [...DIFF_ARGS, "HEAD"]).join("\n");
-  const untracked = untrackedFiles(context).flatMap((file) => {
-    const text = readText(join(context.cwd, file));
-    if (text === null) return [];
-    return text.split("\n").map((line, index) => ({ file, line: index + 1, text: line }));
-  });
-  const all = [...parseAddedLines(committed), ...parseAddedLines(uncommitted), ...untracked];
-  const byKey = new Map(all.map((entry) => [`${entry.file}:${entry.line}:${entry.text}`, entry]));
-  return [...byKey.values()];
-};
-
-/**
- * Added lines that contain an em dash, as file:line.
- */
-export const emDashLines = (lines: AddedLine[]): string[] =>
-  lines
-    .filter((entry) => entry.text.includes(EM_DASH))
-    .map((entry) => `${entry.file}:${entry.line}`);
 
 /**
  * Files changed since `base` that still exist: committed, uncommitted or untracked.
