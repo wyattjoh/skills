@@ -136,6 +136,19 @@ it.effect(
     }),
 );
 
+it.effect("tells coordinators to subscribe after PR writes and delegates to report the PR", () =>
+  Effect.gen(function* () {
+    const skill = yield* Effect.promise(() => Bun.file(join(skillDir, "SKILL.md")).text());
+    const brief = yield* Effect.promise(() =>
+      Bun.file(join(skillDir, "references", "brief.md")).text(),
+    );
+    expect(skill).toContain("After you or a delegate creates or updates a forge PR");
+    expect(skill).toContain("subscribe it in this domain in the same turn");
+    expect(skill).toContain("If it fails, record the failure on the item");
+    expect(brief).toContain("require it to notify the coordinator immediately");
+  }),
+);
+
 it.effect("catches misspelled leaves, unknown flags and missing required flags", () =>
   Effect.gen(function* () {
     expect(yield* problems("coordinate item anser <id>")).toEqual([
