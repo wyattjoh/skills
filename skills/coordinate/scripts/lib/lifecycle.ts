@@ -85,6 +85,7 @@ import {
   remoteProc,
   remoteWorktree,
 } from "./remote-launch.ts";
+import { seedRemoteCommits } from "./remote-seed.ts";
 import { countResume, markRetroSession, readSession } from "./sessions.ts";
 import {
   armWatcher,
@@ -267,6 +268,7 @@ export type DelegateOptions = {
   name: string;
   task: string;
   repo: string | undefined;
+  seedCommits?: readonly string[];
   worktree?: string | undefined;
   cwd: string | undefined;
   base: string | undefined;
@@ -868,6 +870,12 @@ export const delegate = Effect.fn("delegate")(function* (
     return yield* new Refused({ message: "--placement auto requires --repo and a new space" });
   if (!options.autoPlacement && options.requirements?.length)
     return yield* new Refused({ message: "--require needs --placement auto" });
+  if (options.seedCommits?.length && options.cwd !== undefined)
+    return yield* new Refused({
+      message: "--seed-commit cannot be combined with --cwd; use --repo",
+    });
+  if (options.seedCommits?.length && options.repo === undefined)
+    return yield* new Refused({ message: "--seed-commit requires --repo, not --worktree" });
   if (
     [options.repo, options.worktree, options.cwd].filter((value) => value !== undefined).length !==
     1
@@ -938,6 +946,28 @@ export const delegate = Effect.fn("delegate")(function* (
     return yield* new Refused({
       message: `--retry-queued requires the original authorized harness explicitly: pass --harness pi|claude when retrying ${domain}'s queued item`,
     });
+
+  let seedRepo: string | undefined;
+  const seedCommits: string[] = [];
+  if (options.seedCommits?.length) {
+    seedRepo = yield* mainCheckout(absolutePath(options.repo ?? ".", yield* environment));
+    if (!seedRepo) return yield* new Refused({ message: `${options.repo} is not a Git checkout` });
+    for (const rev of options.seedCommits) {
+      if (!rev || rev.startsWith("-"))
+        return yield* new Refused({ message: `invalid --seed-commit revision: ${rev}` });
+      const oid = yield* gitTry(seedRepo, [
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        `${rev}^{commit}`,
+      ]);
+      if (oid === undefined || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(oid))
+        return yield* new Refused({
+          message: `--seed-commit ${rev} is not a commit in ${seedRepo}`,
+        });
+      if (!seedCommits.includes(oid)) seedCommits.push(oid);
+    }
+  }
 
   const core = yield* localMachine();
   // `--machine` naming this machine (`local`, its hostname or its Herdr name) is a local launch.
@@ -1197,12 +1227,18 @@ export const delegate = Effect.fn("delegate")(function* (
           `queued delegate for item ${entry.item} on machine ${entry.machine} (order ${entry.order}); no launch was started; the domain watcher will wake this coordinator when capacity is available`,
         );
         if (budgetWarning) lines.push(budgetWarning);
+        if (seedCommits.length)
+          lines.push(
+            `retry with ${seedCommits.map((oid) => `--seed-commit ${oid}`).join(" ")}; queued launches retain only item and machine`,
+          );
         return lines;
       }
       return yield* new Refused({
         message: `machine ${targetMachine} has ${liveDelegates} live delegates (budget ${budget}); refusing ${options.name} for item ${options.item ?? "?"}; pass --over-budget to start anyway${budgetWarning ? `; ${budgetWarning}` : ""}`,
       });
     }
+    if (seedCommits.length)
+      lines.push(`seed commits (use these OIDs in the brief): ${seedCommits.join(" ")}`);
     if (role !== undefined) {
       if (options.model !== undefined)
         lines.push(`role ${role} on ${harness}: --model ${options.model} overrides its role model`);
@@ -1217,6 +1253,8 @@ export const delegate = Effect.fn("delegate")(function* (
     let baseSha: string | undefined;
     let checkout: string | undefined;
     if (away !== undefined) {
+      if (seedRepo !== undefined && seedCommits.length)
+        yield* seedRemoteCommits(away.machine, away.checkout, seedRepo, seedCommits);
       branch = `${config.branchPrefix}${options.name}`;
       const local = away.local;
       const made = yield* remoteWorktree(away.machine, {

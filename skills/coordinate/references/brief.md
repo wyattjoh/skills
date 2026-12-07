@@ -84,7 +84,7 @@ After committing and passing checks, write `<absolute child brief path>`: review
 finding with the Boundary's finding command; questions are for decisions the coordinator must make.
 Require a report with findings, checks (command, log, exit status), and a ready / needs changes verdict.
 
-From your own terminal, run `coordinate delegate <child name> --domain <domain> --task "<review task>" --repo <absolute repo path> --base <delegate branch> --harness <pi|claude> --role reviewer --brief <absolute child brief path>`. The reviewer role picks the model; pass `--model` only to override it for a concrete reason (for pi, check the ID with `pi --list-models`).
+From your own terminal, run `coordinate delegate <child name> --domain <domain> --task "<review task>" --repo <absolute repo path> --base <delegate branch> --harness <pi|claude> --role reviewer --brief <absolute child brief path>`. For a remote review, resolve the review base and head to full commit OIDs before writing the brief. Use those OIDs in its diff command, pass the head OID as `--base`, and pass both OIDs with `--seed-commit`. This sends their reachable history to the selected machine without requiring forge access there; see [remote.md](remote.md#launch) for limits and retry behavior. The reviewer role picks the model; pass `--model` only to override it for a concrete reason (for pi, check the ID with `pi --list-models`).
 Wait with `hc wait <child terminal address from the "started" line> --timeout <seconds, e.g. 900>`, at most
 <wait count, e.g. 4> times per round. Read the child's report; fix findings and send
 `coordinate send <child name> "<what changed; re-review the delegate branch>"` as needed.

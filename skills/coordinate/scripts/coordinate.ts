@@ -471,6 +471,7 @@ const repeatedStringFlag = (name: string, description: string) =>
 const valueOptions = new Set([
   "--task",
   "--repo",
+  "--seed-commit",
   "--cwd",
   "--base",
   "--harness",
@@ -791,6 +792,10 @@ const delegateCommand = Command.make(
       "existing linked Git worktree to use without creating a branch",
     ),
     cwd: optionalStringFlag("cwd", "folder for work with no repo (no worktree is made)"),
+    seedCommit: repeatedStringFlag(
+      "seed-commit",
+      "make a local commit available to a remote delegate (with --repo; repeatable)",
+    ),
     base: optionalStringFlag(
       "base",
       "base for the new branch (default: local default branch, origin default, main, or master)",
@@ -883,6 +888,7 @@ const delegateCommand = Command.make(
         name: options.name,
         task: options.task,
         repo: Option.getOrUndefined(options.repo),
+        seedCommits: options.seedCommit,
         worktree: Option.getOrUndefined(options.worktree),
         cwd: Option.getOrUndefined(options.cwd),
         base: Option.getOrUndefined(options.base),

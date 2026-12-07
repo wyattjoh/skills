@@ -138,6 +138,42 @@ afterEach(() => {
   else process.env.HC_TERMINAL_ID = originalTerminal;
 });
 
+describe("delegate --seed-commit", () => {
+  it.effect("resolves and deduplicates local commits without remote transport", () =>
+    Effect.gen(function* () {
+      const { cfg } = yield* started();
+      const repo = initRepo();
+      dirs.push(repo);
+      const sha = g(repo, "rev-parse", "HEAD");
+      const fake = gitAndFake(herdrAnswers(COORDINATOR));
+      const lines = yield* withProc(
+        delegate(cfg, options({ repo, item: "i1", seedCommits: ["HEAD", sha] })),
+        fake.layer,
+      );
+      expect(lines).toContain(`seed commits (use these OIDs in the brief): ${sha}`);
+      expect(fake.calls.filter((argv) => argv[1] === "exec")).toEqual([]);
+    }),
+  );
+
+  it.effect.each(["missing-commit", "--help", "HEAD^{tree}"])(
+    "refuses invalid revision %s before making a worktree",
+    (revision) =>
+      Effect.gen(function* () {
+        const { cfg } = yield* started();
+        const repo = initRepo();
+        dirs.push(repo);
+        const fake = gitAndFake(herdrAnswers(COORDINATOR));
+        const error = yield* failureIn(
+          delegate(cfg, options({ repo, item: "i1", seedCommits: [revision] })),
+          fake.layer,
+        );
+        expect(messageOf(error)).toContain("--seed-commit");
+        expect(existsSync(join(repo, ".claude", "worktrees", "fix-a"))).toBe(false);
+        expect(fake.calls.filter((argv) => argv[1] === "exec" || argv[1] === "run")).toEqual([]);
+      }),
+  );
+});
+
 describe("delegate --item", () => {
   it.effect("refuses a coordinator delegate without --item before creating a worktree", () =>
     Effect.gen(function* () {

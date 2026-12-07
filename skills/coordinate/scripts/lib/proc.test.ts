@@ -1,7 +1,7 @@
 import { afterAll, expect, it } from "@effect/vitest";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { tempDir } from "./fixture.ts";
 import { realProc } from "./proc.ts";
 
@@ -54,6 +54,67 @@ it.effect("marks a program killed at its timeout as timed out", () =>
       message: "sleep timed out after 0.1s",
       timedOut: true,
     });
+  }),
+);
+
+const treeScript = `
+trap '' TERM
+echo $$ > "$1/parent"
+sh -c 'trap "" TERM; echo $$ > "$1/child"; while :; do echo x >> "$1/writes"; sleep 0.05; done' sh "$1" &
+wait
+`;
+
+const waitForTree = async (path: string) => {
+  const deadline = Date.now() + 3000;
+  while (!existsSync(join(path, "writes"))) {
+    if (Date.now() >= deadline) throw new Error("process tree did not start");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+};
+
+const assertStopped = async (path: string) => {
+  const written = readFileSync(join(path, "writes"), "utf8");
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(readFileSync(join(path, "writes"), "utf8")).toBe(written);
+  for (const name of ["parent", "child"]) {
+    const pid = readFileSync(join(path, name), "utf8").trim();
+    const ps = Bun.spawnSync(["/bin/ps", "-o", "stat=", "-p", pid], { env: process.env });
+    const state = ps.stdout.toString().trim();
+    // An adopted zombie is already dead, but only its new parent can reap it.
+    expect(state === "" || state.startsWith("Z")).toBe(true);
+  }
+};
+
+it.live.skipIf(process.platform === "win32")("kills a TERM-resistant process tree on timeout", () =>
+  Effect.gen(function* () {
+    const path = join(dir, "timeout-tree");
+    mkdirSync(path);
+    const fiber = yield* realProc(process.env)
+      .run(["sh", "-c", treeScript, "sh", path], {
+        timeoutMs: 1500,
+        env: { PATH: "/usr/bin:/bin" },
+      })
+      .pipe(Effect.flip, Effect.forkChild);
+    yield* Effect.promise(() => waitForTree(path));
+    const error = yield* Fiber.join(fiber);
+    expect(error.timedOut).toBe(true);
+    yield* Effect.promise(() => assertStopped(path));
+  }),
+);
+
+it.live.skipIf(process.platform === "win32")("waits for process-tree cleanup on interruption", () =>
+  Effect.gen(function* () {
+    const path = join(dir, "interrupt-tree");
+    mkdirSync(path);
+    const fiber = yield* realProc(process.env)
+      .run(["sh", "-c", treeScript, "sh", path], {
+        timeoutMs: 30_000,
+        env: { PATH: "/usr/bin:/bin" },
+      })
+      .pipe(Effect.forkChild);
+    yield* Effect.promise(() => waitForTree(path));
+    yield* Fiber.interrupt(fiber);
+    yield* Effect.promise(() => assertStopped(path));
   }),
 );
 

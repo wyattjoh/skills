@@ -189,7 +189,17 @@ export const remoteWorktree = Effect.fn("remoteWorktree")(function* (
       "    fi",
       "    ;;",
       "esac",
-      'sha=$(git rev-parse --verify --quiet "$base_ref^{commit}") || { echo "no-base $base"; exit 0; }',
+      ...(input.localSha === undefined
+        ? [
+            'sha=$(git rev-parse --verify --quiet "$base_ref^{commit}") || { echo "no-base $base"; exit 0; }',
+          ]
+        : [
+            `want=${word(input.localSha)}`,
+            'sha=$(git rev-parse --verify --quiet "$base_ref^{commit}") || {',
+            '  git cat-file -e "$want^{commit}" 2>/dev/null || { echo "no-base $base"; exit 0; }',
+            '  sha="$want"',
+            "}",
+          ]),
       ...(input.localSha === undefined
         ? []
         : [

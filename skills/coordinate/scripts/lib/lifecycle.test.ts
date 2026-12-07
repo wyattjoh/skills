@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
+import { vi } from "vitest";
 import {
   existsSync,
   mkdirSync,
@@ -47,6 +48,7 @@ import {
   start,
 } from "./lifecycle.ts";
 import { FAKE_CORE, fakeProc, ok, type RunOutput } from "./proc.ts";
+import * as remoteSeed from "./remote-seed.ts";
 
 const dirs: string[] = [];
 const dir = () => {
@@ -598,6 +600,7 @@ describe("delegate", () => {
               machine: undefined,
               autoPlacement: true,
               requirements: ["os:linux"],
+              seedCommits: ["HEAD"],
             }),
             fake.layer,
           );
@@ -718,6 +721,96 @@ describe("delegate", () => {
             }),
           ),
         );
+      }),
+  );
+
+  it.effect.each(["failure", "success"] as const)(
+    "seeds resolved commits after preflight before worktree creation: %s",
+    (scenario) =>
+      Effect.gen(function* () {
+        const repo = initRepo();
+        dirs.push(repo);
+        const sha = g(repo, "rev-parse", "HEAD");
+        const cfg = yield* config(dir());
+        const machines = [{ name: "fake-remote", state: "connected" }];
+        const fake = gitAndFake((argv) => {
+          if (argv[1] === "machine") return ok(JSON.stringify({ machines }));
+          if (argv[1] === "ls") return ok(JSON.stringify({ machines, terminals: [] }));
+          if (argv[1] === "get")
+            return ok(
+              terminal({
+                address: argv[2],
+                labels: { "fleet.domain": "app", "fleet.role": "coordinator" },
+              }),
+            );
+          if (argv[1] === "exec" && argv[5] === "30") return ok("repo\nshell /bin/sh\n");
+          if (argv[1] === "exec" && argv[5] === "5") return ok("8\n");
+          if (argv[1] === "exec" && argv[5] === "60") {
+            expect(seed).toHaveBeenCalledTimes(1);
+            return ok("exists\n");
+          }
+          throw new Error(`unexpected call: ${argv.join(" ")}`);
+        });
+        yield* ownedBy(cfg, "app", [repo]);
+        yield* withProc(itemAdd(cfg, "app", { title: "fix a", json: false, now: "x" }));
+        yield* withProc(
+          checkoutAdd(cfg, "app", {
+            path: repo,
+            machine: "fake-remote",
+            checkout: "/repo",
+            json: false,
+            outsideTerminal: false,
+          }),
+          fake.layer,
+        );
+        const seed = vi.spyOn(remoteSeed, "seedRemoteCommits").mockImplementation(() => {
+          expect(fake.calls.filter((argv) => argv[1] === "exec" && argv[5] === "30").length).toBe(
+            1,
+          );
+          return scenario === "failure"
+            ? Effect.fail(new remoteSeed.RemoteSeedError({ message: "seed failed" }))
+            : Effect.succeed(undefined);
+        });
+        try {
+          const error = yield* failureIn(
+            inEnv(
+              delegate(cfg, {
+                name: "fix-a",
+                task: "fix a",
+                repo,
+                cwd: undefined,
+                base: undefined,
+                harness: "pi",
+                model: undefined,
+                role: "implementer",
+                effort: undefined,
+                message: { kind: "skill", skill: "implement", args: "" },
+                space: true,
+                domain: "app",
+                item: "i1",
+                overBudget: false,
+                queueIfFull: false,
+                retryQueued: false,
+                machine: "fake-remote",
+                seedCommits: ["HEAD", sha],
+              }),
+              { HC_TERMINAL_ID: "t1" },
+            ),
+            fake.layer,
+          );
+          expect(messageOf(error)).toBe(
+            scenario === "failure"
+              ? "seed failed"
+              : "/repo/.claude/worktrees/fix-a already exists on fake-remote",
+          );
+          expect(seed.mock.calls).toEqual([["fake-remote", "/repo", repo, [sha]]]);
+          expect(fake.calls.filter((argv) => argv[1] === "exec").map((argv) => argv[5])).toEqual(
+            scenario === "failure" ? ["30", "5"] : ["30", "5", "60"],
+          );
+          expect(fake.calls.filter((argv) => argv[1] === "run")).toEqual([]);
+        } finally {
+          seed.mockRestore();
+        }
       }),
   );
 

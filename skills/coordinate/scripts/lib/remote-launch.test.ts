@@ -356,6 +356,24 @@ describe("remoteWorktree", () => {
       }),
   );
 
+  it.effect("starts from a pinned commit when the named base is absent", () =>
+    Effect.gen(function* () {
+      const repo = initRepo();
+      yield* Effect.gen(function* () {
+        const sha = g(repo, "rev-parse", "HEAD");
+        const made = yield* makeRemoteWorktree(repo, "review-branch", sha);
+        expect(made).toEqual({
+          cwd: join(repo, ".claude", "worktrees", "fix-a"),
+          baseSha: sha,
+          base: "review-branch",
+          remoteSha: undefined,
+          excluded: true,
+        });
+        expect(g(made.cwd, "rev-parse", "HEAD")).toBe(sha);
+      }).pipe(Effect.ensuring(Effect.sync(() => rmSync(repo, { recursive: true, force: true }))));
+    }),
+  );
+
   it.effect("starts from its own base when that matches the local base commit", () =>
     Effect.gen(function* () {
       const repo = initRepo();

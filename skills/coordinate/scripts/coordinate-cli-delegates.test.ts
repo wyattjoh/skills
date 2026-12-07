@@ -93,6 +93,38 @@ eachBackend("coordinate CLI harness policy", () => {
   );
 });
 
+describe("coordinate CLI delegate --seed-commit", () => {
+  it.effect("parses repeated seed flags and refuses --cwd before launch", () =>
+    Effect.gen(function* () {
+      const state = tempDir("coordinate-seed-cli-");
+      made.push(state);
+      const result = yield* cli(
+        [
+          "delegate",
+          "fix-a",
+          "--task",
+          "t",
+          "--cwd",
+          state,
+          "--skill",
+          "implement",
+          "--seed-commit",
+          "HEAD",
+          "--seed-commit",
+          "main",
+        ],
+        cliEnv(state, COORDINATOR),
+      );
+      expect([result.exit, result.stderr]).toEqual([
+        1,
+        "refused: --seed-commit cannot be combined with --cwd; use --repo\n",
+      ]);
+      const calls = readFileSync(join(state, "bin", "calls.log"), "utf8").split("\n");
+      expect(calls.filter((call) => call.startsWith("run "))).toEqual([]);
+    }),
+  );
+});
+
 describe("coordinate CLI delegate --skill", () => {
   it.effect("refuses coordinate, which only spawn starts with", () =>
     Effect.gen(function* () {

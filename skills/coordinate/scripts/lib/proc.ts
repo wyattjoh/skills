@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Exit, Layer, Schema } from "effect";
 import { environment } from "./cli-runtime.ts";
 
 /**
@@ -75,17 +75,25 @@ export const Platform = Context.Reference<NodeJS.Platform>("coordinate/Platform"
  * @returns The runner.
  */
 export const realProc = (defaultEnv: Record<string, string | undefined>): Proc["Service"] => ({
-  run: (argv, options) =>
-    Effect.tryPromise({
-      try: () => bunRun(argv, options ?? {}, defaultEnv),
-      catch: (cause) =>
-        cause instanceof SpawnError
-          ? cause
-          : new SpawnError({
-              argv: [...argv],
-              message: cause instanceof Error ? cause.message : String(cause),
-            }),
-    }),
+  run: (argv, options) => {
+    const error = (cause: unknown) =>
+      cause instanceof SpawnError
+        ? cause
+        : new SpawnError({
+            argv: [...argv],
+            message: cause instanceof Error ? cause.message : String(cause),
+          });
+    return Effect.acquireUseRelease(
+      Effect.try({ try: () => startProcess(argv, options ?? {}, defaultEnv), catch: error }),
+      (child) =>
+        Effect.tryPromise({
+          try: (signal) => bunRun(child, argv, options ?? {}, signal),
+          catch: error,
+        }),
+      (child, exit) =>
+        Exit.isSuccess(exit) ? Effect.void : Effect.promise(() => stopProcess(child)),
+    );
+  },
 });
 
 /**
@@ -104,40 +112,90 @@ export const resolveHc = (
   return argv[0] === "hc" && hc !== undefined && hc !== "" ? [hc, ...argv.slice(1)] : [...argv];
 };
 
-const bunRun = async (
+const startProcess = (
   argv: readonly string[],
   options: Partial<RunOptions>,
   defaultEnv: Record<string, string | undefined>,
-): Promise<RunOutput> => {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+) => {
   const env = options.env ?? { ...defaultEnv };
-  const child = Bun.spawn(resolveHc(argv, env), {
+  return Bun.spawn(resolveHc(argv, env), {
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     env,
+    detached: process.platform !== "win32",
     stdin: options.stdin === undefined ? "ignore" : Buffer.from(options.stdin),
     stdout: "pipe",
     stderr: "pipe",
   });
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    child.kill("SIGTERM");
-  }, timeoutMs);
+};
+
+type Child = ReturnType<typeof startProcess>;
+
+const stopProcess = async (child: Child): Promise<void> => {
+  const signal = (name: "SIGTERM" | "SIGKILL") => {
+    try {
+      if (process.platform === "win32") child.kill(name);
+      else process.kill(-child.pid, name);
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code !== "ESRCH") throw cause;
+    }
+  };
+  signal("SIGTERM");
+  // A leader can exit before a TERM-resistant descendant. Always give the whole group
+  // the grace period, then signal it again, rather than waiting only for the leader.
+  await new Promise<void>((resolve) => setTimeout(resolve, 250));
+  signal("SIGKILL");
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
+    await Promise.race([
+      child.exited.then(() => undefined),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`could not reap subprocess ${child.pid}`)),
+          1_000,
+        );
+      }),
     ]);
-    if (timedOut)
-      throw new SpawnError({
-        argv: [...argv],
-        message: `${argv[0]} timed out after ${timeoutMs / 1000}s`,
-        timedOut: true,
-      });
-    return { exitCode, stdout, stderr };
   } finally {
     clearTimeout(timer);
+  }
+};
+
+const bunRun = async (
+  child: Child,
+  argv: readonly string[],
+  options: Partial<RunOptions>,
+  signal: AbortSignal,
+): Promise<RunOutput> => {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let abort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]).then(([stdout, stderr, exitCode]) => ({ exitCode, stdout, stderr })),
+      new Promise<never>((_, reject) => {
+        abort = () => reject(new Error("subprocess interrupted"));
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, { once: true });
+        timer = setTimeout(
+          () =>
+            reject(
+              new SpawnError({
+                argv: [...argv],
+                message: `${argv[0]} timed out after ${timeoutMs / 1000}s`,
+                timedOut: true,
+              }),
+            ),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    if (abort !== undefined) signal.removeEventListener("abort", abort);
   }
 };
 
