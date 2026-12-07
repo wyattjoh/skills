@@ -186,10 +186,10 @@ All key commands accept an optional repeat count, and most accept a `@<duration>
 
 ## Dependencies
 
-- **`ttyd`** — VHS spawns ttyd to run the recorded shell. Without it: `exec: "ttyd": executable file not found in $PATH`.
-- **`ffmpeg`** — Used for video/GIF encoding.
+- **`ttyd`** (before v2.0.0 only): VHS v0.x spawns ttyd to run the recorded shell. Without it: `exec: "ttyd": executable file not found in $PATH`. VHS v2.0.0 (2026-12-04) uses a built-in terminal emulator and no longer needs it.
+- **`ffmpeg`**: Used for video/GIF encoding.
 
-macOS: `brew install vhs ttyd ffmpeg`. Linux: distribution package or download from each project's releases.
+macOS: `brew install vhs ffmpeg` (add `ttyd` for VHS before v2.0.0). Linux: distribution package or download from each project's releases.
 
 ## Common Pitfalls
 

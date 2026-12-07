@@ -7,9 +7,9 @@ effort: medium
 
 # VHS: Terminal Screencasts as Code
 
-VHS turns a `.tape` script into a GIF/MP4/WebM/PNG recording of a real terminal session. The tape lists settings (`Set …`), input events (`Type`, `Enter`, `Down`, `Ctrl+C`, …), and timing (`Sleep`, `Wait`); `vhs file.tape` spawns a headless terminal (ttyd), replays the events, and encodes the result.
+VHS turns a `.tape` script into a GIF/MP4/WebM/PNG recording of a real terminal session. The tape lists settings (`Set …`), input events (`Type`, `Enter`, `Down`, `Ctrl+C`, …), and timing (`Sleep`, `Wait`); `vhs file.tape` spawns a headless terminal, replays the events, and encodes the result.
 
-`vhs` requires `ttyd` and `ffmpeg` on `PATH`. On macOS: `brew install vhs ttyd ffmpeg`. Verify with `which vhs ttyd ffmpeg` before authoring if the user hasn't run VHS before.
+`vhs` requires `ffmpeg` on `PATH`. VHS before v2.0.0 (released 2026-12-04) also requires `ttyd`; v2 renders with a built-in terminal emulator instead ([README](https://github.com/charmbracelet/vhs#installation)). Check `vhs --version`: on v2, `brew install vhs ffmpeg`; on v0.x, `brew install vhs ttyd ffmpeg`. Verify the binaries with `which` before authoring if the user hasn't run VHS before.
 
 ## Two ways to use this skill
 
@@ -44,7 +44,7 @@ Then **synthesize the tape** and write it to the **CWD** as `<cli>-<flow>.tape` 
 
 ### Phase 2 — Render (on confirmation)
 
-1. Confirm `vhs`/`ttyd`/`ffmpeg` are present.
+1. Confirm `vhs` and `ffmpeg` are present (plus `ttyd` on VHS before v2.0.0).
 2. Run `vhs validate <cli>-<flow>.tape` first — cheapest way to catch syntax errors.
 3. **Side-effect gate.** Rendering runs every command the tape types, for real, every render. Before rendering, surface any mutation risk (deploys, writes, auth, network calls) and confirm the baked-in parameters (domains, IDs, file paths) are intentional. Get a clear go-ahead.
 4. Run `vhs <cli>-<flow>.tape`. Outputs land in the CWD as `<cli>-<flow>.{gif,mp4,…}`.
@@ -193,7 +193,7 @@ If a render fails, the tape parser usually points at the line — `vhs validate`
 
 5. **PNG sequence requires a trailing slash.** `Output frames/` emits per-frame PNGs into `frames/`; `Output frames` writes a single file literally named `frames`.
 
-6. **`ttyd` and `ffmpeg` are mandatory.** Errors like `exec: "ttyd": executable file not found in $PATH` mean a missing dependency, not a bad tape. Install both, then re-run.
+6. **`ffmpeg` is mandatory, and so is `ttyd` before VHS v2.0.0.** Errors like `exec: "ttyd": executable file not found in $PATH` mean a missing dependency, not a bad tape. Install it (or upgrade to VHS v2, which drops `ttyd`), then re-run.
 
 7. **GIF size grows with width × height × framerate × duration.** For large demos prefer MP4 (an order of magnitude smaller for the same fidelity); ship both if a GIF is needed for embed previews.
 

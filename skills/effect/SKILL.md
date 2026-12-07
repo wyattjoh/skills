@@ -1,11 +1,11 @@
 ---
 name: effect
-description: Expert guidance for Effect v4 (4.2.0, the npm "latest" dist-tag). Use when writing, reviewing, or refactoring code that imports from 'effect', when a project depends on effect@4.x, or when the user mentions "Effect", "Effect-TS", "Effect v4", "effect 4.0", "Context.Service", "Schema.TaggedError", "effect/unstable", "Yieldable", "forkChild", "Effect.catch", or asks to migrate an Effect v3 codebase to v4. Covers services, layers, error handling, streams, schema, and testing in the v4 API, plus a v3 to v4 migration map.
+description: Expert guidance for Effect v4 (4.2.0, the release alchemy pins). Use when writing, reviewing, or refactoring code that imports from 'effect', when a project depends on effect@4.x, or when the user mentions "Effect", "Effect-TS", "Effect v4", "effect 4.0", "Context.Service", "Schema.TaggedError", "effect/unstable", "Yieldable", "forkChild", "Effect.catch", or asks to migrate an Effect v3 codebase to v4. Covers services, layers, error handling, streams, schema, and testing in the v4 API, plus a v3 to v4 migration map.
 ---
 
 # Effect v4 Expert
 
-Expert guidance for Effect v4, documented against the stable release `4.2.0` (npm `latest` dist-tag). v4 keeps the
+Expert guidance for Effect v4, documented against the stable release `4.2.0` (the release alchemy pins; npm `latest` may be a newer patch). v4 keeps the
 core programming model of v3
 (`Effect`, `Layer`, `Schema`, `Stream`) but renames a large amount of the API surface, consolidates most of the
 ecosystem into the `effect` package, and removes Effect subtyping.
