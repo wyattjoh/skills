@@ -1480,6 +1480,7 @@ describe("watch due events", () => {
         remoteOutboxes: {},
         outbox: [],
         outboxIntents: [],
+        answeredComplete: true,
         answeredPending: {},
         nextEventId: 2,
       });
@@ -1804,6 +1805,114 @@ describe("watch answered events", () => {
       );
       expect(yield* arm("2026-11-10")).toEqual([
         '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Retry now?": yes</answer></event>',
+      ]);
+    }),
+  );
+});
+
+const answeredLine = (attrs: string, title: string, answer: string) =>
+  `<event kind="answered" ${attrs}><title>${title}</title><answer>${answer}</answer></event>`;
+
+eachBackend("watch answered events after a status change or on a finding", () => {
+  it.live("fires an answer once when its item moved out of answered before the next read", () =>
+    Effect.gen(function* () {
+      const { config, arm, stateFile } = yield* dueDomain((dir) => cliState(dir));
+      yield* withProc(itemUpdate(config, "app", ask("Which login provider?")));
+      expect(yield* arm("2026-11-10")).toEqual(alive);
+      yield* withProc(
+        itemUpdate(config, "app", update("i1", { answer: "B", answerSource: "user" })),
+      );
+      yield* withProc(itemStart(config, "app", { id: "i1", json: false, now: NOW }));
+      yield* withProc(itemUpdate(config, "app", update("i1", { status: "building" })));
+      expect(yield* arm("2026-11-10")).toEqual([
+        answeredLine('item="i1"', "Fix login", 'Re "Which login provider?": B'),
+      ]);
+      expect(yield* arm("2026-11-10", Date.UTC(2026, 10, 10, 1))).toEqual(alive);
+      const saved = JSON.parse(readFileSync(stateFile, "utf8"));
+      expect([saved.answered, saved.answeredPending, saved.answeredComplete]).toEqual([
+        ['i1 2026-11-10 #1 Re "Which login provider?": B'],
+        {},
+        true,
+      ]);
+    }),
+  );
+
+  it.live("fires a user's finding answer once and skips a relayed one", () =>
+    Effect.gen(function* () {
+      const { config, arm } = yield* dueDomain((dir) => cliState(dir));
+      yield* withProc(
+        findingAdd(config, "app", {
+          kind: "issue",
+          title: "Flaky gate",
+          detail: undefined,
+          detailMarkdown: FINDING_DETAIL,
+          path: undefined,
+          from: undefined,
+          source: undefined,
+          json: false,
+          now: NOW,
+        }),
+      );
+      const id = (yield* withProc(readDocument(config, "app"))).backlog.findings[0]!.id;
+      const askAnswer = (question: string, answer: string, relayed: boolean) =>
+        Effect.gen(function* () {
+          yield* withProc(
+            findingAsk(config, "app", { ...update(id, { ask: question }), json: false }),
+          );
+          const finding = (yield* withProc(readDocument(config, "app"))).backlog.findings[0]!;
+          yield* withProc(
+            findingAnswer(config, "app", {
+              id,
+              askId: finding.asks![0]!.id!,
+              answer,
+              relayed,
+              now: NOW,
+              json: false,
+            }),
+          );
+        });
+      expect(yield* arm("2026-11-10")).toEqual(alive);
+      yield* askAnswer("Fix the flake first?", "Fix the flake first", false);
+      expect(yield* arm("2026-11-10")).toEqual([
+        answeredLine(
+          `finding="${id}"`,
+          "Flaky gate",
+          'Re "Fix the flake first?": Fix the flake first',
+        ),
+      ]);
+      expect(yield* arm("2026-11-10", Date.UTC(2026, 10, 10, 1))).toEqual(alive);
+      yield* askAnswer("Retry later?", "yes", true);
+      expect(yield* arm("2026-11-10")).toEqual(alive);
+    }),
+  );
+});
+
+describe("watch answered events from an older state file", () => {
+  it.live("seeds answers an older watcher never fired instead of firing them all at once", () =>
+    Effect.gen(function* () {
+      const { config, arm, stateFile } = yield* dueDomain();
+      yield* withProc(itemUpdate(config, "app", ask("Which login provider?")));
+      expect(yield* arm("2026-11-10")).toEqual(alive);
+      yield* withProc(
+        itemUpdate(config, "app", update("i1", { answer: "B", answerSource: "user" })),
+      );
+      yield* withProc(itemUpdate(config, "app", update("i1", { status: "building" })));
+      const saved = JSON.parse(readFileSync(stateFile, "utf8"));
+      delete saved.answeredComplete;
+      writeFileSync(stateFile, JSON.stringify(saved));
+      expect(yield* arm("2026-11-10")).toEqual(alive);
+      const seeded = JSON.parse(readFileSync(stateFile, "utf8"));
+      expect([seeded.answered, seeded.answeredComplete]).toEqual([
+        ['i1 2026-11-10 #1 Re "Which login provider?": B'],
+        true,
+      ]);
+      yield* withProc(itemUpdate(config, "app", ask("Ship it behind a flag?")));
+      yield* withProc(
+        itemUpdate(config, "app", update("i1", { answer: "yes", answerSource: "user" })),
+      );
+      yield* withProc(itemUpdate(config, "app", update("i1", { status: "building" })));
+      expect(yield* arm("2026-11-10")).toEqual([
+        '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Ship it behind a flag?": yes</answer></event>',
       ]);
     }),
   );

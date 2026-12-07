@@ -15,7 +15,9 @@ import {
   isDiscussion,
   parseBlockerRef,
   proseSource,
+  questionOf,
 } from "./backlog-store/schema.ts";
+import { answerDecision } from "./backlog-store/ops.ts";
 import type { Backlog, Item, RecordEdit } from "./backlog-store/schema.ts";
 import { normalizePersistedWatchEvent } from "./backlog-store/outbox.ts";
 import type { Config } from "./config.ts";
@@ -208,6 +210,12 @@ export type WatchSnapshot = {
    * read seeds historical answers; answers whose items remain `answered` still fire on first arm.
    */
   answered: string[] | null;
+  /**
+   * Whether `answered` holds every user answer read, on items in any status and on findings. A state
+   * file from before it existed recorded only answers seen on `answered` items, so its first read
+   * seeds the rest instead of firing them.
+   */
+  answeredComplete: boolean;
   /** Answered keys still awaiting coordinator pickup, with the last notification time. */
   answeredPending: Record<string, number>;
   /**
@@ -271,6 +279,7 @@ export const emptyState = (): WatchState => ({
   prs: {},
   due: [],
   answered: null,
+  answeredComplete: false,
   answeredPending: {},
   discussed: null,
   started: [],
@@ -670,69 +679,107 @@ const dueEvents = (items: readonly Item[], today: string, fired: readonly string
 };
 
 /**
- * Answers awaiting coordinator pickup, including redeliveries for an unchanged `answered` status.
- * Coordinator-authored answers are ignored, and only the latest user answer on an answered item is
- * eligible. A first read still fires eligible unanswered work so an arm cannot lose it.
+ * Key each dated answer of one record. Decisions are dated by day, so the same answer twice in a day
+ * needs its ordinal to stay distinct.
  */
+const keyedAnswers = <T extends { text: string; at: string }>(
+  id: string,
+  entries: readonly T[],
+) => {
+  const seen = new Map<string, number>();
+  return entries.map((entry) => {
+    const base = `${id} ${entry.at} ${entry.text}`;
+    const ordinal = (seen.get(base) ?? 0) + 1;
+    seen.set(base, ordinal);
+    return { ...entry, key: `${id} ${entry.at} #${ordinal} ${entry.text}` };
+  });
+};
+
 const ANSWERED_REDELIVERY_MS = 10 * 60_000;
 
+/**
+ * Answers awaiting coordinator pickup: every user answer not relayed by the coordinator, on an item
+ * or a finding, fires once when first read, whatever status its record has moved to since. The
+ * latest one on an item still `answered` also redelivers every ten minutes until the status moves
+ * on. Coordinator-authored answers are ignored. A first read still fires the answers items hold as
+ * `answered` so an arm cannot lose them, and seeds the rest silently; so does a state file from a
+ * watcher that only recorded answers seen on `answered` items (`complete` false), so upgrading
+ * never replays history.
+ */
 const answeredEvents = (
-  items: readonly Item[],
+  backlog: Pick<Backlog, "items" | "findings">,
   fired: readonly string[] | null,
+  complete: boolean,
   pending: Readonly<Record<string, number>>,
   now: number,
 ) => {
-  const answers = items.flatMap((item) => {
-    // Decisions are dated by day, so the same answer twice in a day needs its ordinal to stay distinct.
-    const seen = new Map<string, number>();
-    return item.decided
-      .flatMap(({ text, at, source, relayed }) =>
+  const itemAnswers = backlog.items.flatMap((item) =>
+    keyedAnswers(
+      item.id,
+      item.decided.flatMap(({ text, at, source, relayed }) =>
         isAnswer(text) && source !== "coordinator" ? [{ text, at, relayed }] : [],
-      )
-      .map((decision) => {
-        const base = `${item.id} ${decision.at} ${decision.text}`;
-        const ordinal = (seen.get(base) ?? 0) + 1;
-        seen.set(base, ordinal);
-        return {
-          key: `${item.id} ${decision.at} #${ordinal} ${decision.text}`,
-          item,
-          relayed: decision.relayed,
-          event: watchEvent("answered", { item: item.id }, "", {
-            title: item.title,
-            answer: decision.text,
-          }),
-        };
-      });
-  });
-  const latest = new Map<string, string>();
-  for (const answer of answers)
-    if (answer.item.status === "answered") latest.set(answer.item.id, answer.key);
-  // A relayed answer supersedes any older answer still pending, but is never delivered itself.
-  const current = answers.filter(
-    ({ item, key, relayed }) => !relayed && latest.get(item.id) === key,
+      ),
+    ).map(({ key, text, relayed }) => ({
+      key,
+      item: item.id,
+      answeredStatus: item.status === "answered",
+      relayed,
+      event: watchEvent("answered", { item: item.id }, "", { title: item.title, answer: text }),
+    })),
   );
-  const currentKeys = new Set(current.map(({ key }) => key));
+  const findingAnswers = backlog.findings.flatMap((finding) =>
+    keyedAnswers(
+      finding.id,
+      (finding.answered ?? []).map((entry) => ({
+        text: answerDecision(questionOf(entry), entry.answer ?? entry.answerMarkdown ?? ""),
+        at: entry.answeredAt,
+        relayed: entry.relayed,
+      })),
+    ).map(({ key, text, relayed }) => ({
+      key,
+      relayed,
+      event: watchEvent("answered", { finding: finding.id }, "", {
+        title: finding.title,
+        answer: text,
+      }),
+    })),
+  );
+  const answers = [...itemAnswers, ...findingAnswers];
+  const latest = new Map<string, string>();
+  for (const answer of itemAnswers) if (answer.answeredStatus) latest.set(answer.item, answer.key);
+  // A relayed answer supersedes any older answer still pending, but is never delivered itself.
+  const current = new Set(
+    itemAnswers
+      .filter(({ item, key, relayed }) => !relayed && latest.get(item) === key)
+      .map(({ key }) => key),
+  );
+  const userAnswers = answers.filter(({ relayed }) => !relayed);
   const answeredPending = Object.fromEntries(
-    Object.entries(pending).filter(([key]) => currentKeys.has(key)),
+    Object.entries(pending).filter(([key]) => current.has(key)),
   );
   if (fired === null)
     return {
-      events: current.map(({ event }) => event),
-      fired: answers.flatMap(({ key, relayed }) => (relayed ? [] : [key])),
-      answeredPending: Object.fromEntries(current.map(({ key }) => [key, now])),
+      events: userAnswers.filter(({ key }) => current.has(key)).map(({ event }) => event),
+      fired: userAnswers.map(({ key }) => key),
+      answeredPending: Object.fromEntries([...current].map((key) => [key, now])),
     };
   const seen = new Set(fired);
   const events: WatchEventData[] = [];
-  for (const answer of current) {
+  for (const answer of userAnswers) {
+    const fresh = !seen.has(answer.key);
+    if (!current.has(answer.key)) {
+      if (fresh && complete) events.push(answer.event);
+      continue;
+    }
     const last = answeredPending[answer.key];
-    if (!seen.has(answer.key) || last === undefined || now - last >= ANSWERED_REDELIVERY_MS) {
+    if (fresh || last === undefined || now - last >= ANSWERED_REDELIVERY_MS) {
       events.push(answer.event);
       answeredPending[answer.key] = now;
     }
   }
   return {
     events,
-    fired: [...fired, ...current.filter(({ key }) => !seen.has(key)).map(({ key }) => key)],
+    fired: [...fired, ...userAnswers.filter(({ key }) => !seen.has(key)).map(({ key }) => key)],
     answeredPending,
   };
 };
@@ -967,6 +1014,7 @@ const readState = (path: string) =>
         prs: parsed.prs ?? {},
         due: parsed.due ?? [],
         answered: parsed.answered ?? null,
+        answeredComplete: parsed.answeredComplete ?? false,
         answeredPending: parsed.answeredPending ?? {},
         discussed: parsed.discussed ?? null,
         started: parsed.started ?? [],
@@ -1799,6 +1847,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         prs: state.prs,
         due: [...state.due],
         answered: state.answered === null ? null : [...state.answered],
+        answeredComplete: state.answeredComplete,
         answeredPending: { ...state.answeredPending },
         discussed: state.discussed === null ? null : [...state.discussed],
         started: [...state.started],
@@ -2092,13 +2141,15 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         lines.push(...due.events);
         snapshot.due = due.fired;
         const answered = answeredEvents(
-          document.value.backlog.items,
+          document.value.backlog,
           snapshot.answered,
+          snapshot.answeredComplete,
           snapshot.answeredPending,
           clock(),
         );
         lines.push(...answered.events);
         snapshot.answered = answered.fired;
+        snapshot.answeredComplete = true;
         snapshot.answeredPending = answered.answeredPending;
         const discussed = discussionEvents(document.value.backlog.items, snapshot.discussed);
         lines.push(...discussed.events);
