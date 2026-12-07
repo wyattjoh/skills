@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cli } from "./lib/cli-fixture.ts";
@@ -12,11 +12,53 @@ import {
   tempDir,
   writeState,
 } from "./lib/fixture.ts";
-import { FAKE_CORE } from "./lib/proc.ts";
+import { FAKE_CORE, Proc } from "./lib/proc.ts";
 import { DEFAULT_DELEGATE_ROLES } from "./lib/harness-policy.ts";
 import { keys } from "./lib/state-store.ts";
 
 const made = removeAfterAll();
+
+describe("coordinate CLI harness model discovery", () => {
+  it.effect("passes an explicit or omitted cwd through the CLI and renders the catalog", () =>
+    Effect.gen(function* () {
+      const state = tempDir("coordinate-model-cli-");
+      made.push(state);
+      const calls: Array<string | undefined> = [];
+      const proc = Layer.succeed(Proc, {
+        run: (_argv, options) => {
+          if (options?.timeoutMs === 15_000) calls.push(options.cwd);
+          return Effect.succeed({
+            exitCode: 0,
+            stdout:
+              "\0COORDINATE_PI_ENV\0/test/pi-home\0COORDINATE_PI_MODELS\0Provider Model\nopenai gpt-5\n",
+            stderr: "",
+          });
+        },
+      });
+      const env = cliEnv(state, COORDINATOR);
+      const explicit = yield* cli(["harness-policy", "models", "--cwd", state, "--json"], env, {
+        proc,
+      });
+      expect([explicit.exit, explicit.stderr]).toEqual([0, ""]);
+      expect(JSON.parse(explicit.stdout)).toEqual({
+        schemaVersion: 1,
+        cwd: state,
+        effectivePiCodingAgentDir: "/test/pi-home",
+        harnesses: {
+          pi: { models: ["openai/gpt-5"], allowCustom: false, error: null },
+          claude: { models: ["opus", "sonnet", "haiku", "fable"], allowCustom: true, error: null },
+        },
+      });
+      const omitted = yield* cli(["harness-policy", "models"], env, { proc });
+      expect([omitted.exit, omitted.stdout, omitted.stderr]).toEqual([
+        0,
+        "pi: openai/gpt-5\nclaude: opus, sonnet, haiku, fable (custom model IDs allowed)\n",
+        "",
+      ]);
+      expect(calls).toEqual([state, process.cwd()]);
+    }),
+  );
+});
 
 eachBackend("coordinate CLI harness policy", () => {
   it.effect("accepts an omitted harness flag and refuses when legacy state has no default", () =>
