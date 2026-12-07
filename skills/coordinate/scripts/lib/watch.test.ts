@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "@effect/vitest";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
-import { Effect, Layer, Cause, Exit } from "effect";
+import { Effect, Layer, Cause, Exit, Fiber } from "effect";
 import {
   createDocument,
   findingAdd,
@@ -50,10 +50,9 @@ import {
   eventSummary,
   idleEvents,
   prEvents,
-  prUnavailableEvents,
+  pollSubscriptions,
   renderEvent,
   statusBeat,
-  snapshotPrs,
   watch,
   withoutEndedGone,
   type IdleReminder,
@@ -417,63 +416,152 @@ describe("idleEvents", () => {
   });
 });
 
-describe("snapshotPrs", () => {
-  it.live("keeps the last PR state when gh discovery fails and reports why the repo is blind", () =>
-    Effect.gen(function* () {
-      const state = tempDir("coordinate-pr-watch-");
-      made.push(state);
-      const config = yield* resolveConfig(
-        {
-          state_dir: state,
-          backlog_dir: join(state, "backlogs"),
-          forges: { "github.com": "github" },
-        },
-        "/c",
-      );
-      const previous = { "github.com/o/r#7": seenPr("open") };
-      const fake = fakeProc((argv) => {
-        if (argv[0] === "git") return ok("git@github.com:o/r.git\\n");
-        if (argv[0] === "gh") return { exitCode: 1, stdout: "", stderr: "not logged in" };
-        return ok();
-      });
-      const result = yield* withProc(snapshotPrs(config, ["/repo"], previous), fake.layer);
-      expect(result.snapshot).toEqual(previous);
-      expect(result.blind).toEqual([
-        "/repo: GitHub PR discovery unavailable: not logged in. Check 'gh auth status' and authenticate with 'gh auth login', then retry.",
-      ]);
-    }),
+describe("subscription polling", () => {
+  it.live(
+    "preserves generations through outages and restarts, emits only new metadata, and rotates fairly",
+    () =>
+      Effect.gen(function* () {
+        const state = tempDir("coordinate-pr-subscriptions-");
+        made.push(state);
+        const config = yield* resolveConfig(
+          { state_dir: state, forges: { "github.com": "github" } },
+          "/c",
+        );
+        const subscriptions = Array.from({ length: 5 }, (_, i) => ({
+          id: String(i + 1),
+          pr: `github.com/o/r#${i + 1}`,
+          baseline: { status: seenPr("open", "none"), ids: ["conversation-comment:1"] },
+        }));
+        let broken = "";
+        let lateReview = false;
+        const fake = fakeProc((argv) => {
+          if (broken !== "") return { exitCode: 1, stdout: "", stderr: broken };
+          if (argv[1] === "pr")
+            return ok(
+              JSON.stringify({
+                state: "OPEN",
+                url: `https://github.com/o/r/pull/${argv[3]}`,
+                reviewDecision: "",
+                statusCheckRollup: [],
+              }),
+            );
+          const endpoint = argv.at(-1) ?? "";
+          const number = /\/(?:issues|pulls)\/(\d+)/u.exec(endpoint)?.[1] ?? "1";
+          const comments = endpoint.includes("/issues/")
+            ? [
+                {
+                  id: 1,
+                  user: { login: "old" },
+                  html_url: `https://github.com/o/r/pull/${number}#issuecomment-1`,
+                  created_at: "2026-01-01T00:00:00Z",
+                },
+                {
+                  id: 2,
+                  user: { login: "alice" },
+                  html_url: `https://github.com/o/r/pull/${number}#issuecomment-2`,
+                  created_at: "2026-01-02T00:00:00Z",
+                  body: "secret body",
+                },
+              ]
+            : [];
+          const reviews =
+            lateReview && endpoint.includes("/reviews?")
+              ? [
+                  {
+                    id: 9,
+                    state: "APPROVED",
+                    submitted_at: "2026-01-03T00:00:00Z",
+                    user: { login: "reviewer" },
+                    html_url: `https://github.com/o/r/pull/${number}#pullrequestreview-9`,
+                  },
+                ]
+              : [];
+          return ok(`HTTP/1.1 200 OK\r\n\r\n${JSON.stringify([...comments, ...reviews])}`);
+        });
+        const first = yield* withProc(
+          pollSubscriptions(config, subscriptions, {}, undefined),
+          fake.layer,
+        );
+        expect(first.events.length).toBe(4);
+        expect(first.rotation).toBe("4");
+        expect(renderEvent({ id: "1", ...first.events[0]! })).toBe(
+          '<event id="e1" kind="pr-activity" pr="github.com/o/r#1" activity="conversation-comment" source-id="2" author="alice" url="https://github.com/o/r/pull/1#issuecomment-2" created-at="2026-01-02T00:00:00Z"/>',
+        );
+        const second = yield* withProc(
+          pollSubscriptions(
+            config,
+            subscriptions,
+            JSON.parse(JSON.stringify(first.cursors)),
+            first.rotation,
+          ),
+          fake.layer,
+        );
+        expect(second.events.map((event) => event.attrs.pr)).toEqual(["github.com/o/r#5"]);
+        broken = "HTTP 401";
+        const failed = yield* withProc(
+          pollSubscriptions(config, subscriptions.slice(0, 1), second.cursors, undefined),
+          fake.layer,
+        );
+        expect(failed.events.map((event) => event.kind)).toEqual(["pr-unavailable"]);
+        expect(failed.cursors["1"]?.ids).toEqual([
+          "conversation-comment:1",
+          "conversation-comment:2",
+        ]);
+        const retry = yield* withProc(
+          pollSubscriptions(config, subscriptions.slice(0, 1), failed.cursors, undefined),
+          fake.layer,
+        );
+        expect(retry.events).toEqual([]);
+        broken = "HTTP 429";
+        const changed = yield* withProc(
+          pollSubscriptions(config, subscriptions.slice(0, 1), retry.cursors, undefined),
+          fake.layer,
+        );
+        expect(changed.events).toEqual([
+          ev("pr-unavailable", { pr: "github.com/o/r#1" }, "", {
+            error: "forge command failed (exit 1): rate limited",
+          }),
+        ]);
+        broken = "";
+        lateReview = true;
+        const recovered = yield* withProc(
+          pollSubscriptions(config, subscriptions.slice(0, 1), changed.cursors, undefined),
+          fake.layer,
+        );
+        expect(recovered.events).toEqual([
+          ev("pr-activity", {
+            pr: "github.com/o/r#1",
+            activity: "review",
+            "source-id": "9",
+            author: "reviewer",
+            url: "https://github.com/o/r/pull/1#pullrequestreview-9",
+            "created-at": "2026-01-03T00:00:00Z",
+            state: "APPROVED",
+          }),
+        ]);
+        const removed = yield* withProc(
+          pollSubscriptions(config, [], recovered.cursors, undefined),
+          fake.layer,
+        );
+        expect(removed.cursors).toEqual({});
+        const readded = [
+          {
+            ...subscriptions[0]!,
+            id: "new",
+            baseline: {
+              status: seenPr("open", "none"),
+              ids: ["conversation-comment:1", "conversation-comment:2", "review:9"],
+            },
+          },
+        ];
+        const fresh = yield* withProc(
+          pollSubscriptions(config, readded, removed.cursors, undefined),
+          fake.layer,
+        );
+        expect(fresh.events).toEqual([]);
+        expect(Object.keys(fresh.cursors)).toEqual(["new"]);
+      }),
   );
-});
-
-describe("prUnavailableEvents", () => {
-  const timeout = "/repo: GitHub PR discovery timed out: gh timed out after 60s.";
-  const auth = "/repo: GitHub PR discovery unavailable: not logged in.";
-
-  it("alerts once for a new blind repo and stays quiet while the same alert persists", () => {
-    expect(prUnavailableEvents([], [timeout])).toEqual([
-      ev(
-        "pr-unavailable",
-        { repo: "/repo" },
-        "GitHub PR discovery timed out: gh timed out after 60s.",
-      ),
-    ]);
-    expect(prUnavailableEvents([timeout], [timeout])).toEqual([]);
-  });
-
-  it("alerts again when the reason changes or the repo goes blind after recovering", () => {
-    expect(prUnavailableEvents([timeout], [auth])).toEqual([
-      ev("pr-unavailable", { repo: "/repo" }, "GitHub PR discovery unavailable: not logged in."),
-    ]);
-    expect(prUnavailableEvents([], [auth])).toEqual([
-      ev("pr-unavailable", { repo: "/repo" }, "GitHub PR discovery unavailable: not logged in."),
-    ]);
-  });
-
-  it("names the repo alone when the blind entry carries no reason", () => {
-    expect(prUnavailableEvents([], ["/repo"])).toEqual([
-      ev("pr-unavailable", { repo: "/repo" }, "PR discovery unavailable"),
-    ]);
-  });
 });
 
 describe("prEvents", () => {
@@ -1091,6 +1179,745 @@ const dueDomain = (prepare: (state: string) => void = () => undefined) =>
     return { config, arm, documentFile, stateFile };
   });
 const alive = ["alive: no events in 0m; re-arm the watcher"];
+const subscription = (index: number) => ({
+  id: `00000000-0000-4000-8000-00000000000${index}`,
+  pr: `github.com/o/r#${index}`,
+  baseline: { status: seenPr("open", "none"), ids: [] },
+});
+
+describe("watch subscribed PRs", () => {
+  it.live(
+    "delivers an unrelated one-shot event promptly, then commits a slow PR result before returning",
+    () =>
+      Effect.gen(function* () {
+        const { config, documentFile, stateFile } = yield* dueDomain();
+        const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+        backlog.prSubscriptions = [subscription(1)];
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        const base = fakeProc((argv) => {
+          if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[0] === "gh" && argv[1] === "pr")
+            return ok(
+              JSON.stringify({
+                state: "OPEN",
+                url: "https://github.com/o/r/pull/1",
+                reviewDecision: "",
+                statusCheckRollup: [],
+              }),
+            );
+          if (argv[0] === "gh" && argv[1] === "api") {
+            const rows = (argv.at(-1) ?? "").includes("/issues/")
+              ? [
+                  {
+                    id: 2,
+                    user: { login: "alice" },
+                    html_url: "https://github.com/o/r/pull/1#issuecomment-2",
+                    created_at: "2026-01-02T00:00:00Z",
+                  },
+                ]
+              : [];
+            return ok(`HTTP/1.1 200 OK\r\n\r\n${JSON.stringify(rows)}`);
+          }
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+        const delayed = Layer.effect(
+          Proc,
+          Effect.map(Proc, (proc) =>
+            Proc.of({
+              run: (argv, options) =>
+                argv[0] === "gh" && argv[1] === "pr"
+                  ? Effect.sleep(150).pipe(Effect.andThen(proc.run(argv, options)))
+                  : proc.run(argv, options),
+            }),
+          ),
+        ).pipe(Layer.provide(base.layer));
+        const emitted: { line: string; at: number }[] = [];
+        const start = Date.now();
+        const arm = () =>
+          withProc(
+            watch(config, {
+              domain: "app",
+              intervalMs: 5,
+              forgeIntervalMs: 60_000,
+              maxMs: 500,
+              owner: undefined,
+              replace: false,
+              deliver: false,
+              today: () => "2026-11-12",
+              follow: false,
+              emit: (line) => {
+                emitted.push({ line: eventText(line), at: Date.now() - start });
+              },
+            }),
+            delayed,
+          );
+        expect(yield* arm()).toEqual([]);
+        expect(emitted.map(({ line }) => line)).toEqual([
+          '<event kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>',
+          '<event kind="pr-activity" pr="github.com/o/r#1" activity="conversation-comment" source-id="2" author="alice" url="https://github.com/o/r/pull/1#issuecomment-2" created-at="2026-01-02T00:00:00Z"/>',
+        ]);
+        expect((emitted[0]?.at ?? 9999) < 100).toBe(true);
+        expect(
+          JSON.parse(readFileSync(stateFile, "utf8")).prCursors[subscription(1).id].ids,
+        ).toEqual(["conversation-comment:2"]);
+        emitted.length = 0;
+        expect(yield* arm()).toEqual(alive);
+        expect(emitted).toEqual([]);
+        backlog.prSubscriptions = [{ ...subscription(2), pr: "github.com/o/r#1" }];
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        const saved = JSON.parse(readFileSync(stateFile, "utf8"));
+        saved.due = [];
+        writeFileSync(stateFile, JSON.stringify(saved));
+        const between: string[] = [];
+        yield* withProc(
+          watch(config, {
+            domain: "app",
+            intervalMs: 5,
+            forgeIntervalMs: 60_000,
+            maxMs: 500,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            today: () => "2026-11-12",
+            follow: false,
+            emit: async (line) => {
+              between.push(eventText(line));
+              if (line.includes('kind="due"'))
+                await new Promise((resolve) => setTimeout(resolve, 50));
+            },
+          }),
+          base.layer,
+        );
+        expect(between).toEqual([
+          '<event kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>',
+          '<event kind="pr-activity" pr="github.com/o/r#1" activity="conversation-comment" source-id="2" author="alice" url="https://github.com/o/r/pull/1#issuecomment-2" created-at="2026-01-02T00:00:00Z"/>',
+        ]);
+        expect(
+          JSON.parse(readFileSync(stateFile, "utf8")).prCursors[subscription(2).id].ids,
+        ).toEqual(["conversation-comment:2"]);
+      }),
+  );
+
+  it.live(
+    "does not postpone existing PR sweeps when new generations finish before every deadline",
+    () =>
+      Effect.gen(function* () {
+        const { config, documentFile } = yield* dueDomain();
+        const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+        backlog.prSubscriptions = [subscription(1)];
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        let now = 0;
+        let additions = 0;
+        const polls: { pr: string; at: number }[] = [];
+        const fake = fakeProc((argv) => {
+          if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[0] === "gh" && argv[1] === "pr") {
+            polls.push({ pr: argv[3] ?? "", at: now });
+            return ok(
+              JSON.stringify({
+                state: "OPEN",
+                url: `https://github.com/o/r/pull/${argv[3]}`,
+                reviewDecision: "",
+                statusCheckRollup: [],
+              }),
+            );
+          }
+          if (argv[0] === "gh" && argv[1] === "api") return ok("HTTP/1.1 200 OK\r\n\r\n[]");
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+        yield* withProc(
+          watch(config, {
+            domain: "app",
+            intervalMs: 1,
+            forgeIntervalMs: 60_000,
+            maxMs: 150_000,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            today: () => "2026-11-10",
+            follow: false,
+            now: () => now,
+            sleep: () =>
+              Effect.sleep(1).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    now += 40_000;
+                    if (additions >= 3) return;
+                    additions += 1;
+                    backlog.prSubscriptions.push(subscription(additions + 1));
+                    writeFileSync(documentFile, JSON.stringify(backlog));
+                  }),
+                ),
+              ),
+            emit: () => undefined,
+          }),
+          fake.layer,
+        );
+        expect(polls.filter(({ pr }) => pr === "1").map(({ at }) => at)).toEqual([0, 80_000]);
+      }),
+  );
+  it.live(
+    "cancels a removed in-flight generation and starts a newly added one in its freed slot",
+    () =>
+      Effect.gen(function* () {
+        const { config, documentFile } = yield* dueDomain();
+        const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+        backlog.prSubscriptions = [1, 2, 3, 4].map(subscription);
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        const started: string[] = [];
+        const cancelled: string[] = [];
+        const base = fakeProc((argv) => {
+          if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[0] === "gh" && argv[1] === "pr")
+            return ok(
+              JSON.stringify({
+                state: "OPEN",
+                url: "https://github.com/o/r/pull/5",
+                reviewDecision: "",
+                statusCheckRollup: [],
+              }),
+            );
+          if (argv[0] === "gh" && argv[1] === "api") {
+            const rows = (argv.at(-1) ?? "").includes("/issues/")
+              ? [
+                  {
+                    id: 2,
+                    user: { login: "alice" },
+                    html_url: "https://github.com/o/r/pull/5#issuecomment-2",
+                    created_at: "2026-01-02T00:00:00Z",
+                  },
+                ]
+              : [];
+            return ok(`HTTP/1.1 200 OK\r\n\r\n${JSON.stringify(rows)}`);
+          }
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+        const delayed = Layer.effect(
+          Proc,
+          Effect.map(Proc, (proc) =>
+            Proc.of({
+              run: (argv, options) => {
+                if (argv[0] !== "gh" || argv[1] !== "pr") return proc.run(argv, options);
+                const number = argv[3] ?? "";
+                return Effect.sync(() => {
+                  started.push(number);
+                }).pipe(
+                  Effect.andThen(
+                    number === "5"
+                      ? proc.run(argv, options)
+                      : Effect.never.pipe(
+                          Effect.ensuring(
+                            Effect.sync(() => {
+                              cancelled.push(number);
+                            }),
+                          ),
+                        ),
+                  ),
+                );
+              },
+            }),
+          ),
+        ).pipe(Layer.provide(base.layer));
+        let changed = false;
+        const emitted: string[] = [];
+        const running = yield* Effect.forkChild(
+          withProc(
+            watch(config, {
+              domain: "app",
+              intervalMs: 1,
+              forgeIntervalMs: 60_000,
+              maxMs: 2_000,
+              owner: undefined,
+              replace: false,
+              deliver: false,
+              today: () => "2026-11-10",
+              follow: false,
+              sleep: () =>
+                Effect.sleep(1).pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      if (changed) return;
+                      changed = true;
+                      backlog.prSubscriptions = [2, 3, 4, 5].map(subscription);
+                      writeFileSync(documentFile, JSON.stringify(backlog));
+                    }),
+                  ),
+                ),
+              emit: (line) => {
+                emitted.push(eventText(line));
+              },
+            }),
+            delayed,
+          ),
+        );
+        yield* Effect.sleep(150);
+        yield* Fiber.interrupt(running);
+        expect(started.toSorted()).toEqual(["1", "2", "3", "4", "5"]);
+        expect(cancelled.toSorted()).toEqual(["1", "2", "3", "4"]);
+        expect(emitted).toEqual([
+          '<event kind="pr-activity" pr="github.com/o/r#5" activity="conversation-comment" source-id="2" author="alice" url="https://github.com/o/r/pull/5#issuecomment-2" created-at="2026-01-02T00:00:00Z"/>',
+        ]);
+      }),
+  );
+  it.live(
+    "delivers a two-second PR read while unrelated events and watcher ticks remain responsive",
+    () =>
+      Effect.gen(function* () {
+        const { config, documentFile } = yield* dueDomain();
+        const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+        backlog.prSubscriptions = [
+          {
+            id: "a5c6845d-2bdb-4a74-a979-04022c9f9a7f",
+            pr: "github.com/o/r#1",
+            baseline: { status: seenPr("open", "none"), ids: [] },
+          },
+        ];
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        const base = fakeProc((argv) => {
+          if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[0] === "gh" && argv[1] === "pr")
+            return ok(
+              JSON.stringify({
+                state: "OPEN",
+                url: "https://github.com/o/r/pull/1",
+                reviewDecision: "",
+                statusCheckRollup: [],
+              }),
+            );
+          if (argv[0] === "gh" && argv[1] === "api") {
+            const rows = (argv.at(-1) ?? "").includes("/issues/")
+              ? [
+                  {
+                    id: 2,
+                    user: { login: "alice" },
+                    html_url: "https://github.com/o/r/pull/1#issuecomment-2",
+                    created_at: "2026-01-02T00:00:00Z",
+                  },
+                ]
+              : [];
+            return ok(`HTTP/1.1 200 OK\r\n\r\n${JSON.stringify(rows)}`);
+          }
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+        const delayed = Layer.effect(
+          Proc,
+          Effect.map(Proc, (proc) =>
+            Proc.of({
+              run: (argv, options) =>
+                argv[0] === "gh" && argv[1] === "pr"
+                  ? Effect.sleep(2_000).pipe(Effect.andThen(proc.run(argv, options)))
+                  : proc.run(argv, options),
+            }),
+          ),
+        ).pipe(Layer.provide(base.layer));
+        const started = Date.now();
+        const emitted: { line: string; elapsed: number }[] = [];
+        const fiber = yield* Effect.forkChild(
+          withProc(
+            watch(config, {
+              domain: "app",
+              intervalMs: 20,
+              forgeIntervalMs: 60_000,
+              maxMs: 10_000,
+              owner: undefined,
+              replace: false,
+              deliver: false,
+              today: () => "2026-11-12",
+              follow: true,
+              emit: (line) => {
+                emitted.push({ line: eventText(line), elapsed: Date.now() - started });
+              },
+            }),
+            delayed,
+          ),
+        );
+        yield* Effect.sleep(2_400);
+        yield* Fiber.interrupt(fiber);
+        const due = emitted.find(({ line }) => line.includes('kind="due"'));
+        const activity = emitted.find(({ line }) => line.includes('kind="pr-activity"'));
+        expect(due?.line).toBe(
+          '<event kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>',
+        );
+        expect((due?.elapsed ?? 9999) < 1000).toBe(true);
+        expect(activity?.line).toBe(
+          '<event kind="pr-activity" pr="github.com/o/r#1" activity="conversation-comment" source-id="2" author="alice" url="https://github.com/o/r/pull/1#issuecomment-2" created-at="2026-01-02T00:00:00Z"/>',
+        );
+        expect((activity?.elapsed ?? 0) >= 1900).toBe(true);
+        expect(
+          base.calls.filter(({ argv }) => argv[0] === "hc" && argv[1] === "ls").length > 10,
+        ).toBe(true);
+      }),
+  );
+  it.live(
+    "drains more than four subscriptions over consecutive ticks without waiting for the forge interval",
+    () =>
+      Effect.gen(function* () {
+        const { config, documentFile } = yield* dueDomain();
+        const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+        backlog.prSubscriptions = Array.from({ length: 5 }, (_, index) => ({
+          id: `00000000-0000-4000-8000-00000000000${index}`,
+          pr: `github.com/o/r#${index + 1}`,
+          baseline: { status: seenPr("open", "none"), ids: [] },
+        }));
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        const fake = fakeProc((argv) => {
+          if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[0] === "gh" && argv[1] === "pr")
+            return ok(
+              JSON.stringify({
+                state: "OPEN",
+                url: `https://github.com/o/r/pull/${argv[3]}`,
+                reviewDecision: "",
+                statusCheckRollup: [],
+              }),
+            );
+          if (argv[0] === "gh" && argv[1] === "api") return ok("HTTP/1.1 200 OK\r\n\r\n[]");
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+        yield* withProc(
+          watch(config, {
+            domain: "app",
+            intervalMs: 2,
+            forgeIntervalMs: 60_000,
+            maxMs: 50,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            today: () => "2026-11-10",
+            follow: false,
+            emit: () => undefined,
+          }),
+          fake.layer,
+        );
+        expect(
+          fake.calls
+            .filter(({ argv }) => argv[0] === "gh" && argv[1] === "pr")
+            .map(({ argv }) => argv[3])
+            .toSorted(),
+        ).toEqual(["1", "2", "3", "4", "5"]);
+      }),
+  );
+
+  it.live("reports ambiguous GitHub aliases without polling either generation", () =>
+    Effect.gen(function* () {
+      const { config, documentFile } = yield* dueDomain();
+      config.forges["git.example.com"] = "github";
+      const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+      backlog.prSubscriptions = [
+        "github.com/o/r#1",
+        "github.com/O/R#1",
+        "git.example.com/o/r#1",
+        "git.example.com/O/R#1",
+      ].map((pr, index) => ({
+        id: `00000000-0000-4000-8000-00000000000${index}`,
+        pr,
+        baseline: { status: seenPr("open", "none"), ids: [] },
+      }));
+      writeFileSync(documentFile, JSON.stringify(backlog));
+      const emitted: string[] = [];
+      const fake = fakeProc(quietHc);
+      yield* withProc(
+        watch(config, {
+          domain: "app",
+          intervalMs: 1,
+          forgeIntervalMs: 60_000,
+          maxMs: 0,
+          owner: undefined,
+          replace: false,
+          deliver: false,
+          today: () => "2026-11-10",
+          follow: false,
+          emit: (line) => {
+            emitted.push(eventText(line));
+          },
+        }),
+        fake.layer,
+      );
+      expect(emitted).toEqual([
+        '<event kind="pr-unavailable" pr="github.com/o/r#1"><error>duplicate subscription identity; remove the duplicate before polling</error></event>',
+        '<event kind="pr-unavailable" pr="github.com/O/R#1"><error>duplicate subscription identity; remove the duplicate before polling</error></event>',
+        '<event kind="pr-unavailable" pr="git.example.com/o/r#1"><error>duplicate subscription identity; remove the duplicate before polling</error></event>',
+        '<event kind="pr-unavailable" pr="git.example.com/O/R#1"><error>duplicate subscription identity; remove the duplicate before polling</error></event>',
+      ]);
+      expect(fake.calls.filter(({ argv }) => argv[0] === "gh")).toEqual([]);
+    }),
+  );
+
+  it.live(
+    "honors a one-shot deadline with more than four stalled reads, then retries on rearm",
+    () =>
+      Effect.gen(function* () {
+        const { config, documentFile } = yield* dueDomain();
+        const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+        backlog.prSubscriptions = Array.from({ length: 6 }, (_, index) => ({
+          id: `00000000-0000-4000-8000-00000000000${index}`,
+          pr: `github.com/o/r#${index + 1}`,
+          baseline: { status: seenPr("open", "none"), ids: [] },
+        }));
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        const base = fakeProc(quietHc);
+        let interrupted = 0;
+        const delayed = Layer.effect(
+          Proc,
+          Effect.map(Proc, (proc) =>
+            Proc.of({
+              run: (argv, options) =>
+                argv[0] === "gh"
+                  ? Effect.never.pipe(
+                      Effect.ensuring(
+                        Effect.sync(() => {
+                          interrupted += 1;
+                        }),
+                      ),
+                    )
+                  : proc.run(argv, options),
+            }),
+          ),
+        ).pipe(Layer.provide(base.layer));
+        const emitted: string[] = [];
+        const start = Date.now();
+        yield* withProc(
+          watch(config, {
+            domain: "app",
+            intervalMs: 5,
+            forgeIntervalMs: 60_000,
+            maxMs: 100,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            today: () => "2026-11-12",
+            follow: false,
+            emit: (line) => {
+              emitted.push(eventText(line));
+            },
+          }),
+          delayed,
+        );
+        expect(interrupted).toBe(4);
+        expect(Date.now() - start < 600).toBe(true);
+        expect(emitted.filter((line) => line.includes('kind="due"'))).toEqual([
+          '<event kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>',
+        ]);
+        expect(emitted.filter((line) => line.includes('kind="pr-unavailable"'))).toEqual([]);
+        expect(
+          yield* withProc(
+            watch(config, {
+              domain: "app",
+              intervalMs: 5,
+              forgeIntervalMs: 60_000,
+              maxMs: 0,
+              owner: undefined,
+              replace: false,
+              deliver: false,
+              today: () => "2026-11-12",
+              follow: false,
+              emit: () => undefined,
+            }),
+            delayed,
+          ),
+        ).toEqual(alive);
+        expect(interrupted).toBe(4);
+        const healthy = fakeProc((argv) => {
+          if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[0] === "gh" && argv[1] === "pr")
+            return ok(
+              JSON.stringify({
+                state: "OPEN",
+                url: `https://github.com/o/r/pull/${argv[3]}`,
+                reviewDecision: "",
+                statusCheckRollup: [],
+              }),
+            );
+          if (argv[0] === "gh" && argv[1] === "api") {
+            const endpoint = argv.at(-1) ?? "";
+            const number = /\/(?:issues|pulls)\/(\d+)/u.exec(endpoint)?.[1] ?? "1";
+            const rows = endpoint.includes("/issues/")
+              ? [
+                  {
+                    id: 2,
+                    user: { login: "alice" },
+                    html_url: `https://github.com/o/r/pull/${number}#issuecomment-2`,
+                    created_at: "2026-01-02T00:00:00Z",
+                  },
+                ]
+              : [];
+            return ok(`HTTP/1.1 200 OK\r\n\r\n${JSON.stringify(rows)}`);
+          }
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+        const arm = () =>
+          withProc(
+            watch(config, {
+              domain: "app",
+              intervalMs: 5,
+              forgeIntervalMs: 60_000,
+              maxMs: 250,
+              owner: undefined,
+              replace: false,
+              deliver: false,
+              today: () => "2026-11-12",
+              follow: false,
+              emit: (line) => {
+                emitted.push(eventText(line));
+              },
+            }),
+            healthy.layer,
+          );
+        emitted.length = 0;
+        yield* arm();
+        expect(emitted.filter((line) => line.includes('kind="pr-activity"')).length).toBe(6);
+        emitted.length = 0;
+        yield* arm();
+        expect(emitted).toEqual([]);
+      }),
+  );
+
+  it.live(
+    "polls a newly added subscription on the next tick without waiting for the forge interval",
+    () =>
+      Effect.gen(function* () {
+        const { config, documentFile } = yield* dueDomain();
+        const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+        let added = false;
+        const emitted: string[] = [];
+        const fake = fakeProc((argv) => {
+          if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[0] === "gh" && argv[1] === "pr")
+            return ok(
+              JSON.stringify({
+                state: "OPEN",
+                url: "https://github.com/o/r/pull/1",
+                reviewDecision: "",
+                statusCheckRollup: [],
+              }),
+            );
+          if (argv[0] === "gh" && argv[1] === "api") {
+            const rows = (argv.at(-1) ?? "").includes("/issues/")
+              ? [
+                  {
+                    id: 2,
+                    user: { login: "alice" },
+                    html_url: "https://github.com/o/r/pull/1#issuecomment-2",
+                    created_at: "2026-01-02T00:00:00Z",
+                  },
+                ]
+              : [];
+            return ok(`HTTP/1.1 200 OK\r\n\r\n${JSON.stringify(rows)}`);
+          }
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+        yield* withProc(
+          watch(config, {
+            domain: "app",
+            intervalMs: 1,
+            forgeIntervalMs: 60_000,
+            maxMs: 10_000,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            today: () => "2026-11-10",
+            follow: false,
+            sleep: () =>
+              Effect.sync(() => {
+                if (added) return;
+                added = true;
+                backlog.prSubscriptions = [
+                  {
+                    id: "a5c6845d-2bdb-4a74-a979-04022c9f9a7f",
+                    pr: "github.com/o/r#1",
+                    baseline: { status: seenPr("open", "none"), ids: [] },
+                  },
+                ];
+                writeFileSync(documentFile, JSON.stringify(backlog));
+              }),
+            emit: (line) => {
+              emitted.push(eventText(line));
+            },
+          }),
+          fake.layer,
+        );
+        expect(emitted).toEqual([
+          '<event kind="pr-activity" pr="github.com/o/r#1" activity="conversation-comment" source-id="2" author="alice" url="https://github.com/o/r/pull/1#issuecomment-2" created-at="2026-01-02T00:00:00Z"/>',
+        ]);
+        expect(added).toBe(true);
+      }),
+  );
+  it.live(
+    "uses a persisted baseline on first tick and survives legacy staged state and restart",
+    () =>
+      Effect.gen(function* () {
+        const { config, documentFile, stateFile } = yield* dueDomain();
+        const emitted: string[] = [];
+        const fake = fakeProc((argv) => {
+          if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[0] === "gh" && argv[1] === "pr")
+            return ok(
+              JSON.stringify({
+                state: "OPEN",
+                url: "https://github.com/o/r/pull/1",
+                reviewDecision: "",
+                statusCheckRollup: [],
+              }),
+            );
+          if (argv[0] === "gh" && argv[1] === "api") {
+            const rows = (argv.at(-1) ?? "").includes("/issues/")
+              ? [
+                  {
+                    id: 2,
+                    user: { login: "alice" },
+                    html_url: "https://github.com/o/r/pull/1#issuecomment-2",
+                    created_at: "2026-01-02T00:00:00Z",
+                  },
+                ]
+              : [];
+            return ok(`HTTP/1.1 200 OK\r\n\r\n${JSON.stringify(rows)}`);
+          }
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+        const arm = () =>
+          withProc(
+            watch(config, {
+              domain: "app",
+              intervalMs: 1,
+              forgeIntervalMs: 60_000,
+              maxMs: 100,
+              owner: undefined,
+              replace: false,
+              deliver: false,
+              today: () => "2026-11-10",
+              follow: false,
+              emit: (line) => {
+                emitted.push(eventText(line));
+              },
+            }),
+            fake.layer,
+          );
+        expect(yield* arm()).toEqual(alive);
+        expect(fake.calls.filter(({ argv }) => argv[0] === "gh")).toEqual([]);
+        const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+        backlog.prSubscriptions = [
+          {
+            id: "a5c6845d-2bdb-4a74-a979-04022c9f9a7f",
+            pr: "github.com/o/r#1",
+            baseline: { status: seenPr("open", "none"), ids: [] },
+          },
+        ];
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        const saved = JSON.parse(readFileSync(stateFile, "utf8"));
+        const legacyStage = { ...saved };
+        delete legacyStage.prCursors;
+        delete legacyStage.prRotation;
+        writeFileSync(stateFile, JSON.stringify({ ...saved, staged: legacyStage }));
+        yield* arm();
+        expect(emitted).toEqual([
+          '<event kind="pr-activity" pr="github.com/o/r#1" activity="conversation-comment" source-id="2" author="alice" url="https://github.com/o/r/pull/1#issuecomment-2" created-at="2026-01-02T00:00:00Z"/>',
+        ]);
+        emitted.length = 0;
+        expect(yield* arm()).toEqual(alive);
+        expect(emitted).toEqual([]);
+      }),
+  );
+});
 
 describe("watch reader version", () => {
   it.live("exits with the update instructions when the backlog requires a newer reader", () =>
@@ -1469,6 +2296,7 @@ describe("watch due events", () => {
       expect(JSON.parse(readFileSync(stateFile, "utf8"))).toEqual({
         delegates: {},
         prs: {},
+        prCursors: {},
         due: ["2026-11-01 **Fix** due: 2026-11-01", "i1 2026-11-12"],
         answered: [],
         discussed: [],

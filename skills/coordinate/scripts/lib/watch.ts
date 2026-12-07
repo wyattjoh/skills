@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Console, Effect, Option, Result } from "effect";
+import { Console, Effect, Exit, Fiber, Option, Result } from "effect";
 import { editsClear, findingAdd, readDocument } from "./backlog-doc.ts";
 import {
   blockerDomains,
@@ -23,7 +23,7 @@ import { normalizePersistedWatchEvent } from "./backlog-store/outbox.ts";
 import type { Config } from "./config.ts";
 import { checkDomainName, L, readEnded, Refused, sessionOf } from "./fleet.ts";
 import * as hc from "./herdr.ts";
-import { repoPullRequests } from "./prs.ts";
+import { fetchPrActivity, parsePrRef } from "./pr-activity.ts";
 import { domainRepos } from "./status.ts";
 import { acquireLock, clearStale, markStale, releaseLock, releaseLockSync } from "./watch-lock.ts";
 import type { WatchLogEntry, WatchView } from "./watch-terminal.ts";
@@ -78,6 +78,9 @@ export type SeenDelegate = { name: string; status: string | undefined; turn: num
  * What the watcher remembers about one pull request.
  */
 export type SeenPr = { state: string; checks: string; review: string; url: string };
+
+/** A subscription generation's last complete read and current outage. */
+export type PrCursor = { pr: string; status: SeenPr; ids: string[]; error: string | undefined };
 
 /** A reminder schedule belongs to one uninterrupted delegate state and turn. */
 export type IdleReminder = {
@@ -201,6 +204,10 @@ const persistedEvent = (entry: WatchEvent | { id: string; line: string }): Watch
 export type WatchSnapshot = {
   delegates: Record<string, SeenDelegate>;
   prs: Record<string, SeenPr>;
+  /** Subscription cursors are keyed by immutable generation ID. */
+  prCursors: Record<string, PrCursor>;
+  /** Last polled generation, for fair bounded rotation. */
+  prRotation: string | undefined;
   /**
    * Due events already fired, keyed `<item id> <date>`.
    */
@@ -277,6 +284,8 @@ export type WatchState = WatchSnapshot & {
 export const emptyState = (): WatchState => ({
   delegates: {},
   prs: {},
+  prCursors: {},
+  prRotation: undefined,
   due: [],
   answered: null,
   answeredComplete: false,
@@ -470,28 +479,6 @@ export const prEvents = (
   }
   return lines;
 };
-
-/**
- * Alerts for repos whose PR discovery failed. A repo alerts when it goes blind or its reason
- * changes; the same alert repeating every forge check while the condition persists stays quiet.
- * @param previous Blind entries (`repo: reason`) from the last forge check.
- * @param blind Blind entries from this forge check.
- * @returns Events.
- */
-export const prUnavailableEvents = (
-  previous: readonly string[],
-  blind: readonly string[],
-): WatchEventData[] =>
-  blind
-    .filter((entry) => !previous.includes(entry))
-    .map((entry) => {
-      const separator = entry.indexOf(": ");
-      return watchEvent(
-        "pr-unavailable",
-        { repo: separator < 0 ? entry : entry.slice(0, separator) },
-        separator < 0 ? "PR discovery unavailable" : entry.slice(separator + 2),
-      );
-    });
 
 /**
  * A one-line count of the fleet, printed beside a settle event.
@@ -1031,6 +1018,8 @@ const readState = (path: string) =>
       return {
         delegates: parsed.delegates ?? {},
         prs: parsed.prs ?? {},
+        prCursors: parsed.prCursors ?? {},
+        prRotation: parsed.prRotation,
         due: parsed.due ?? [],
         answered: parsed.answered ?? null,
         answeredComplete: parsed.answeredComplete ?? false,
@@ -1406,38 +1395,95 @@ export const snapshotDelegates = Effect.fn("snapshotDelegates")(function* (domai
 });
 
 /**
- * One PR snapshot across the domain's repos. A forge that cannot be read keeps its last state.
+ * Poll at most four generations concurrently, rotating fairly between them. The watcher runs
+ * each selected generation in a child fiber and commits its result on a later tick. A complete
+ * subscription baseline is captured at registration, so the first poll can report newer posts.
  * @param config Config.
- * @param repos Main checkouts.
- * @param previous Last snapshot.
- * @returns Snapshot by `host/slug#n`, and repos that could not be read.
+ * @param subscriptions Current explicit subscriptions.
+ * @param previous Committed generation cursors.
+ * @param rotation Last polled generation.
+ * @returns Updated cursors, rotation, and events to commit atomically together.
  */
-export const snapshotPrs = Effect.fn("snapshotPrs")(function* (
+export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
   config: Config,
-  repos: readonly string[],
-  previous: Readonly<Record<string, SeenPr>>,
+  subscriptions: readonly { id: string; pr: string; baseline: { status: SeenPr; ids: string[] } }[],
+  previous: Readonly<Record<string, PrCursor>>,
+  rotation: string | undefined,
 ) {
-  const snapshot: Record<string, SeenPr> = {};
-  const blind: string[] = [];
-  const read = new Set<string>();
-  for (const repo of repos) {
-    const result = yield* repoPullRequests(config, repo, true);
-    if (!result.ok) {
-      blind.push(`${repo}: ${result.error}`);
-      continue;
-    }
-    read.add(`${result.ref.host}/${result.ref.slug}`);
-    for (const pr of result.prs) {
-      const key = `${result.ref.host}/${result.ref.slug}#${pr.number}`;
-      if (pr.state === "open" || previous[key] !== undefined)
-        snapshot[key] = { state: pr.state, checks: pr.checks, review: pr.review, url: pr.url };
-    }
+  const sorted = subscriptions.toSorted((a, b) => a.id.localeCompare(b.id));
+  const start = rotation === undefined ? 0 : sorted.findIndex(({ id }) => id > rotation);
+  const ordered = [
+    ...sorted.slice(start < 0 ? 0 : start),
+    ...sorted.slice(0, start < 0 ? 0 : start),
+  ];
+  const active = new Set(sorted.map(({ id }) => id));
+  const cursors = Object.fromEntries(Object.entries(previous).filter(([id]) => active.has(id)));
+  const events: WatchEventData[] = [];
+  const results = yield* Effect.all(
+    ordered.slice(0, 4).map((subscription) =>
+      Effect.gen(function* () {
+        const { id, pr, baseline } = subscription;
+        const before =
+          cursors[id]?.pr === pr
+            ? cursors[id]!
+            : { pr, status: baseline.status, ids: baseline.ids, error: undefined };
+        const ref = parsePrRef(pr);
+        const timed =
+          ref === undefined
+            ? undefined
+            : yield* fetchPrActivity(config, ref).pipe(
+                Effect.result,
+                Effect.timeoutOption(120_000),
+              );
+        const result = timed === undefined || Option.isNone(timed) ? undefined : timed.value;
+        if (result === undefined || Result.isFailure(result)) {
+          const error =
+            result === undefined
+              ? ref === undefined
+                ? "invalid PR reference"
+                : "PR polling timed out after 120s"
+              : failureText(result.failure);
+          return {
+            id,
+            cursor: { ...before, error },
+            events:
+              before.error === error ? [] : [watchEvent("pr-unavailable", { pr }, "", { error })],
+          };
+        }
+        const { status, activities } = result.success;
+        const prChanges = prEvents({ [pr]: before.status }, { [pr]: status });
+        const seen = new Set(before.ids);
+        for (const activity of activities) {
+          const key = `${activity.kind}:${activity.id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          prChanges.push(
+            watchEvent("pr-activity", {
+              pr,
+              activity: activity.kind,
+              "source-id": activity.id,
+              author: activity.author,
+              url: activity.url,
+              "created-at": activity.at,
+              ...(activity.reviewState === undefined ? {} : { state: activity.reviewState }),
+            }),
+          );
+        }
+        return { id, cursor: { pr, status, ids: [...seen], error: undefined }, events: prChanges };
+      }),
+    ),
+    { concurrency: 4 },
+  );
+  for (const result of results) {
+    cursors[result.id] = result.cursor;
+    events.push(...result.events);
   }
-  // A repo that could not be read this time keeps its last state, so its PRs neither vanish nor fire.
-  for (const [key, seen] of Object.entries(previous))
-    if (!read.has(key.slice(0, key.lastIndexOf("#"))) && snapshot[key] === undefined)
-      snapshot[key] = seen;
-  return { snapshot, blind };
+  return {
+    cursors,
+    rotation: ordered.slice(0, 4).at(-1)?.id ?? rotation,
+    events,
+    polled: ordered.slice(0, 4).map(({ id }) => id),
+  };
 });
 
 /**
@@ -1468,6 +1514,7 @@ export type WatchOptions = {
   fleetLeases?: LeaseSource;
   intervalMs: number;
   forgeIntervalMs: number;
+  /** One-shot deadline: unfinished PR reads are cancelled and retried on the next arm. */
   maxMs: number;
   owner: string | undefined;
   replace: boolean;
@@ -1560,13 +1607,21 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
   yield* clearStale(config.stateDir, options.domain);
   const release = releaseLock(config.stateDir, options.domain, pid);
   let unfollow = () => {};
+  const prJobs = new Map<string, Fiber.Fiber<void>>();
   const console = yield* Console.Console;
   const exitProcess = yield* ProcessExit;
+  let stopping = false;
   const onSignal = () => {
+    if (stopping) return;
+    stopping = true;
     unfollow();
-    releaseLockSync(config.stateDir, options.domain, pid);
-    console.log("stopped");
-    exitProcess(0);
+    void Effect.runPromise(Fiber.interruptAll(prJobs.values()))
+      .catch(() => undefined)
+      .finally(() => {
+        releaseLockSync(config.stateDir, options.domain, pid);
+        console.log("stopped");
+        exitProcess(0);
+      });
   };
   process.once("SIGTERM", onSignal);
   process.once("SIGINT", onSignal);
@@ -1579,10 +1634,6 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       state = { ...state, ...state.staged, staged: undefined };
       yield* writeState(path, state);
     }
-    // The home being unreachable at start is a blind tick to count, not a reason to stop.
-    let repos = yield* domainRepos(config, options.domain).pipe(
-      Effect.catchTag("StoreOffline", () => Effect.succeed([])),
-    );
     const clock = options.now ?? Date.now;
     const sleep = options.sleep ?? ((ms: number) => Effect.sleep(ms));
     // On the home (herdr-doc), a change to a shared document this watcher reads ends the wait
@@ -1621,7 +1672,14 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       );
     const started = clock();
     let lastForge = Number.NEGATIVE_INFINITY;
-    let lastBlind: readonly string[] = [];
+    let finishing: string[] | undefined;
+    let knownSubscriptions = new Set<string>();
+    let pendingSubscriptions = new Set<string>();
+    const completedPrs = new Map<
+      string,
+      { cursors: Record<string, PrCursor>; events: WatchEventData[] }
+    >();
+    let repos: readonly string[] = [];
     let lastLease = Number.NEGATIVE_INFINITY;
     let lastTick: number | undefined;
     let viewOwnerState: WatchView["ownerState"] = "live";
@@ -1747,7 +1805,9 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           lastDelivery,
           delegates: state.delegates,
           repos,
-          prs: state.prs,
+          prs: Object.fromEntries(
+            Object.values(state.prCursors).map(({ pr, status }) => [pr, status]),
+          ),
           items,
           log: [...log],
           ...(manager ? { fleet: fleetSummary(fleet, fleetDomains) } : {}),
@@ -1757,6 +1817,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       }
     };
 
+    if (options.deliver && options.render !== undefined)
+      repos = yield* homeRead(domainRepos(config, options.domain), repos);
     renderView([]);
 
     let sendInFlight = false;
@@ -1848,6 +1910,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     const cliPath = options.cliPath ?? process.argv[1];
     const installedCliHash = cliScriptHash(cliPath);
     for (;;) {
+      if (stopping) return [];
       const currentCliHash = cliScriptHash(cliPath);
       if (installedCliHash !== undefined && currentCliHash !== installedCliHash) {
         const notice =
@@ -1864,6 +1927,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       const snapshot: WatchSnapshot = {
         delegates: state.delegates,
         prs: state.prs,
+        prCursors: state.prCursors ?? {},
+        prRotation: state.prRotation,
         due: [...state.due],
         answered: state.answered === null ? null : [...state.answered],
         answeredComplete: state.answeredComplete,
@@ -1973,15 +2038,6 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         }
       }
       if (homeDown === undefined) snapshot.harnessPolicy = policySignature;
-      const latestRepos =
-        homeDown === undefined
-          ? yield* homeRead(domainRepos(config, options.domain), repos)
-          : repos;
-      const reposChanged =
-        repos.length !== latestRepos.length ||
-        repos.some((repo, index) => repo !== latestRepos[index]);
-      repos = latestRepos;
-      if (reposChanged) lastForge = Number.NEGATIVE_INFINITY;
       const polled = yield* snapshotDelegates(options.domain).pipe(Effect.result);
       if (Result.isFailure(polled)) {
         failures += 1;
@@ -2084,14 +2140,6 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         snapshot.remoteOutboxes = drained.cursors;
         lines.push(...drained.events);
       }
-      if (clock() - lastForge >= options.forgeIntervalMs) {
-        lastForge = clock();
-        const prs = yield* snapshotPrs(config, repos, snapshot.prs);
-        lines.push(...prEvents(snapshot.prs, prs.snapshot));
-        lines.push(...prUnavailableEvents(lastBlind, prs.blind));
-        lastBlind = prs.blind;
-        snapshot.prs = prs.snapshot;
-      }
       if (options.owner !== undefined)
         lastLease = yield* renewWatchedLease(
           config,
@@ -2115,6 +2163,120 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               Option.none(),
             )
           : Option.none();
+      if (Option.isSome(document)) {
+        if (options.deliver && options.render !== undefined)
+          repos = yield* homeRead(domainRepos(config, options.domain), repos);
+        const subscriptions = document.value.backlog.prSubscriptions ?? [];
+        const active = new Set(subscriptions.map(({ id }) => id));
+        snapshot.prCursors = Object.fromEntries(
+          Object.entries(snapshot.prCursors).filter(([id]) => active.has(id)),
+        );
+        pendingSubscriptions = new Set([...pendingSubscriptions].filter((id) => active.has(id)));
+        const identities = new Map<string, number>();
+        for (const subscription of subscriptions) {
+          const host = subscription.pr.split("/")[0] ?? "";
+          const key =
+            config.forges[host] === "github" ? subscription.pr.toLowerCase() : subscription.pr;
+          identities.set(key, (identities.get(key) ?? 0) + 1);
+        }
+        const conflict = "duplicate subscription identity; remove the duplicate before polling";
+        const conflicted = new Set<string>();
+        for (const subscription of subscriptions) {
+          const { id, pr, baseline } = subscription;
+          const host = pr.split("/")[0] ?? "";
+          const key = config.forges[host] === "github" ? pr.toLowerCase() : pr;
+          if ((identities.get(key) ?? 0) < 2) {
+            if (
+              !prJobs.has(id) &&
+              finishing === undefined &&
+              (!knownSubscriptions.has(id) || snapshot.prCursors[id]?.error === conflict)
+            )
+              pendingSubscriptions.add(id);
+            continue;
+          }
+          conflicted.add(id);
+          pendingSubscriptions.delete(id);
+          const before = snapshot.prCursors[id] ?? {
+            pr,
+            status: baseline.status,
+            ids: baseline.ids,
+            error: undefined,
+          };
+          if (before.error !== conflict)
+            lines.push(watchEvent("pr-unavailable", { pr }, "", { error: conflict }));
+          snapshot.prCursors[id] = { ...before, error: conflict };
+        }
+        knownSubscriptions = active;
+        for (const [id, fiber] of prJobs) {
+          if (active.has(id) && !conflicted.has(id)) continue;
+          prJobs.delete(id);
+          completedPrs.delete(id);
+          yield* Fiber.interrupt(fiber);
+          completedPrs.delete(id);
+        }
+        for (const [id, result] of completedPrs) {
+          completedPrs.delete(id);
+          prJobs.delete(id);
+          snapshot.prCursors = { ...snapshot.prCursors, ...result.cursors };
+          lines.push(...result.events);
+        }
+        if (finishing === undefined && clock() - lastForge >= options.forgeIntervalMs) {
+          for (const id of active)
+            if (!conflicted.has(id) && !prJobs.has(id)) pendingSubscriptions.add(id);
+          lastForge = clock();
+        }
+        const waiting = subscriptions
+          .filter(({ id }) => pendingSubscriptions.has(id) && !prJobs.has(id))
+          .toSorted((a, b) => a.id.localeCompare(b.id));
+        const after = waiting.findIndex(
+          ({ id }) => snapshot.prRotation === undefined || id > snapshot.prRotation,
+        );
+        const ordered = [
+          ...waiting.slice(after < 0 ? 0 : after),
+          ...waiting.slice(0, after < 0 ? 0 : after),
+        ];
+        for (const subscription of ordered.slice(0, 4 - prJobs.size)) {
+          if (stopping || (!options.follow && clock() - started >= options.maxMs)) break;
+          const id = subscription.id;
+          pendingSubscriptions.delete(id);
+          snapshot.prRotation = id;
+          const before = snapshot.prCursors[id];
+          const fiber = yield* Effect.forkChild(
+            pollSubscriptions(
+              config,
+              [subscription],
+              before === undefined ? {} : { [id]: before },
+              undefined,
+            ).pipe(
+              Effect.exit,
+              Effect.tap((exit) =>
+                Effect.sync(() => {
+                  if (Exit.isSuccess(exit)) completedPrs.set(id, exit.value);
+                  else {
+                    const cursor = before ?? {
+                      pr: subscription.pr,
+                      status: subscription.baseline.status,
+                      ids: subscription.baseline.ids,
+                      error: undefined,
+                    };
+                    const error = "PR polling failed unexpectedly";
+                    completedPrs.set(id, {
+                      cursors: { [id]: { ...cursor, error } },
+                      events:
+                        cursor.error === error
+                          ? []
+                          : [watchEvent("pr-unavailable", { pr: subscription.pr }, "", { error })],
+                    });
+                  }
+                  wake?.();
+                }),
+              ),
+              Effect.asVoid,
+            ),
+          );
+          prJobs.set(id, fiber);
+        }
+      }
       // With the home unreachable, reminders wait: the backlog that would suppress them is unread.
       if (Result.isSuccess(polled) && homeDown === undefined) {
         const details: Record<string, IdleDetail> = {};
@@ -2546,7 +2708,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       if (options.follow && ownerNotice !== undefined)
         yield* Effect.promise(async () => options.emit(ownerNotice));
       if (ownerGone) return options.follow ? [] : [ownerNotice ?? "owner gone"];
-      if (!options.follow && (pending || events.length > 0)) return [];
+      if (!options.follow && (pending || events.length > 0)) finishing = [];
 
       if (failures >= 3 || homeFailures >= 3) {
         const blind =
@@ -2573,10 +2735,25 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         yield* pause(options.intervalMs);
         continue;
       }
-      if (clock() - started >= options.maxMs)
-        return [`alive: no events in ${Math.round(options.maxMs / 60_000)}m; re-arm the watcher`];
-      if (!delivery.sent && pending) return [];
-      yield* pause(options.intervalMs);
+      const remaining = options.maxMs - (clock() - started);
+      if (remaining <= 0) {
+        // A read may have completed during delivery, after this tick drained results. Commit it
+        // on the next tick before returning; no further jobs can start beyond the deadline.
+        if (completedPrs.size > 0 && Option.isSome(document)) continue;
+        return (
+          finishing ?? [
+            `alive: no events in ${Math.round(options.maxMs / 60_000)}m; re-arm the watcher`,
+          ]
+        );
+      }
+      if (
+        finishing !== undefined &&
+        prJobs.size === 0 &&
+        pendingSubscriptions.size === 0 &&
+        completedPrs.size === 0
+      )
+        return finishing;
+      yield* pause(Math.min(options.intervalMs, remaining));
     }
   }).pipe(
     Effect.ensuring(
@@ -2584,6 +2761,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         process.removeListener("SIGTERM", onSignal);
         process.removeListener("SIGINT", onSignal);
         unfollow();
+        yield* Fiber.interruptAll(prJobs.values());
         yield* release;
       }),
     ),

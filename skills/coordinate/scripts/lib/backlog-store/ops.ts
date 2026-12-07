@@ -14,8 +14,10 @@ import {
   type Item,
   type ItemStatus,
   type Policy,
+  type PrSubscription,
   type RecordEdit,
   RETRO_READER_VERSION,
+  validateBacklog,
   type Retro,
   type RetroReason,
 } from "./schema.ts";
@@ -46,6 +48,85 @@ export const emptyBacklog = (domain: string, legacy: string | null): Backlog => 
   nextId: 1,
   nextPolicyId: 1,
 });
+
+/**
+ * Add a subscription with its pre-fetched baseline, or retain the existing generation.
+ * @param backlog Current document.
+ * @param subscription Validated canonical ref, fresh UUID and baseline.
+ * @param github Whether the ref's host is GitHub, whose owner and repo are case-insensitive.
+ * @returns The subscription and whether it was added, or a refusal for ambiguous old records.
+ */
+export const addPrSubscription = (
+  backlog: Backlog,
+  subscription: PrSubscription,
+  github = false,
+): OpResult<{ subscription: PrSubscription; added: boolean }> => {
+  const inputCheck = validateBacklog({ ...backlog, prSubscriptions: [subscription] });
+  if (!inputCheck.ok) return { ok: false, reason: inputCheck.errors.join("; ") };
+  const matches = matchingPrSubscriptions(backlog, subscription.pr, github);
+  if (matches.length > 1) return { ok: false, reason: ambiguousPr(subscription.pr, matches) };
+  const existing = matches[0];
+  if (existing) return { ok: true, backlog, value: { subscription: existing, added: false } };
+  const next = { ...backlog, prSubscriptions: [...(backlog.prSubscriptions ?? []), subscription] };
+  const checked = validateBacklog(next);
+  if (!checked.ok) return { ok: false, reason: checked.errors.join("; ") };
+  return { ok: true, backlog: checked.backlog, value: { subscription, added: true } };
+};
+
+/**
+ * Find subscriptions matching a ref under its forge's identity rules.
+ * @param backlog Current document.
+ * @param pr Canonical PR ref.
+ * @param github Whether owner and repo are case-insensitive.
+ * @returns Matching generations, including conflicting legacy spellings.
+ */
+export const matchingPrSubscriptions = (
+  backlog: Backlog,
+  pr: string,
+  github: boolean,
+): PrSubscription[] =>
+  (backlog.prSubscriptions ?? []).filter((entry) =>
+    github ? entry.pr.toLowerCase() === pr.toLowerCase() : entry.pr === pr,
+  );
+
+const ambiguousPr = (pr: string, matches: PrSubscription[]): string =>
+  `multiple subscriptions match ${pr}: ${matches.map((entry) => `${entry.pr} (${entry.id})`).join(", ")}; remove a specific generation with coordinate pr unsubscribe ${pr} --id <id> --domain <domain>`;
+
+/**
+ * Remove a subscription by its canonical PR ref.
+ * @param backlog Current document.
+ * @param pr Canonical PR ref.
+ * @param github Whether the ref's host is GitHub.
+ * @param id Optional generation UUID to resolve an ambiguous legacy identity.
+ * @returns The removed subscription, or a refusal for missing or ambiguous entries.
+ */
+export const removePrSubscription = (
+  backlog: Backlog,
+  pr: string,
+  github = false,
+  id?: string,
+): OpResult<PrSubscription> => {
+  if (
+    id !== undefined &&
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
+  )
+    return { ok: false, reason: "--id must be a lowercase UUID v4" };
+  const matches = matchingPrSubscriptions(backlog, pr, github);
+  if (id === undefined && matches.length > 1)
+    return { ok: false, reason: ambiguousPr(pr, matches) };
+  const subscription = id === undefined ? matches[0] : matches.find((entry) => entry.id === id);
+  if (id !== undefined && subscription === undefined)
+    return { ok: false, reason: `no PR subscription ${pr} with id ${id} in ${backlog.domain}` };
+  if (!subscription) return { ok: false, reason: `no PR subscription ${pr} in ${backlog.domain}` };
+  return {
+    ok: true,
+    backlog: {
+      ...backlog,
+      prSubscriptions: backlog.prSubscriptions!.filter((entry) => entry.id !== subscription.id),
+    },
+    value: subscription,
+  };
+};
 
 const oneLine = (field: string, value: string): string | undefined => {
   if (value.trim() === "") return `${field} is empty`;

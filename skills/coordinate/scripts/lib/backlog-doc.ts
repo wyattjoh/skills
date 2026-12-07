@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { Effect, Option } from "effect";
 import {
@@ -10,6 +11,7 @@ import {
   addFinding,
   addItem,
   addPolicy,
+  addPrSubscription,
   addRetro,
   type BoundaryList,
   closeRetro,
@@ -26,11 +28,13 @@ import {
   fileDelegate,
   idleDelegated,
   type ItemUpdate,
+  matchingPrSubscriptions,
   type OpResult,
   recordEdit,
   removeBoundary,
   removeCheckout,
   removePolicy,
+  removePrSubscription,
   replaceBoundary,
   replacePolicy,
   requestStart,
@@ -91,6 +95,7 @@ import {
   type StoreUnreadable,
 } from "./state-store.ts";
 import { environment, homeOf } from "./cli-runtime.ts";
+import { fetchPrActivity, parsePrRef } from "./pr-activity.ts";
 
 export { BacklogError };
 
@@ -349,6 +354,94 @@ const change = <A>(config: Config, domain: string, operation: (backlog: Backlog)
   });
 
 const json = (value: unknown): string[] => [JSON.stringify(value, null, 2)];
+
+/**
+ * Subscribe to a PR only after reading its complete initial snapshot. Existing subscriptions are
+ * returned without polling, and a concurrent duplicate never replaces the winning baseline.
+ * @param config Config.
+ * @param domain Domain.
+ * @param input PR reference.
+ * @returns Human-readable result.
+ */
+export const prSubscribe = Effect.fn("prSubscribe")(function* (
+  config: Config,
+  domain: string,
+  input: string,
+) {
+  const parsed = parsePrRef(input);
+  if (parsed === undefined)
+    return yield* new Refused({ message: `invalid PR reference ${JSON.stringify(input)}` });
+  const github = config.forges[parsed.host] === "github";
+  const ref = github ? parsePrRef(parsed.key.toLowerCase())! : parsed;
+  const { backlog } = yield* readDocument(config, domain);
+  const existing = matchingPrSubscriptions(backlog, ref.key, github);
+  if (existing.length > 1)
+    return yield* new Refused({
+      message: `multiple subscriptions match ${ref.key}: ${existing.map((entry) => `${entry.pr} (${entry.id})`).join(", ")}; remove a specific generation with coordinate pr unsubscribe ${ref.key} --id <id> --domain ${domain}`,
+    });
+  if (existing.length === 1) return [`already subscribed to ${ref.key}`];
+  const snapshot = yield* fetchPrActivity(config, ref).pipe(Effect.timeoutOption(120_000));
+  if (Option.isNone(snapshot))
+    return yield* new Refused({
+      message: `timed out fetching the complete baseline for ${ref.key} after 120 seconds; this attempt did not add a subscription`,
+    });
+  const baseline = snapshot.value;
+  const subscription = {
+    id: randomUUID(),
+    pr: ref.key,
+    baseline: {
+      status: baseline.status,
+      ids: baseline.activities.map((entry) => `${entry.kind}:${entry.id}`),
+    },
+  };
+  const result = yield* change(config, domain, (current) =>
+    addPrSubscription(current, subscription, github),
+  );
+  return [result.added ? `subscribed to ${ref.key}` : `already subscribed to ${ref.key}`];
+});
+
+/**
+ * Remove an explicit PR watch without contacting the forge.
+ * @param config Config.
+ * @param domain Domain.
+ * @param input PR reference.
+ * @param id Optional generation UUID to remove when legacy aliases conflict.
+ * @returns Human-readable result.
+ */
+export const prUnsubscribe = Effect.fn("prUnsubscribe")(function* (
+  config: Config,
+  domain: string,
+  input: string,
+  id?: string,
+) {
+  const ref = parsePrRef(input);
+  if (ref === undefined)
+    return yield* new Refused({ message: `invalid PR reference ${JSON.stringify(input)}` });
+  const github = config.forges[ref.host] === "github";
+  yield* change(config, domain, (backlog) => removePrSubscription(backlog, ref.key, github, id));
+  return [`unsubscribed from ${ref.key}`];
+});
+
+/**
+ * List explicit PR watches in a domain.
+ * @param config Config.
+ * @param domain Domain.
+ * @param asJson Whether to output JSON.
+ * @returns Lines to print.
+ */
+export const prList = Effect.fn("prList")(function* (
+  config: Config,
+  domain: string,
+  asJson: boolean,
+) {
+  const { backlog } = yield* readDocument(config, domain);
+  const subscriptions = backlog.prSubscriptions ?? [];
+  return asJson
+    ? json(subscriptions)
+    : subscriptions.length === 0
+      ? ["(none)"]
+      : subscriptions.map((entry) => entry.pr);
+});
 
 /**
  * An applied operation with the user's change recorded beside it, when `editedAt` is set (the

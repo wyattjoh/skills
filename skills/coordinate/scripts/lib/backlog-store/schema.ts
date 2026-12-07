@@ -572,6 +572,23 @@ export type Checkouts = Record<string, Record<string, string>>;
 export type Boundary = { owned: string[]; adjacent: string[]; checkouts?: Checkouts };
 
 /**
+ * A desired PR watch and the complete forge snapshot captured at subscription time.
+ */
+export type PrSubscription = {
+  id: string;
+  pr: string;
+  baseline: {
+    status: {
+      state: "open" | "merged" | "closed";
+      checks: "pass" | "fail" | "pending" | "none" | "unknown";
+      review: "approved" | "changes_requested" | "none";
+      url: string;
+    };
+    ids: string[];
+  };
+};
+
+/**
  * One domain's backlog document.
  */
 export type Backlog = {
@@ -614,6 +631,8 @@ export type Backlog = {
    * The coordinator lease (lease.ts): which machine and terminal coordinate the domain, until when.
    */
   lease?: Lease;
+  /** Explicit PR watches, with the baseline captured before registration. */
+  prSubscriptions?: PrSubscription[];
 };
 
 const normalizedQuestion = (question: string): string => question.replace(/\s+/gu, " ").trim();
@@ -925,6 +944,69 @@ export const validateBacklog = (value: unknown): Validated => {
       if (typeof lease.expiry !== "string" || Number.isNaN(Date.parse(lease.expiry)))
         errors.push("lease.expiry must be an ISO time");
     }
+  }
+
+  if ("prSubscriptions" in candidate) {
+    const subscriptions = list("prSubscriptions", candidate.prSubscriptions);
+    const ids = new Set<string>();
+    const refs = new Set<string>();
+    subscriptions.forEach((entry, index) => {
+      const where = `prSubscriptions[${index}]`;
+      if (!isRecord(entry)) {
+        errors.push(`${where} must be an object`);
+        return;
+      }
+      if (
+        typeof entry.id !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(entry.id)
+      )
+        errors.push(`${where}.id must be a lowercase UUID v4`);
+      else if (ids.has(entry.id)) errors.push(`${where}.id is duplicated`);
+      if (typeof entry.id === "string") ids.add(entry.id);
+      const match =
+        typeof entry.pr === "string"
+          ? /^([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#([1-9]\d*)$/.exec(
+              entry.pr,
+            )
+          : null;
+      if (
+        match === null ||
+        match[1]!.includes("..") ||
+        [match[2], match[3]].some((part) => part === "." || part === "..") ||
+        !Number.isSafeInteger(Number(match[4]))
+      )
+        errors.push(`${where}.pr must be a canonical host/owner/repo#number`);
+      else if (typeof entry.pr === "string" && refs.has(entry.pr))
+        errors.push(`${where}.pr is duplicated`);
+      if (typeof entry.pr === "string") refs.add(entry.pr);
+      if (!isRecord(entry.baseline)) {
+        errors.push(`${where}.baseline must be an object`);
+        return;
+      }
+      const status = entry.baseline.status;
+      if (!isRecord(status)) errors.push(`${where}.baseline.status must be an object`);
+      else {
+        if (!["open", "merged", "closed"].includes(String(status.state)))
+          errors.push(`${where}.baseline.status.state is invalid`);
+        if (!["pass", "fail", "pending", "none", "unknown"].includes(String(status.checks)))
+          errors.push(`${where}.baseline.status.checks is invalid`);
+        if (!["approved", "changes_requested", "none"].includes(String(status.review)))
+          errors.push(`${where}.baseline.status.review is invalid`);
+        nonEmpty(`${where}.baseline.status.url`, status.url);
+      }
+      const activityIds = entry.baseline.ids;
+      if (
+        !Array.isArray(activityIds) ||
+        activityIds.some(
+          (id) =>
+            typeof id !== "string" ||
+            !/^(review|conversation-comment|review-comment):\S+$/.test(id),
+        )
+      )
+        errors.push(`${where}.baseline.ids must be a list of activity IDs`);
+      else if (new Set(activityIds).size !== activityIds.length)
+        errors.push(`${where}.baseline.ids has duplicates`);
+    });
   }
 
   if ("edits" in candidate) {
