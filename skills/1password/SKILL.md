@@ -1,13 +1,13 @@
 ---
 name: 1password
-description: Operates on 1Password vaults through the JavaScript SDK with desktop-app auth, so a whole batch of reads or writes costs one biometric prompt instead of one per `op` call. Use when reading secrets or secret references (`op://`), listing or inspecting vaults and items, creating, editing, or deleting items, or populating env files or commands from 1Password.
+description: Operates on 1Password vaults only through the JavaScript SDK with desktop-app auth, never the `op` CLI, so a whole batch of reads or writes costs one biometric prompt. Use when reading secrets or secret references (`op://`), listing or inspecting vaults and items, creating, editing, or deleting items, or populating env files or commands from 1Password.
 ---
 
 # 1Password
 
 ## Goal
 
-Every 1Password operation runs as one Bun script in one process. That process holds one SDK client authenticated through the desktop app, so the user approves a single biometric prompt for the whole job. Each separate process prompts again, and so does each `op` CLI call made from an agent shell. Spending one process per operation is the point of this skill.
+Every 1Password operation runs as one Bun script in one process. That process holds one SDK client authenticated through the desktop app, so the user approves a single biometric prompt for the whole job. Each separate process prompts again. Spending one process per operation is the point of this skill.
 
 ## Completion criteria
 
@@ -17,9 +17,10 @@ Every 1Password operation runs as one Bun script in one process. That process ho
 
 ## Boundaries
 
+- Every 1Password operation goes through the SDK, including account selection and lookups. The `op` CLI is never run, from the agent shell or from a script (`op account list`, `op read`, `op item`, `op run`, `op inject` included). When a task seems to need it, find the SDK method in `node_modules/@1password/sdk/dist/*.d.ts`, or ask the user.
 - Reads (resolve, list, get) run without asking.
 - Writes (`create`, `createAll`, `put`, `delete`, `deleteAll`, `archive`, and any vault change) first show the plan: account, vault, item titles, field labels, and never values. They run as one batch after the user confirms that plan.
-- The account is chosen at runtime. `op account list --format json` prints accounts without prompting. Pass the matching `account_uuid` to `DesktopAuth`, and ask the user when the request fits more than one account.
+- `DesktopAuth` takes the account name shown at the top of the app sidebar, the account UUID, or its sign-in address (such as `my.1password.com`). Use the one the user or project names; when the request fits more than one account, ask which.
 - Keep account emails, UUIDs, and item values out of committed files.
 
 ## Running a script
@@ -30,14 +31,14 @@ Write the script in `.scratch/1password/` of the current repository, or in a fre
 cd .scratch/1password
 echo '{ "private": true }' > package.json
 bun add @1password/sdk@0.5.0
-bun op.ts
+bun 1p.ts
 ```
 
 ```ts
 import { createClient, DesktopAuth } from "@1password/sdk";
 
 const op = await createClient({
-  auth: new DesktopAuth(accountUuid), // the one biometric prompt
+  auth: new DesktopAuth(account), // the one biometric prompt
   integrationName: "claude-code",
   integrationVersion: "1.0.0",
 });
@@ -62,6 +63,6 @@ Use the batch method whenever one exists:
 
 ## Recovery
 
-- `Account not found`: the UUID or name doesn't match a signed-in account. Recheck `op account list`.
+- `Account not found`: the value doesn't match an account signed in to the desktop app. Ask the user for the account name as shown in the app sidebar.
 - `1Password desktop application not found`, or authentication fails with the app installed: ask the user to unlock the app and turn on Settings > Developer > Integrate with the 1Password SDKs > "Integrate with other apps".
 - Partial batch failure: report the failed entries, then rerun only those, as one new batch.
