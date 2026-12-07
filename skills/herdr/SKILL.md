@@ -13,6 +13,10 @@ Before acting, run and read the relevant installed manual:
 
 Follow those manuals as the source of operating instructions and command discovery. If a required manual cannot be loaded, report the error and stop rather than substituting the older `herdr` CLI or remembered syntax.
 
+## Wait with one bounded call
+
+To wait for an agent or program, make one `hc wait <address> --timeout <seconds>` call (`--output <text>` for a program's output, `--children all|any` for your own children), then `hc read` once. A loop of `hc read` and `sleep` re-checks text that `hc wait` already tracks, and each check the agent drives re-reads its whole context.
+
 ## Route agent messages deliberately
 
 Before messaging an existing agent, identify it from the explicit delegation or parent-child relationship and use its exact terminal address. Use `hc get <address>` to confirm the observed agent and current folder; use the machine-qualified address returned by a remote launch. Treat names, list order, active space, and matching project or directory as clues, not identity. If the intended recipient or workspace is still ambiguous, stop and ask rather than guessing or falling back to another agent. A changed or unavailable recipient is not permission to redirect the message.
