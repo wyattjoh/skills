@@ -1,8 +1,14 @@
 import { existsSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
-import { Effect, Result } from "effect";
-import { archivePath, BacklogError, readDocument, refSessions } from "./backlog-doc.ts";
-import { validateBacklog } from "./backlog-store/schema.ts";
+import { Effect, Option, Result } from "effect";
+import {
+  archivePath,
+  BacklogError,
+  listDomains,
+  readDocument,
+  refSessions,
+} from "./backlog-doc.ts";
+import { type Backlog, parseBlockerRef, validateBacklog } from "./backlog-store/schema.ts";
 import { stateStore } from "./state.ts";
 import { writeFileAtomic } from "./state-files.ts";
 import { keys, runInSession, type StateKey, type StoreSession } from "./state-store.ts";
@@ -44,6 +50,11 @@ export type RenameResult = {
   endedSkipped: string[];
   relabelled: string[];
   unrelabelled: Array<{ address: string; message: string }>;
+  /**
+   * The items in other domains whose blocker refs to the old name now name the new one, as
+   * `<domain>:<id>`.
+   */
+  blockers: string[];
   warnings: string[];
 };
 
@@ -131,6 +142,42 @@ const change = (
 const replace = (config: Config, session: StoreSession, key: StateKey, value: unknown) =>
   change(config, session, key, () => value);
 
+/**
+ * The other domains whose items name a blocker in `from`, read now, and those that could not be
+ * read (their refs stay as they are). `undefined` in `skipped` means the domains could not be listed.
+ */
+const referrers = Effect.fn("referrers")(function* (config: Config, from: string, to: string) {
+  const listed = yield* listDomains(config).pipe(Effect.option);
+  if (Option.isNone(listed)) return { found: [] as string[], skipped: undefined };
+  const found: string[] = [];
+  const skipped: string[] = [];
+  for (const domain of listed.value) {
+    if (domain === from || domain === to) continue;
+    const read = yield* readDocument(config, domain).pipe(Effect.option);
+    if (Option.isNone(read)) skipped.push(domain);
+    else if (renamedRefs(read.value.backlog, from, to).length > 0) found.push(domain);
+  }
+  return { found, skipped };
+});
+
+/**
+ * The items of a backlog with a blocker ref to `from`, each with its refs pointed at `to`.
+ */
+const renamedRefs = (backlog: Pick<Backlog, "items">, from: string, to: string) =>
+  backlog.items.flatMap((item) => {
+    const refs = item.blockedBy ?? [];
+    if (!refs.some((ref) => parseBlockerRef(ref)?.domain === from)) return [];
+    return [
+      {
+        id: item.id,
+        blockedBy: refs.map((ref) => {
+          const parsed = parseBlockerRef(ref);
+          return parsed?.domain === from ? `${to}:${parsed.id}` : ref;
+        }),
+      },
+    ];
+  });
+
 const lines = (result: RenameResult): string[] => [
   `renamed ${result.from} to ${result.to}: backlog ${result.backlog}`,
   ...(result.archive ? [`  archive ${result.archive}`] : []),
@@ -142,6 +189,9 @@ const lines = (result: RenameResult): string[] => [
     ? [`  unreadable ended records, not checked: ${result.endedSkipped.join(", ")}`]
     : []),
   ...result.relabelled.map((address) => `  relabelled ${address}: ${L.domain}=${result.to}`),
+  ...(result.blockers.length > 0
+    ? [`  blocker refs now ${result.to}: ${result.blockers.join(", ")}`]
+    : []),
   ...result.unrelabelled.map(
     ({ address, message }) =>
       `  could not relabel ${address}: ${message}; run hc label ${address} ${L.domain}=${result.to}`,
@@ -152,7 +202,8 @@ const lines = (result: RenameResult): string[] => [
 /**
  * `coordinate backlog rename`: give a domain a new name. Under both domains' backlog locks it writes
  * the new backlog (domain field set), archive, watcher snapshot and capacity queue, points ended-delegate records
- * at the new name, relabels the domain's terminals, then removes the old files. A crash before the
+ * at the new name, rewrites other domains' `<old>:<id>` blocker refs (holding those backlogs' locks
+ * too), relabels the domain's terminals, then removes the old files. A crash before the
  * old backlog is removed leaves the old domain whole beside a partial new one.
  * @param config Config.
  * @param options New name, `--domain`, `--json`.
@@ -176,7 +227,8 @@ export const renameDomain = Effect.fn("renameDomain")(function* (
   yield* refuseLiveWatcher(config, to);
 
   const store = stateStore(config.stateDir);
-  const result = yield* holdingHarnessPolicyLocks(config, [from, to], (session) =>
+  const waiting = (yield* referrers(config, from, to)).found;
+  const result = yield* holdingHarnessPolicyLocks(config, [from, to, ...waiting], (session) =>
     Effect.gen(function* () {
       yield* refuseExisting(config, from, to);
       yield* checkHarnessPolicyDomainRename(config, from, to);
@@ -209,6 +261,32 @@ export const renameDomain = Effect.fn("renameDomain")(function* (
         const key = keys.ended(id);
         yield* change(config, session, key, (raw) => ({ ...(raw as object), domain: to }));
         ended.push(path);
+      }
+
+      // Re-read under the locks: a ref added since the scan above is rewritten too.
+      const blockers: string[] = [];
+      const scan = yield* referrers(config, from, to);
+      for (const domain of scan.found) {
+        const moved = yield* runInSession(store, session, keys.backlog(domain), (current) => {
+          const valid = validateBacklog(current.value);
+          const renamed = valid.ok ? renamedRefs(valid.backlog, from, to) : [];
+          if (!valid.ok || renamed.length === 0)
+            return Effect.succeed({ write: false as const, value: [] as string[] });
+          const refs = new Map(renamed.map((item) => [item.id, item.blockedBy]));
+          const value = current.value as Backlog;
+          return Effect.succeed({
+            write: true as const,
+            next: {
+              ...value,
+              items: value.items.map((item) => {
+                const blockedBy = refs.get(item.id);
+                return blockedBy === undefined ? item : { ...item, blockedBy };
+              }),
+            },
+            value: renamed.map((item) => `${domain}:${item.id}`),
+          });
+        }).pipe(Effect.catchTag("StoreUnreadable", (error) => Effect.fail(unreadable(error))));
+        blockers.push(...moved);
       }
 
       const relabelled: string[] = [];
@@ -246,9 +324,20 @@ export const renameDomain = Effect.fn("renameDomain")(function* (
         endedSkipped: skipped,
         relabelled,
         unrelabelled,
-        warnings: config.keepRunning.includes(from)
-          ? [`keep_running in ${configPath(yield* environment)} lists ${from}; change it to ${to}`]
-          : [],
+        blockers,
+        warnings: [
+          ...(scan.skipped === undefined
+            ? [`could not list domains, so no blocker refs to ${from} were rewritten`]
+            : scan.skipped.map(
+                (domain) =>
+                  `could not read ${domain}'s backlog, so its blocker refs to ${from} were not rewritten`,
+              )),
+          ...(config.keepRunning.includes(from)
+            ? [
+                `keep_running in ${configPath(yield* environment)} lists ${from}; change it to ${to}`,
+              ]
+            : []),
+        ],
       } satisfies RenameResult;
     }),
   );

@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from "@effect/vitest";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { seedDocument } from "./backlog-doc.ts";
+import { createDocument, itemAdd, itemClose, itemUpdate, seedDocument } from "./backlog-doc.ts";
 import {
   addItem,
   closeItem,
@@ -23,9 +23,9 @@ import { cli } from "./cli-fixture.ts";
 import { resolveConfig } from "./config.ts";
 import { cliEnv, cliState, eachBackend, readState, withProc, tempDir, inEnv } from "./fixture.ts";
 import { start } from "./lifecycle.ts";
-import { fakeProc, ok } from "./proc.ts";
+import { fakeProc, ok, type RunOutput } from "./proc.ts";
 import { keys } from "./state-store.ts";
-import { unblockedEvents } from "./watch.ts";
+import { unblockedEvents, watch } from "./watch.ts";
 
 const NOW = "2026-11-25T09:00:00.000Z";
 const LATER = "2026-11-25T10:00:00.000Z";
@@ -189,6 +189,20 @@ describe("backlog show", () => {
   });
 });
 
+const fired = (resolved: string[], dismissed?: string) => ({
+  kind: "unblocked",
+  attrs: { item: "i1" },
+  fields: {
+    title: "Ship login",
+    resolved,
+    ...(dismissed === undefined ? {} : { dismissed }),
+  },
+  text:
+    dismissed === undefined
+      ? "every item this one waited on has closed: route it per the skill and policies"
+      : "every item this one waited on has closed, but a blocker was dismissed rather than done: check the item still stands, then route it per the skill and policies",
+});
+
 describe("unblocked events", () => {
   const ops = three("ops");
   const other = (backlog: Backlog | undefined) => (domain: string) =>
@@ -196,53 +210,169 @@ describe("unblocked events", () => {
 
   it("seeds on the first read and fires once when the last blocker closes", () => {
     const app = blocked(three(), "i1", ["i2", "ops:i1"]);
-    const seeded = unblockedEvents(app, other(ops), null);
-    expect(seeded).toEqual({ events: [], blocked: { i1: ["i2", "ops:i1"] } });
-    const one = unblockedEvents(close(app, "i2"), other(ops), seeded.blocked);
-    expect(one).toEqual({ events: [], blocked: { i1: ["ops:i1"] } });
-    const last = unblockedEvents(close(app, "i2"), other(close(ops, "i1")), one.blocked);
-    expect(last).toEqual({
-      events: [
-        {
-          kind: "unblocked",
-          attrs: { item: "i1" },
-          fields: { title: "Ship login", resolved: ["i2 done: shipped", "ops:i1 done: shipped"] },
-          text: "every item this one waited on has closed: route it per the skill and policies",
-        },
-      ],
-      blocked: {},
-    });
-    expect(unblockedEvents(close(app, "i2"), other(close(ops, "i1")), last.blocked).events).toEqual(
-      [],
+    const seeded = unblockedEvents(app, other(ops), null, null);
+    expect(seeded).toEqual({ events: [], blocked: { i1: ["i2", "ops:i1"] }, unblocked: [] });
+    const one = unblockedEvents(close(app, "i2"), other(ops), seeded.blocked, seeded.unblocked);
+    expect(one).toEqual({ events: [], blocked: { i1: ["ops:i1"] }, unblocked: [] });
+    const last = unblockedEvents(
+      close(app, "i2"),
+      other(close(ops, "i1")),
+      one.blocked,
+      one.unblocked,
     );
+    expect(last).toEqual({
+      events: [fired(["i2 done: shipped", "ops:i1 done: shipped"])],
+      blocked: {},
+      unblocked: ["i1 i1,i2"],
+    });
+    expect(
+      unblockedEvents(close(app, "i2"), other(close(ops, "i1")), last.blocked, last.unblocked),
+    ).toEqual({ events: [], blocked: {}, unblocked: ["i1 i1,i2"] });
   });
 
-  it("flags a dismissed blocker", () => {
-    const app = blocked(three(), "i1", ["i2"]);
-    const fired = unblockedEvents(close(app, "i2", true), other(ops), { i1: ["i2"] });
-    expect(fired.events).toEqual([
-      {
-        kind: "unblocked",
-        attrs: { item: "i1" },
-        fields: { title: "Ship login", resolved: ["i2 dismissed: dropped"], dismissed: "i2" },
-        text: "every item this one waited on has closed, but a blocker was dismissed rather than done: check the item still stands, then route it per the skill and policies",
-      },
+  it("flags a dismissed blocker, local or in another domain", () => {
+    const local = blocked(three(), "i1", ["i2"]);
+    expect(
+      unblockedEvents(close(local, "i2", true), other(ops), { i1: ["i2"] }, []).events,
+    ).toEqual([fired(["i2 dismissed: dropped"], "i2")]);
+    const foreign = blocked(three(), "i1", ["ops:i1"]);
+    expect(
+      unblockedEvents(foreign, other(close(ops, "i1", true)), { i1: ["ops:i1"] }, []).events,
+    ).toEqual([fired(["ops:i1 dismissed: dropped"], "ops:i1")]);
+  });
+
+  it("fires for a blocker closed before --blocked-by named it, or set and closed between reads", () => {
+    const app = blocked(three(), "i1", ["ops:i1"]);
+    const first = unblockedEvents(app, other(close(ops, "i1")), {}, []);
+    expect(first).toEqual({
+      events: [fired(["ops:i1 done: shipped"])],
+      blocked: {},
+      unblocked: ["i1 i1"],
+    });
+    // A second blocker set and closed between two reads is a new blocker set, so it fires again.
+    const more = blocked(close(three(), "i3"), "i1", ["ops:i1", "i3"]);
+    expect(unblockedEvents(more, other(close(ops, "i1")), first.blocked, first.unblocked)).toEqual({
+      events: [fired(["ops:i1 done: shipped", "i3 done: shipped"])],
+      blocked: {},
+      unblocked: ["i1 i1,i3"],
+    });
+  });
+
+  it("seeds a fresh or lost state without firing, but fires an item an older state saw blocked", () => {
+    const app = blocked(three(), "i1", ["ops:i1"]);
+    const closed = other(close(ops, "i1"));
+    expect(unblockedEvents(app, closed, null, null)).toEqual({
+      events: [],
+      blocked: {},
+      unblocked: ["i1 i1"],
+    });
+    expect(unblockedEvents(app, closed, {}, null)).toEqual({
+      events: [],
+      blocked: {},
+      unblocked: ["i1 i1"],
+    });
+    expect(unblockedEvents(app, closed, { i1: ["ops:i1"] }, null)).toEqual({
+      events: [fired(["ops:i1 done: shipped"])],
+      blocked: {},
+      unblocked: ["i1 i1"],
+    });
+  });
+
+  it("keeps an item handled when its blocker's domain is renamed", () => {
+    const app = blocked(three(), "i1", ["ops:i1"]);
+    const handled = unblockedEvents(app, other(close(ops, "i1")), {}, []);
+    const renamed: Backlog = {
+      ...app,
+      items: app.items.map((item) =>
+        item.id === "i1" ? { ...item, blockedBy: ["infra:i1"] } : item,
+      ),
+    };
+    const infra = (domain: string) =>
+      domain === "infra" ? close(three("infra"), "i1") : undefined;
+    expect(unblockedEvents(renamed, infra, handled.blocked, handled.unblocked)).toEqual({
+      events: [],
+      blocked: {},
+      unblocked: ["i1 i1"],
+    });
+    // Renamed while still blocked: the later close fires under the new name.
+    expect(unblockedEvents(renamed, infra, { i1: ["ops:i1"] }, []).events).toEqual([
+      fired(["infra:i1 done: shipped"]),
     ]);
   });
 
-  it("fires nothing when a blocker is removed, its backlog is unreadable, or the item closed", () => {
-    const app = blocked(three(), "i1", ["i2", "ops:i1"]);
-    const removed = unwrap(updateItem(app, update("i1", { unblock: ["i2", "ops:i1"] }))).backlog;
-    expect(unblockedEvents(removed, other(ops), { i1: ["i2", "ops:i1"] })).toEqual({
+  it("neither refires nor seeds blocked while a blocker's backlog cannot be read", () => {
+    const app = blocked(three(), "i1", ["ops:i1"]);
+    const closed = other(close(ops, "i1"));
+    const handled = unblockedEvents(app, closed, {}, []);
+    const unread = unblockedEvents(app, other(undefined), handled.blocked, handled.unblocked);
+    expect(unread).toEqual({ events: [], blocked: {}, unblocked: ["i1 i1"] });
+    expect(unblockedEvents(app, closed, unread.blocked, unread.unblocked)).toEqual({
       events: [],
       blocked: {},
+      unblocked: ["i1 i1"],
     });
-    expect(unblockedEvents(close(app, "i2"), other(undefined), { i1: ["i2", "ops:i1"] })).toEqual({
+
+    // A fresh state that cannot read the blocker seeds the item by its key.
+    const fresh = unblockedEvents(app, other(undefined), null, null);
+    expect(fresh).toEqual({ events: [], blocked: {}, unblocked: ["i1 i1"] });
+    expect(unblockedEvents(app, closed, fresh.blocked, fresh.unblocked)).toEqual({
       events: [],
-      blocked: { i1: ["ops:i1"] },
+      blocked: {},
+      unblocked: ["i1 i1"],
     });
+
+    // A seeded item whose blocker reads open first drops its key, so the later close fires.
+    const reopened = unblockedEvents(app, other(ops), fresh.blocked, fresh.unblocked);
+    expect(reopened).toEqual({ events: [], blocked: { i1: ["ops:i1"] }, unblocked: [] });
+
+    // A blocker that never reads does not hold back seeding for the rest of the backlog.
+    const stuck = blocked(blocked(three(), "i1", ["web:i1"]), "i2", ["i3"]);
+    const armed = unblockedEvents(stuck, other(undefined), null, null);
+    expect(armed).toEqual({ events: [], blocked: { i2: ["i3"] }, unblocked: ["i1 i1"] });
+    expect(
+      unblockedEvents(close(stuck, "i3"), other(undefined), armed.blocked, armed.unblocked).events,
+    ).toEqual([
+      {
+        ...fired(["i3 done: shipped"]),
+        attrs: { item: "i2" },
+        fields: { title: "Migrate db", resolved: ["i3 done: shipped"] },
+      },
+    ]);
+
+    // A blocker that held the item stays held while unreadable, then fires once it reads closed.
+    const held = unblockedEvents(app, other(ops), {}, []);
+    const lost = unblockedEvents(app, other(undefined), held.blocked, held.unblocked);
+    expect(lost).toEqual({ events: [], blocked: { i1: ["ops:i1"] }, unblocked: [] });
+    expect(unblockedEvents(app, closed, lost.blocked, lost.unblocked).events).toEqual([
+      fired(["ops:i1 done: shipped"]),
+    ]);
+  });
+
+  it("fires when --unblock leaves only closed blockers, and not when it leaves none", () => {
+    const app = blocked(three(), "i1", ["i2", "ops:i1"]);
+    const removed = unwrap(updateItem(app, update("i1", { unblock: ["i2", "ops:i1"] }))).backlog;
+    expect(unblockedEvents(removed, other(ops), { i1: ["i2", "ops:i1"] }, [])).toEqual({
+      events: [],
+      blocked: {},
+      unblocked: [],
+    });
+    const released = unwrap(
+      updateItem(close(app, "i2"), update("i1", { unblock: ["ops:i1"] })),
+    ).backlog;
+    expect(unblockedEvents(released, other(ops), { i1: ["ops:i1"] }, [])).toEqual({
+      events: [fired(["i2 done: shipped"])],
+      blocked: {},
+      unblocked: ["i1 i2"],
+    });
+  });
+
+  it("fires nothing while a blocker's backlog is unreadable or once the item closed", () => {
+    const app = blocked(three(), "i1", ["i2", "ops:i1"]);
+    expect(
+      unblockedEvents(close(app, "i2"), other(undefined), { i1: ["i2", "ops:i1"] }, []),
+    ).toEqual({ events: [], blocked: { i1: ["ops:i1"] }, unblocked: [] });
     const partly = unwrap(updateItem(app, update("i1", { unblock: ["ops:i1"] }))).backlog;
-    expect(unblockedEvents(close(partly, "i1"), other(ops), { i1: ["i2"] }).events).toEqual([]);
+    expect(unblockedEvents(close(partly, "i1"), other(ops), { i1: ["i2"] }, []).events).toEqual([]);
   });
 });
 
@@ -304,6 +434,93 @@ eachBackend("coordinate item update --blocked-by", () => {
       expect(yield* open("ops")).toEqual([
         0,
         ["- i1 [open] Migrate db", "  - blocks app:i1"].join("\n"),
+      ]);
+    }),
+  );
+});
+
+const quietHc = (argv: readonly string[]): RunOutput => {
+  if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+  throw new Error(`unexpected command: ${argv.join(" ")}`);
+};
+const alive = ["alive: no events in 0m; re-arm the watcher"];
+
+eachBackend("watch unblocked events across domains", () => {
+  it.live("fires once when a blocker in another domain closes, done or dismissed", () =>
+    Effect.gen(function* () {
+      const state = tempDir();
+      dirs.push(state);
+      cliState(state);
+      const cfg = yield* resolveConfig({ backlog_dir: join(state, "md"), state_dir: state }, "/c");
+      const titles = {
+        app: ["Ship login", "Write docs", "Tag release"],
+        ops: ["Migrate db", "Drop table"],
+      };
+      for (const [domain, list] of Object.entries(titles)) {
+        yield* withProc(createDocument(cfg, domain));
+        for (const title of list)
+          yield* withProc(itemAdd(cfg, domain, { title, json: false, now: NOW }));
+      }
+      const blockOn = (id: string, ref: string) =>
+        withProc(itemUpdate(cfg, "app", { ...update(id, { blockedBy: [ref] }), json: false }));
+      const closeOps = (id: string, dismissed: boolean) =>
+        withProc(
+          itemClose(cfg, "ops", {
+            id,
+            outcome: dismissed ? "dropped" : "shipped",
+            dismissed,
+            json: false,
+            now: LATER,
+          }),
+        );
+      const arm = () => {
+        const emitted: string[] = [];
+        return Effect.map(
+          withProc(
+            watch(cfg, {
+              domain: "app",
+              intervalMs: 5,
+              forgeIntervalMs: 60_000,
+              maxMs: 20,
+              owner: undefined,
+              replace: false,
+              deliver: false,
+              today: () => "2026-11-25",
+              follow: false,
+              emit: (line) => {
+                emitted.push(line);
+              },
+            }),
+            fakeProc(quietHc).layer,
+          ),
+          (lines) => [...lines, ...emitted].map((line) => line.replace(/ id="e[0-9a-z]+"/u, "")),
+        );
+      };
+      yield* blockOn("i1", "ops:i1");
+      yield* blockOn("i2", "ops:i2");
+      expect(yield* arm()).toEqual(alive);
+
+      yield* closeOps("i1", false);
+      expect(yield* arm()).toEqual([
+        '<event kind="unblocked" item="i1"><title>Ship login</title><resolved>ops:i1 done: shipped</resolved>every item this one waited on has closed: route it per the skill and policies</event>',
+      ]);
+      expect(yield* arm()).toEqual(alive);
+
+      yield* closeOps("i2", true);
+      expect(yield* arm()).toEqual([
+        '<event kind="unblocked" item="i2"><title>Write docs</title><resolved>ops:i2 dismissed: dropped</resolved><dismissed>ops:i2</dismissed>every item this one waited on has closed, but a blocker was dismissed rather than done: check the item still stands, then route it per the skill and policies</event>',
+      ]);
+
+      // A blocker already closed when --blocked-by names it still fires, once.
+      yield* blockOn("i3", "ops:i1");
+      expect(yield* arm()).toEqual([
+        '<event kind="unblocked" item="i3"><title>Tag release</title><resolved>ops:i1 done: shipped</resolved>every item this one waited on has closed: route it per the skill and policies</event>',
+      ]);
+      expect(yield* arm()).toEqual(alive);
+      expect(JSON.parse(readFileSync(join(state, "watch", "app.json"), "utf8")).unblocked).toEqual([
+        "i1 i1",
+        "i2 i2",
+        "i3 i1",
       ]);
     }),
   );

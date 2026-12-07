@@ -13,6 +13,7 @@ import {
   readState,
   withProc,
   tempDir,
+  writeState,
 } from "./fixture.ts";
 import { Refused } from "./fleet.ts";
 import { capacityQueuePath, enqueueCapacityWait, readCapacityQueue } from "./capacity-queue.ts";
@@ -217,6 +218,7 @@ describe("backlog rename", () => {
         endedSkipped: [],
         relabelled: ["t1"],
         unrelabelled: [],
+        blockers: [],
         warnings: [
           `keep_running in ${configPath(process.env)} lists tracked-prs; change it to clerk`,
         ],
@@ -353,6 +355,45 @@ eachBackend("coordinate backlog rename (CLI)", (backend) => {
       ]).toEqual([null, "clerk"]);
       // Files only: no backlog file of the old name is left beside the new one.
       if (backend === "files") expect(listing(join(state, "backlogs"))).toEqual(["clerk.json"]);
+    }),
+  );
+
+  it.effect("points other domains' blocker refs at the new name", () =>
+    Effect.gen(function* () {
+      const state = dir();
+      const env = cliEnv(state, COORDINATOR.labels, undefined, {}, {}, backend, FAKE_CORE);
+      const cfg = yield* config(state);
+      for (const [domain, title] of [
+        ["tracked-prs", "watch PR 12"],
+        ["web", "fix login"],
+        ["ops", "rotate keys"],
+      ] as const) {
+        yield* withProc(createDocument(cfg, domain));
+        yield* withProc(itemAdd(cfg, domain, { title, json: false, now: NOW }));
+      }
+      yield* withProc(itemAdd(cfg, "web", { title: "ship login", json: false, now: NOW }));
+      const web = readState(state, keys.backlog("web"));
+      web.items[0].blockedBy = ["tracked-prs:i1", "i2"];
+      web.items[1].blockedBy = ["ops:i1"];
+      writeState(state, keys.backlog("web"), web);
+      const ops = readState(state, keys.backlog("ops"));
+      yield* withProc(createDocument(cfg, "broken"));
+      writeState(state, keys.backlog("broken"), { domain: "broken" });
+      expect(yield* command(env, ["backlog", "rename", "clerk"])).toEqual([
+        0,
+        [
+          `renamed tracked-prs to clerk: backlog ${backend === "files" ? join(state, "backlogs", "clerk.json") : `herdr-doc://${FAKE_CORE}/cs.b.clerk`}`,
+          "  blocker refs now clerk: web:i1",
+          "  warning: could not read broken's backlog, so its blocker refs to tracked-prs were not rewritten",
+          "",
+        ].join("\n"),
+      ]);
+      expect(
+        readState(state, keys.backlog("web")).items.map(
+          (item: { blockedBy?: string[] }) => item.blockedBy,
+        ),
+      ).toEqual([["clerk:i1", "i2"], ["ops:i1"]]);
+      expect(readState(state, keys.backlog("ops"))).toEqual(ops);
     }),
   );
 

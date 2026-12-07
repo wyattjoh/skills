@@ -1469,6 +1469,7 @@ describe("watch due events", () => {
         discussed: [],
         started: [],
         blocked: {},
+        unblocked: [],
         edited: [],
         idle: {},
         capacity: {},

@@ -13,6 +13,7 @@ import {
   isAnswer,
   isBlocking,
   isDiscussion,
+  parseBlockerRef,
   proseSource,
 } from "./backlog-store/schema.ts";
 import type { Backlog, Item, RecordEdit } from "./backlog-store/schema.ts";
@@ -220,9 +221,16 @@ export type WatchSnapshot = {
   started: string[];
   /**
    * Each item still blocked on the last read, by id, with the blocker refs that held it back. Null
-   * until the first read seeds it, so arming never fires for items whose blockers closed earlier.
+   * until the first read seeds it.
    */
   blocked: Record<string, string[]> | null;
+  /**
+   * Open items whose blockers have all closed and that were already handled, keyed by
+   * `unblockedKey`. Only items still unblocked (or held back only by an unreadable backlog) are
+   * kept. Null until a read seeds it, so arming without it (a fresh or lost state file) never fires
+   * for items unblocked earlier.
+   */
+  unblocked: string[] | null;
   /**
    * The user's edits already queued, keyed `<edit id> <time>`. Only edits still in the document are
    * kept; none is seeded on arm, since a pending edit is undelivered.
@@ -267,6 +275,7 @@ export const emptyState = (): WatchState => ({
   discussed: null,
   started: [],
   blocked: null,
+  unblocked: null,
   edited: [],
   idle: {},
   capacity: {},
@@ -796,35 +805,79 @@ export const startEvents = (items: readonly Item[], fired: readonly string[]) =>
 };
 
 /**
- * Unblocked events, one per open item whose last blocker closed since the last read, in document
- * order. A blocker counts as closed once its item is done or dismissed, or gone from its backlog
- * (archived); one whose backlog cannot be read still blocks. The event fires only when a ref that
- * held the item back on the last read is still listed and now closed, so removing a blocker with
- * `--unblock` fires nothing, and a null snapshot (first arm) seeds without firing. Each blocker
- * rides as a `<resolved>` child with its state and outcome; a dismissed one is also named in
- * `<dismissed>`, since the work it stood for may not have happened.
+ * The key an unblocked item is handled under: its id and its blockers' ids. A blocker's domain is
+ * left out, so renaming that domain (which rewrites `old:iN` to `new:iN`) keeps the key. The known
+ * cost: swapping one closed blocker for another with the same id in a different domain (closed
+ * `ops:i1` for closed `web:i1`) between two reads fires nothing.
+ * @param id The item's id.
+ * @param refs Its blocker refs.
+ * @returns The key.
+ */
+const unblockedKey = (id: string, refs: readonly string[]): string =>
+  `${id} ${refs
+    .map((ref) => parseBlockerRef(ref)?.id ?? ref)
+    .toSorted()
+    .join(",")}`;
+
+/**
+ * Unblocked events, one per open item whose current blockers have all closed, in document order.
+ * A blocker counts as closed once its item is done or dismissed, or gone from its backlog
+ * (archived); one whose backlog cannot be read still blocks. Each item fires once per blocker set,
+ * deduped through `fired`, whether or not a read saw it blocked: a blocker already closed when
+ * `--blocked-by` named it, set and closed between two reads, or left as the only kind after
+ * `--unblock` removed the open ones, still fires.
+ *
+ * `fired` null (a first arm, or a lost state file) seeds every unblocked item without firing, except
+ * one the last read saw blocked (`blocked`, kept by a state file from before `fired`). An item held
+ * back only by an unreadable backlog is seeded too, by its key, so it stays quiet if that backlog
+ * later reads closed and fires if it reads open first. An unreadable blocker is recorded in
+ * `blocked` only when it held the item on the last read, and an item held back only by unreadable
+ * blockers keeps its `fired` key, so a backlog that cannot be read for a while neither refires a
+ * handled item nor seeds a closed one as blocked.
+ *
+ * Each blocker rides as a `<resolved>` child with its state and outcome; a dismissed one is also
+ * named in `<dismissed>`, since the work it stood for may not have happened.
  * @param backlog The domain's backlog.
  * @param other Another domain's backlog, undefined when it could not be read.
  * @param blocked The items blocked on the last read, or null before the first.
- * @returns The events and the items still blocked.
+ * @param fired The unblocked items already handled, or null before the first read.
+ * @returns The events, the items still blocked, and the unblocked items handled.
  */
 export const unblockedEvents = (
   backlog: Backlog,
   other: (domain: string) => Pick<Backlog, "items"> | undefined,
   blocked: Readonly<Record<string, readonly string[]>> | null,
+  fired: readonly string[] | null,
 ) => {
   const still: Record<string, string[]> = {};
+  const handled: string[] = [];
+  const seen = fired ?? [];
   const events: WatchEventData[] = [];
   for (const item of backlog.items) {
     if (item.status === "done" || item.status === "dismissed") continue;
     const states = blockerStates(item, backlog, other);
-    const holding = states.filter(isBlocking).map((blocker) => blocker.ref);
-    if (holding.length > 0) {
-      still[item.id] = holding;
+    if (states.length === 0) continue;
+    const before = blocked?.[item.id] ?? [];
+    const key = unblockedKey(
+      item.id,
+      states.map((blocker) => blocker.ref),
+    );
+    if (states.some(isBlocking)) {
+      const holding = states
+        .filter((blocker) =>
+          blocker.state === "unknown" ? before.includes(blocker.ref) : isBlocking(blocker),
+        )
+        .map((blocker) => blocker.ref);
+      if (holding.length > 0) still[item.id] = holding;
+      if (states.every((blocker) => blocker.state !== "open")) {
+        handled.push(...seen.filter((kept) => kept.startsWith(`${item.id} `)));
+        if (fired === null && holding.length === 0) handled.push(key);
+      }
       continue;
     }
-    const before = blocked?.[item.id];
-    if (before === undefined || !before.some((ref) => states.some((s) => s.ref === ref))) continue;
+    handled.push(key);
+    if (seen.includes(key)) continue;
+    if (fired === null && !states.some((blocker) => before.includes(blocker.ref))) continue;
     const dismissed = states.filter((blocker) => blocker.state === "dismissed");
     events.push(
       watchEvent(
@@ -849,7 +902,7 @@ export const unblockedEvents = (
       ),
     );
   }
-  return { events, blocked: still };
+  return { events, blocked: still, unblocked: handled };
 };
 
 /**
@@ -918,6 +971,7 @@ const readState = (path: string) =>
         discussed: parsed.discussed ?? null,
         started: parsed.started ?? [],
         blocked: parsed.blocked ?? null,
+        unblocked: parsed.unblocked ?? null,
         edited: parsed.edited ?? [],
         idle: parsed.idle ?? {},
         capacity: parsed.capacity ?? {},
@@ -1749,6 +1803,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         discussed: state.discussed === null ? null : [...state.discussed],
         started: [...state.started],
         blocked: state.blocked === null ? null : { ...state.blocked },
+        unblocked: state.unblocked === null ? null : [...state.unblocked],
         edited: [...state.edited],
         idle: Object.fromEntries(
           Object.entries(state.idle).map(([address, reminder]) => [address, { ...reminder }]),
@@ -2060,9 +2115,11 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           document.value.backlog,
           (domain) => others.get(domain),
           snapshot.blocked,
+          snapshot.unblocked,
         );
         lines.push(...unblocked.events);
         snapshot.blocked = unblocked.blocked;
+        snapshot.unblocked = unblocked.unblocked;
         const edited = editEvents(document.value.backlog.edits ?? [], snapshot.edited);
         lines.push(...edited.events);
         snapshot.edited = edited.fired;
