@@ -493,12 +493,12 @@ export const rankedOptions = (ask: Ask): RankedOption[] => {
 };
 
 /**
- * The domain the panel follows. A focused terminal decides: its `fleet.domain` label, or no
- * domain when it has none. With no terminal focused (the panel's own pane, say), the panel
- * keeps the domain it already shows.
+ * The domain the panel follows. A focused terminal with a valid `fleet.domain` label decides.
+ * Anything else (an unlabeled terminal, a pane with no terminal, no focus) keeps the domain
+ * already followed. The caller drops `previous` when focus moves to another space.
  * @param focus Herdr's `focused()`.
  * @param terminals Herdr's `terminals()`.
- * @param previous The domain shown now, if any.
+ * @param previous The domain followed so far in the focused space, if any.
  * @returns The domain to show, or undefined.
  */
 export const targetDomain = (
@@ -509,9 +509,9 @@ export const targetDomain = (
   const address = focus?.terminal ?? null;
   if (address === null) return previous;
   const labels = terminals.find((terminal) => terminal.address === address)?.labels;
-  if (!isRecord(labels)) return undefined;
+  if (!isRecord(labels)) return previous;
   const domain = labels[DOMAIN_LABEL];
-  return typeof domain === "string" && DOMAIN_NAME.test(domain) ? domain : undefined;
+  return typeof domain === "string" && DOMAIN_NAME.test(domain) ? domain : previous;
 };
 
 /**

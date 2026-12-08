@@ -2368,6 +2368,100 @@ test("reads the state folder from the coordinate config", async () => {
   ]);
 });
 
+// Focus a terminal in a space and tab, labelled with a domain or not at all.
+const focusAt = (space: string, tab: string, domain?: string) => {
+  const address = `${space}-${tab}-${domain ?? "plain"}`;
+  const labels =
+    domain === undefined ? {} : { "fleet.role": "coordinator", "fleet.domain": domain };
+  host.terminals = [{ address, state: "live", labels }];
+  host.focused = { space, tab, pane: "p1", terminal: address };
+};
+
+const mountTwoDomains = async () => {
+  focusAt("s1", "tab1", "alpha");
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  host.files.set(`${STATE}/backlogs/beta.json`, JSON.stringify(betaBacklog()));
+  const mounted = await mount();
+  const follow = async () => {
+    mounted.ctx.tick(1_000);
+    await settle();
+    return mounted.render();
+  };
+  return { ...mounted, follow };
+};
+
+test.each([
+  ["an unlabeled terminal in the same tab", () => focusAt("s1", "tab1")],
+  ["an unlabeled terminal in another tab", () => focusAt("s1", "tab2")],
+  [
+    "a pane with no terminal in another tab",
+    () => (host.focused = { space: "s1", tab: "tab2", pane: "p2", terminal: null }),
+  ],
+  ["a terminal Herdr does not list yet", () => (host.terminals = [])],
+  ["unknown focus", () => (host.focused = null)],
+])("keeps the open item through %s", async (_name, move) => {
+  const { ctx, view, render, follow } = await mountTwoDomains();
+  openDetail(view, "i1", ctx.cx);
+  expect(trail(render())).toBe("⌂ › alpha › i1");
+  move();
+  const root = await follow();
+  expect([trail(root), ids(root, "screen-item")]).toEqual(["⌂ › alpha › i1", ["screen-item"]]);
+});
+
+test("keeps the answer flow through an unlabeled terminal, until another space", async () => {
+  const { ctx, render, follow } = await mountTwoDomains();
+  press(render(), "item-i1", ctx.cx);
+  await settle();
+  focusAt("s1", "tab2");
+  expect(trail(await follow())).toBe("⌂ › alpha › Questions");
+  focusAt("s2", "tab1", "alpha");
+  expect(trail(await follow())).toBe("⌂ › alpha");
+});
+
+test("another space without a domain shows the listing, and stays there on return", async () => {
+  const { follow } = await mountTwoDomains();
+  focusAt("s2", "tab1");
+  expect(ids(await follow(), "domain-")).toEqual(["domain-alpha", "domain-beta"]);
+  focusAt("s1", "tab1");
+  expect(ids(await follow(), "domain-")).toEqual(["domain-alpha", "domain-beta"]);
+});
+
+test("another space with a domain shows that domain's page, even the same domain", async () => {
+  const { ctx, render, follow } = await mountTwoDomains();
+  press(render(), "item-i1", ctx.cx);
+  await settle();
+  focusAt("s2", "tab1", "alpha");
+  expect(trail(await follow())).toBe("⌂ › alpha");
+  focusAt("s3", "tab1", "beta");
+  expect(trail(await follow())).toBe("⌂ › beta");
+});
+
+test("a domain opened by hand lasts until focus moves to another space", async () => {
+  const { ctx, render, follow } = await mountTwoDomains();
+  press(render(), "crumb-home", ctx.cx);
+  await settle();
+  focusAt("s1", "tab2");
+  expect(ids(await follow(), "domain-")).toEqual(["domain-alpha", "domain-beta"]);
+  press(render(), "domain-beta", ctx.cx);
+  await settle();
+  focusAt("s1", "tab1");
+  expect(trail(await follow())).toBe("⌂ › beta");
+  focusAt("s2", "tab1", "alpha");
+  expect(trail(await follow())).toBe("⌂ › alpha");
+});
+
+test("the first space seen after startup without focus resets nothing", async () => {
+  host.focused = null;
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  const { ctx, render } = await mount();
+  press(render(), "domain-alpha", ctx.cx);
+  await settle();
+  focusAt("s1", "tab1");
+  ctx.tick(1_000);
+  await settle();
+  expect(trail(render())).toBe("⌂ › alpha");
+});
+
 // A focused terminal with no fleet.domain label.
 const focusPlain = () => {
   host.terminals = [{ address: "t9", state: "live", labels: {} }];
@@ -2598,7 +2692,7 @@ test("a focused domain terminal wins over a domain opened from the listing", asy
   focusPlain();
   ctx.tick(1_000);
   await settle();
-  expect(ids(render(), "domain-")).toEqual(["domain-alpha", "domain-beta"]);
+  expect(trail(render())).toBe("⌂ › alpha");
 });
 
 test("the home and domain crumbs return from an item to the listing and domain", async () => {

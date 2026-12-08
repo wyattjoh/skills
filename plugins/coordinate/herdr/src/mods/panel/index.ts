@@ -292,8 +292,10 @@ export default class Panel extends View {
   rawDocs = new Map<string, string | null>();
   // Path events mark cached domain states stale; unrelated domains do not trigger a reload.
   dirtyDocs = new Set<string>();
-  // The domain focus last named, kept while a pane with no terminal (the panel) has focus.
+  // The domain focus last named in this space, kept while focus names none.
   followed: string | undefined;
+  // The space focus was last known to be in. Unknown focus leaves it alone.
+  space: string | undefined;
   // The domain opened from the listing or the trail, shown over the one focus names until
   // focus moves to another domain terminal. The Domains crumb clears it.
   picked: string | undefined;
@@ -536,7 +538,13 @@ export default class Panel extends View {
 
   // The domain focus names now.
   focusDomain(): string | undefined {
-    return targetDomain(focused(), terminals(), this.followed);
+    const focus = focused();
+    return targetDomain(focus, terminals(), this.movedSpace(focus) ? undefined : this.followed);
+  }
+
+  // Focus is known to be in a different space than before. The first space seen is no move.
+  movedSpace(focus: { space: string } | null): boolean {
+    return focus !== null && this.space !== undefined && focus.space !== this.space;
   }
 
   // The domain the panel should show now, or undefined for the listing.
@@ -545,16 +553,19 @@ export default class Panel extends View {
     return this.listed ? undefined : (this.picked ?? this.focusDomain());
   }
 
-  // Record where focus went: a focused domain terminal replaces a domain opened by hand.
+  // Record where focus went: another focused domain, or another space, replaces whatever was
+  // opened by hand.
   track() {
+    const focus = focused();
+    const moved = this.movedSpace(focus);
     const followed = this.focusDomain();
-    if (followed === this.followed) return;
+    this.space = focus?.space ?? this.space;
+    if (!moved && followed === this.followed) return;
     this.followed = followed;
     this.invalidateAnswerFlowMotion();
     this.answerFlow = undefined;
     this.page = undefined;
     this.selected = undefined;
-    if (followed === undefined) return;
     this.picked = undefined;
     this.listed = false;
   }

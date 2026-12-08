@@ -246,8 +246,8 @@ export type PanelModel = {
   // no lease or its terminal is not live here.
   openCoordinator: ((cx: Context) => void) | undefined;
   openDomain: (domain: string, cx: Context) => void;
-  // The domain the focused terminal or space names, shown in the toolbar, and what pressing it
-  // does: open that domain's page. Undefined when focus names none.
+  // The domain focus last named in the focused space, shown in the toolbar, and what pressing it
+  // does: open that domain's page. Undefined when none has been named there.
   current: string | undefined;
   openCurrent: (cx: Context) => void;
   // Whether a domain has a live coordinator: its lease names a terminal Herdr lists live here.
