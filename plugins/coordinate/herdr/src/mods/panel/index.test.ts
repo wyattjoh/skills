@@ -2368,6 +2368,123 @@ test("reads the state folder from the coordinate config", async () => {
   ]);
 });
 
+// Model topology is separate from core terminals, including hidden terminals.
+const topology = {
+  spaces: [] as { id: string; tabs: { id: string }[] }[],
+  panes: [] as { tab: string; terminal: string | null }[],
+};
+
+const useTopology = () => {
+  useRenderer({
+    herdr: { exec: watchAwareExec, spaces: () => topology.spaces, panes: () => topology.panes },
+  });
+};
+
+test("startup infers a domain across tabs and retains it through topology changes", async () => {
+  topology.spaces = [{ id: "s1", tabs: [{ id: "tab1" }, { id: "tab2" }] }];
+  topology.panes = [
+    { tab: "tab1", terminal: "plain" },
+    { tab: "tab2", terminal: "worker" },
+  ];
+  host.focused = { space: "s1", tab: "tab1", pane: "p1", terminal: "plain" };
+  host.terminals = [
+    { address: "plain", labels: {} },
+    { address: "worker", labels: { "fleet.domain": "alpha", "fleet.role": "delegate" } },
+  ];
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  useTopology();
+  const { ctx, render, view } = await mount();
+  expect(trail(render())).toBe("⌂ › alpha");
+  openDetail(view, "i1", ctx.cx);
+  topology.panes.push({ tab: "tab2", terminal: "other" });
+  host.terminals.push({ address: "other", labels: { "fleet.domain": "beta" } });
+  ctx.tick(1_000);
+  await settle();
+  expect(trail(render())).toBe("⌂ › alpha › i1");
+  host.terminals = [];
+  ctx.tick(1_000);
+  await settle();
+  expect(trail(render())).toBe("⌂ › alpha › i1");
+});
+
+test.each(["recover", "listing", "picked"])("delayed topology respects %s", async (choice) => {
+  topology.spaces = [{ id: "s1", tabs: [{ id: "tab1" }] }];
+  topology.panes = [
+    { tab: "tab1", terminal: "plain" },
+    { tab: "tab1", terminal: "worker" },
+  ];
+  host.focused = { space: "s1", tab: "tab1", pane: "p1", terminal: "plain" };
+  host.terminals = [{ address: "plain", labels: {} }];
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  host.files.set(`${STATE}/backlogs/beta.json`, JSON.stringify(betaBacklog()));
+  useTopology();
+  const { ctx, render } = await mount();
+  expect(trail(render())).toBe("⌂");
+  if (choice !== "recover") {
+    press(render(), "domain-beta", ctx.cx);
+    await settle();
+    if (choice === "listing") press(render(), "crumb-home", ctx.cx);
+  }
+  await settle();
+  host.terminals.push({ address: "worker", labels: { "fleet.domain": "alpha" } });
+  ctx.tick(1_000);
+  await settle();
+  expect(trail(render())).toBe(
+    choice === "recover" ? "⌂ › alpha" : choice === "picked" ? "⌂ › beta" : "⌂",
+  );
+  host.focused = { space: "s1", tab: "tab1", pane: "p2", terminal: "worker" };
+  ctx.tick(1_000);
+  await settle();
+  expect(trail(render())).toBe("⌂ › alpha");
+});
+
+test.each([
+  ["zero", []],
+  ["ambiguous", ["alpha", "beta"]],
+  ["deduplicated", ["alpha", "alpha"]],
+])("space membership %s selects the expected startup view", async (_name, domains) => {
+  topology.spaces = [{ id: "s1", tabs: [{ id: "tab1" }, { id: "tab2" }] }];
+  topology.panes = [
+    { tab: "tab1", terminal: "plain" },
+    ...domains.map((_, i) => ({ tab: "tab2", terminal: `worker${i}` })),
+  ];
+  host.focused = { space: "s1", tab: "tab1", pane: "p1", terminal: "plain" };
+  host.terminals = [
+    { address: "plain", labels: {} },
+    ...domains.map((domain, i) => ({ address: `worker${i}`, labels: { "fleet.domain": domain } })),
+  ];
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  useTopology();
+  const { render } = await mount();
+  expect(trail(render())).toBe(
+    domains.length === 2 && domains[0] === domains[1] ? "⌂ › alpha" : "⌂",
+  );
+});
+
+test("space change infers after reset while focused label wins over ambiguity", async () => {
+  const { ctx, render } = await mountTwoDomains();
+  topology.spaces = [{ id: "s2", tabs: [{ id: "t2" }, { id: "t3" }] }];
+  topology.panes = [
+    { tab: "t2", terminal: "plain" },
+    { tab: "t3", terminal: "worker" },
+  ];
+  host.terminals = [
+    { address: "plain", labels: {} },
+    { address: "worker", labels: { "fleet.domain": "beta" } },
+  ];
+  host.focused = { space: "s2", tab: "t2", pane: "p1", terminal: "plain" };
+  useTopology();
+  ctx.tick(1_000);
+  await settle();
+  expect(trail(render())).toBe("⌂ › beta");
+  host.terminals.push({ address: "other", labels: { "fleet.domain": "alpha" } });
+  topology.panes.push({ tab: "t3", terminal: "other" });
+  host.focused = { space: "s2", tab: "t3", pane: "p2", terminal: "other" };
+  ctx.tick(1_000);
+  await settle();
+  expect(trail(render())).toBe("⌂ › alpha");
+});
+
 // Focus a terminal in a space and tab, labelled with a domain or not at all.
 const focusAt = (space: string, tab: string, domain?: string) => {
   const address = `${space}-${tab}-${domain ?? "plain"}`;

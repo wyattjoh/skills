@@ -10,9 +10,11 @@ import {
   exec,
   focused,
   home,
+  panes,
   props,
   readTextFile,
   run,
+  spaces,
   terminals,
   theme,
   watchFolder,
@@ -99,6 +101,7 @@ import {
   stepScreen,
   targetDomain,
   focusLabel,
+  spaceDomain,
   trailOf,
   visitScreen,
 } from "./model.ts";
@@ -563,8 +566,14 @@ export default class Panel extends View {
   track(): boolean {
     const focus = focused();
     const moved = this.movedSpace(focus);
-    const label = focusLabel(focus, terminals());
-    const followed = this.focusDomain();
+    const allTerminals = terminals();
+    const label = focusLabel(focus, allTerminals);
+    const previous = moved ? undefined : this.followed;
+    const inferred =
+      previous === undefined && (moved || (!this.listed && this.picked === undefined))
+        ? spaceDomain(focus, spaces(), panes(), allTerminals)
+        : undefined;
+    const followed = label ?? previous ?? inferred;
     const arrived = typeof label === "string" && label !== this.label;
     const overridden = this.listed || (this.picked ?? followed) !== followed;
     this.space = focus?.space ?? this.space;

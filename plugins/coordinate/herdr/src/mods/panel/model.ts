@@ -512,6 +512,34 @@ export const focusLabel = (
 };
 
 /**
+ * Find the sole valid domain on terminal panes in the focused space. An unresolved pane makes
+ * the snapshot incomplete, so no domain is inferred until all pane terminals are available.
+ * @param focus Herdr's focused space.
+ * @param spaces Herdr's spaces and their tabs.
+ * @param panes Herdr's model panes across all tabs.
+ * @param terminals Herdr's core terminals.
+ * @returns The unique domain, or undefined when unknown, empty, or ambiguous.
+ */
+export const spaceDomain = (
+  focus: { space: string } | null,
+  spaces: readonly { id: string; tabs: readonly { id: string }[] }[],
+  panes: readonly { tab: string; terminal: string | null }[],
+  terminals: readonly Record<string, unknown>[],
+): string | undefined => {
+  const space = spaces.find((candidate) => candidate.id === focus?.space);
+  if (space === undefined) return undefined;
+  const tabs = new Set(space.tabs.map((tab) => tab.id));
+  const domains = new Set<string>();
+  for (const pane of panes) {
+    if (!tabs.has(pane.tab) || pane.terminal === null) continue;
+    const label = focusLabel({ terminal: pane.terminal }, terminals);
+    if (label === undefined) return undefined;
+    if (label !== null) domains.add(label);
+  }
+  return domains.size === 1 ? domains.values().next().value : undefined;
+};
+
+/**
  * The domain the panel follows. A focused terminal with a valid `fleet.domain` label decides.
  * Anything else (an unlabeled terminal, a pane with no terminal, no focus) keeps the domain
  * already followed. The caller drops `previous` when focus moves to another space.

@@ -5,6 +5,7 @@ import type { Backlog } from "../../lib/store.ts";
 import type { Finding } from "../../lib/store.ts";
 import {
   domainActivityAge,
+  spaceDomain,
   summarize,
   answerCommand,
   attentionCommand,
@@ -1626,4 +1627,54 @@ test("passes the hc the build baked to every CLI call, and nothing when none was
     delete scopeCli.COORDINATE_CLI;
     throw error;
   }
+});
+
+test("space domain joins exact pane membership across tabs and machines", () => {
+  const spaces = [
+    { id: "one/s1", tabs: [{ id: "one/t1" }, { id: "one/t2" }] },
+    { id: "two/s1", tabs: [{ id: "two/t1" }] },
+  ];
+  const panes = [
+    { tab: "one/t1", terminal: "one/plain" },
+    { tab: "one/t2", terminal: "one/a" },
+    { tab: "one/t2", terminal: "one/b" },
+    { tab: "one/t1", terminal: null },
+    { tab: "two/t1", terminal: "two/a" },
+  ];
+  const terminals = [
+    { address: "one/plain", labels: {} },
+    {
+      address: "one/a",
+      labels: { "fleet.domain": "alpha", "fleet.role": "delegate", "herdr.space": "wrong" },
+    },
+    { address: "one/b", labels: { "fleet.domain": "alpha" } },
+    { address: "two/a", labels: { "fleet.domain": "beta" } },
+    { address: "one/hidden", labels: { "fleet.domain": "beta" } },
+  ];
+  const infer = (ps = panes, ts = terminals) => spaceDomain({ space: "one/s1" }, spaces, ps, ts);
+  expect(infer()).toBe("alpha");
+  expect(
+    infer(
+      panes,
+      terminals.filter((terminal) => terminal.address !== "one/b"),
+    ),
+  ).toBeUndefined();
+  expect(
+    infer(
+      panes,
+      terminals.map((terminal) =>
+        terminal.address === "one/b"
+          ? { ...terminal, labels: { "fleet.domain": "beta" } }
+          : terminal,
+      ),
+    ),
+  ).toBeUndefined();
+  expect(
+    infer(
+      panes,
+      terminals.map((terminal) => ({ ...terminal, labels: { "fleet.domain": "Invalid Name" } })),
+    ),
+  ).toBeUndefined();
+  expect(spaceDomain(null, spaces, panes, terminals)).toBeUndefined();
+  expect(spaceDomain({ space: "missing" }, spaces, panes, terminals)).toBeUndefined();
 });
