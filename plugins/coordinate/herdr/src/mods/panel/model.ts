@@ -493,6 +493,25 @@ export const rankedOptions = (ask: Ask): RankedOption[] => {
 };
 
 /**
+ * What the focused terminal says about domains.
+ * @param focus Herdr's `focused()`.
+ * @param terminals Herdr's `terminals()`.
+ * @returns Its valid `fleet.domain` label, null for a terminal without one, or undefined when
+ *   there is no listed terminal to tell.
+ */
+export const focusLabel = (
+  focus: { terminal: string | null } | null,
+  terminals: readonly Record<string, unknown>[],
+): string | null | undefined => {
+  const address = focus?.terminal ?? null;
+  if (address === null) return undefined;
+  const terminal = terminals.find((candidate) => candidate.address === address);
+  if (terminal === undefined) return undefined;
+  const domain = isRecord(terminal.labels) ? terminal.labels[DOMAIN_LABEL] : undefined;
+  return typeof domain === "string" && DOMAIN_NAME.test(domain) ? domain : null;
+};
+
+/**
  * The domain the panel follows. A focused terminal with a valid `fleet.domain` label decides.
  * Anything else (an unlabeled terminal, a pane with no terminal, no focus) keeps the domain
  * already followed. The caller drops `previous` when focus moves to another space.
@@ -505,14 +524,7 @@ export const targetDomain = (
   focus: { terminal: string | null } | null,
   terminals: readonly Record<string, unknown>[],
   previous: string | undefined,
-): string | undefined => {
-  const address = focus?.terminal ?? null;
-  if (address === null) return previous;
-  const labels = terminals.find((terminal) => terminal.address === address)?.labels;
-  if (!isRecord(labels)) return previous;
-  const domain = labels[DOMAIN_LABEL];
-  return typeof domain === "string" && DOMAIN_NAME.test(domain) ? domain : previous;
-};
+): string | undefined => focusLabel(focus, terminals) ?? previous;
 
 /**
  * Where the coordinate config file lives (the CLI's default; mods see no environment).

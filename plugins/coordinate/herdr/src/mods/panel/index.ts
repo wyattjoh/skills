@@ -98,6 +98,7 @@ import {
   summarize,
   stepScreen,
   targetDomain,
+  focusLabel,
   trailOf,
   visitScreen,
 } from "./model.ts";
@@ -294,6 +295,9 @@ export default class Panel extends View {
   dirtyDocs = new Set<string>();
   // The domain focus last named in this space, kept while focus names none.
   followed: string | undefined;
+  // What the last focused terminal said: its domain, or null for none. A pane with no terminal
+  // leaves it alone, so clicking the panel is not leaving a domain terminal.
+  label: string | null | undefined;
   // The space focus was last known to be in. Unknown focus leaves it alone.
   space: string | undefined;
   // The domain opened from the listing or the trail, shown over the one focus names until
@@ -553,14 +557,19 @@ export default class Panel extends View {
     return this.listed ? undefined : (this.picked ?? this.focusDomain());
   }
 
-  // Record where focus went: another focused domain, or another space, replaces whatever was
-  // opened by hand.
-  track() {
+  // Record where focus went: another space, another focused domain, or arriving at a domain
+  // terminal while something else was opened by hand, replaces what is shown. Returns whether
+  // it did.
+  track(): boolean {
     const focus = focused();
     const moved = this.movedSpace(focus);
+    const label = focusLabel(focus, terminals());
     const followed = this.focusDomain();
+    const arrived = typeof label === "string" && label !== this.label;
+    const overridden = this.listed || (this.picked ?? followed) !== followed;
     this.space = focus?.space ?? this.space;
-    if (!moved && followed === this.followed) return;
+    if (moved || label !== undefined) this.label = label;
+    if (!moved && followed === this.followed && !(arrived && overridden)) return false;
     this.followed = followed;
     this.invalidateAnswerFlowMotion();
     this.answerFlow = undefined;
@@ -568,6 +577,7 @@ export default class Panel extends View {
     this.selected = undefined;
     this.picked = undefined;
     this.listed = false;
+    return true;
   }
 
   // Files-backed snapshots refresh in-process every 30 seconds and fall back to the CLI every
@@ -718,7 +728,8 @@ export default class Panel extends View {
 
   // Load again only when focus moved to another domain.
   follow(cx: AsyncContext) {
-    this.track();
+    // A dropped screen needs a redraw even when the domain, and so the document, stays.
+    if (this.track()) cx.notify();
     if (this.target() !== this.domain) {
       this.load(cx);
       return;
@@ -846,7 +857,7 @@ export default class Panel extends View {
 
   load(cx: Context, refresh = false) {
     const generation = ++this.generation;
-    this.track();
+    if (this.track()) cx.notify();
     const domain = this.target();
     if (domain !== this.paginationDomain) {
       this.paginationDomain = domain;

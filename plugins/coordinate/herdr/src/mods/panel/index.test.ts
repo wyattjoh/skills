@@ -2462,6 +2462,53 @@ test("the first space seen after startup without focus resets nothing", async ()
   expect(trail(render())).toBe("⌂ › alpha");
 });
 
+test.each([
+  ["another domain", "domain-beta"],
+  ["the listing", undefined],
+])("refocusing alpha after an unlabeled terminal replaces %s opened by hand", async (_n, row) => {
+  const { ctx, render, follow } = await mountTwoDomains();
+  focusAt("s1", "tab2");
+  await follow();
+  press(render(), "crumb-home", ctx.cx);
+  await settle();
+  if (row !== undefined) press(render(), row, ctx.cx);
+  await settle();
+  const picked = trail(render());
+  expect(picked).toBe(row === undefined ? "⌂" : "⌂ › beta");
+  expect(trail(await follow())).toBe(picked);
+  focusAt("s1", "tab1", "alpha");
+  expect(trail(await follow())).toBe("⌂ › alpha");
+});
+
+test("returning to alpha from an unlabeled terminal keeps alpha's open item", async () => {
+  const { ctx, view, follow } = await mountTwoDomains();
+  openDetail(view, "i1", ctx.cx);
+  focusAt("s1", "tab2");
+  await follow();
+  focusAt("s1", "tab1", "alpha");
+  expect(trail(await follow())).toBe("⌂ › alpha › i1");
+});
+
+test.each([
+  ["item detail", true],
+  ["answer flow", false],
+])("moving between alpha spaces notifies after dropping the %s", async (_name, detail) => {
+  focusDomain("alpha");
+  host.terminals = [...host.terminals, { ...(host.terminals[0] as object), address: "t2" }];
+  host.files.set(DOC, JSON.stringify(everyStatus()));
+  const { ctx, view, render } = await mount();
+  if (detail) openDetail(view, "i1", ctx.cx);
+  else press(render(), "item-i1", ctx.cx);
+  await settle();
+  ctx.tick(1_000);
+  await settle();
+  const before = ctx.notified;
+  host.focused = { space: "s2", tab: "tab1", pane: "p1", terminal: "t2" };
+  ctx.tick(1_000);
+  await settle();
+  expect([ctx.notified - before, trail(render())]).toEqual([1, "⌂ › alpha"]);
+});
+
 // A focused terminal with no fleet.domain label.
 const focusPlain = () => {
   host.terminals = [{ address: "t9", state: "live", labels: {} }];
