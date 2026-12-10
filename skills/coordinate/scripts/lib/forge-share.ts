@@ -17,7 +17,11 @@ import {
 
 /** The longest a watcher waits for another watcher's batch before it batches for itself. */
 export const SHARE_LOCK_WAIT_MS = 5_000;
-/** A lock older than this is abandoned: a batch request times out well before. */
+/**
+ * A lock whose holder cannot be inspected (another host, or no pid) and is older than this is
+ * abandoned. A same-host holder whose pid is alive is never stale: a batch runs in sequential
+ * chunks, each with its own timeout, so it can outlast any fixed age.
+ */
 const STALE_LOCK_MS = 2 * 60_000;
 /** An unreadable lock owner is given this long to finish writing it before the lock is stale. */
 const OWNERLESS_MS = 10_000;
@@ -98,24 +102,63 @@ const covering = (
 
 type Lock = { path: string; token: string };
 
-const isStale = async (path: string): Promise<boolean> => {
+const ownerToken = async (path: string): Promise<string | undefined> => {
+  try {
+    const owner = JSON.parse(await readFile(join(path, "owner.json"), "utf8")) as {
+      token?: unknown;
+    };
+    return typeof owner.token === "string" ? owner.token : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The owner token of a lock judged stale (undefined for an ownerless one), or "live" when it is not. */
+const judgeStale = async (path: string): Promise<string | undefined | "live"> => {
   try {
     const owner = JSON.parse(await readFile(join(path, "owner.json"), "utf8")) as {
       pid?: unknown;
       hostname?: unknown;
+      token?: unknown;
     };
+    const token = typeof owner.token === "string" ? owner.token : undefined;
     if (owner.hostname === hostname() && typeof owner.pid === "number" && owner.pid > 0) {
       try {
         process.kill(owner.pid, 0);
+        // A live holder on this host keeps the lock however old it is.
+        return "live";
       } catch (error) {
-        if (hasCode(error, "ESRCH")) return true;
+        if (hasCode(error, "ESRCH")) return token;
+        return "live";
       }
     }
+    return Date.now() - (await stat(path)).mtimeMs >= STALE_LOCK_MS ? token : "live";
   } catch {
     const age = Date.now() - (await stat(path)).mtimeMs;
-    return age >= OWNERLESS_MS;
+    return age >= OWNERLESS_MS ? undefined : "live";
   }
-  return Date.now() - (await stat(path)).mtimeMs >= STALE_LOCK_MS;
+};
+
+/**
+ * Discard a lock judged stale, confirming what is discarded: it is moved aside, and when its owner
+ * token is not the one judged stale (another watcher took the path in between) it is moved back,
+ * or dropped when a third watcher has taken the path since.
+ * @param path Lock directory.
+ * @param judged The owner token judged stale, or undefined for an ownerless lock.
+ * @returns Whether the stale lock was discarded.
+ */
+export const discardJudgedLock = async (
+  path: string,
+  judged: string | undefined,
+): Promise<boolean> => {
+  const aside = `${path}.abandoned-${randomUUID()}`;
+  await rename(path, aside);
+  if ((await ownerToken(aside)) !== judged) {
+    await rename(aside, path).catch(() => rm(aside, { recursive: true, force: true }));
+    return false;
+  }
+  await rm(aside, { recursive: true, force: true });
+  return true;
 };
 
 /**
@@ -142,11 +185,8 @@ const takeLock = async (path: string, waitMs: number): Promise<Lock | undefined>
         if (!hasCode(error, "EEXIST")) return undefined;
       }
       try {
-        if (await isStale(path)) {
-          const aside = `${path}.abandoned-${randomUUID()}`;
-          await rename(path, aside);
-          await rm(aside, { recursive: true, force: true });
-        }
+        const judged = await judgeStale(path);
+        if (judged !== "live") await discardJudgedLock(path, judged);
       } catch {
         // Released or taken over meanwhile: look again.
       }
