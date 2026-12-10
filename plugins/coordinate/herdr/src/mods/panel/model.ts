@@ -2848,30 +2848,51 @@ const spanText = (ms: number): string => {
   return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 };
 
+/** The pace reason of an item idle for an hour, which the panel shows as a snooze icon. */
+const IDLE_REASON = "idle item (hourly)";
+
 /**
- * A subscription's watch state as one muted line, computed from absolute times so it stays
- * current at each render: "checked 4m ago · next in 11m", "due now" once the time has passed,
- * then the pace reason (the plain "watching" is left out).
+ * A subscription's watch state, computed from absolute times so it stays current at each render.
+ * `text` is the compact line shown on the PR's row ("4m ago · next 11m", "due now" once the time
+ * has passed, then the pace reason; the plain "watching" and the idle reason are left out, the
+ * latter shown as `idle`), and `full` the whole sentence for the hover ("checked 4m ago · next in
+ * 11m · quiet").
  * @param watch The PR's watch state.
  * @param now Epoch milliseconds.
  * @returns The line, or undefined when there is nothing to show.
  */
-export const prWatchText = (watch: PrWatch | undefined, now: number): string | undefined => {
+export const prWatchLine = (
+  watch: PrWatch | undefined,
+  now: number,
+): { text: string; full: string; idle: boolean } | undefined => {
   if (watch === undefined) return undefined;
-  const parts = [
-    ...(watch.checkedAt === undefined
-      ? []
-      : [
-          now - watch.checkedAt < 60_000
-            ? "checked just now"
-            : `checked ${spanText(now - watch.checkedAt)} ago`,
-        ]),
-    ...(watch.nextAt === undefined
-      ? []
-      : [watch.nextAt <= now ? "due now" : `next in ${spanText(watch.nextAt - now)}`]),
-    ...(watch.reason === undefined || watch.reason === "watching" ? [] : [watch.reason]),
+  const idle = watch.reason === IDLE_REASON;
+  const reason = watch.reason === undefined || watch.reason === "watching" ? [] : [watch.reason];
+  const checked =
+    watch.checkedAt === undefined
+      ? undefined
+      : now - watch.checkedAt < 60_000
+        ? "just now"
+        : `${spanText(now - watch.checkedAt)} ago`;
+  const next =
+    watch.nextAt === undefined
+      ? undefined
+      : watch.nextAt <= now
+        ? "due now"
+        : spanText(watch.nextAt - now);
+  const compact = [
+    ...(checked === undefined ? [] : [checked]),
+    ...(next === undefined ? [] : [next === "due now" ? next : `next ${next}`]),
+    ...(idle ? [] : reason),
   ];
-  return parts.length === 0 ? undefined : parts.join(" · ");
+  const full = [
+    ...(checked === undefined ? [] : [`checked ${checked}`]),
+    ...(next === undefined ? [] : [next === "due now" ? next : `next in ${next}`]),
+    ...reason,
+  ];
+  return full.length === 0
+    ? undefined
+    : { text: compact.join(" · "), full: full.join(" · "), idle };
 };
 
 const PR_REF = /^([^/\s]+)\/([^/\s]+)\/([^/\s#]+)#(\d+)$/;

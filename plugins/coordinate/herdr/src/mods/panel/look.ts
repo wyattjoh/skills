@@ -182,6 +182,12 @@ export const HOUSE_ICON = BUNDLED_ICONS.house;
 export const PENCIL_ICON = BUNDLED_ICONS.pencil;
 
 /**
+ * Lucide's moon, shipped by this mod's own `assets/moon.svg` (herdr-ui and Herdr have no sleep
+ * icon): a snoozed PR subscription on the hourly idle cap.
+ */
+export const SNOOZE_ICON = "mods/coordinate-panel/moon.svg";
+
+/**
  * The answer queue's approximated vertical-carousel geometry and motion.
  */
 export const ANSWER_CAROUSEL = {

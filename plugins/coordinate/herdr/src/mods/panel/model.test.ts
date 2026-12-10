@@ -64,7 +64,7 @@ import {
   itemPrLinks,
   prListCommand,
   prListOutput,
-  prWatchText,
+  prWatchLine,
   prUrl,
   linkIds,
   linkProse,
@@ -1814,12 +1814,33 @@ test("prListOutput carries the watch state, and prWatchText renders it from abso
     reason: "pending checks",
   });
   const at = (minutes: number) => Date.parse(checked) + minutes * 60_000;
-  expect(prWatchText(watch, at(4))).toBe("checked 4m ago · next in 11m · pending checks");
-  expect(prWatchText(watch, at(0))).toBe("checked just now · next in 15m · pending checks");
-  expect(prWatchText(watch, at(20))).toBe("checked 20m ago · due now · pending checks");
-  expect(prWatchText({ checkedAt: at(0), reason: "not polled: merged" }, at(130))).toBe(
-    "checked 2h ago · not polled: merged",
-  );
-  expect(prWatchText({ reason: "watching" }, at(0))).toBe(undefined);
-  expect(prWatchText(undefined, at(0))).toBe(undefined);
+  expect(prWatchLine(watch, at(4))).toEqual({
+    text: "4m ago · next 11m · pending checks",
+    full: "checked 4m ago · next in 11m · pending checks",
+    idle: false,
+  });
+  expect(prWatchLine(watch, at(0))).toEqual({
+    text: "just now · next 15m · pending checks",
+    full: "checked just now · next in 15m · pending checks",
+    idle: false,
+  });
+  expect(prWatchLine(watch, at(20))).toEqual({
+    text: "20m ago · due now · pending checks",
+    full: "checked 20m ago · due now · pending checks",
+    idle: false,
+  });
+  expect(prWatchLine({ checkedAt: at(0), reason: "not polled: merged" }, at(130))).toEqual({
+    text: "2h ago · not polled: merged",
+    full: "checked 2h ago · not polled: merged",
+    idle: false,
+  });
+  expect(
+    prWatchLine({ checkedAt: at(0), nextAt: at(60), reason: "idle item (hourly)" }, at(4)),
+  ).toEqual({
+    text: "4m ago · next 56m",
+    full: "checked 4m ago · next in 56m · idle item (hourly)",
+    idle: true,
+  });
+  expect(prWatchLine({ reason: "watching" }, at(0))).toBe(undefined);
+  expect(prWatchLine(undefined, at(0))).toBe(undefined);
 });

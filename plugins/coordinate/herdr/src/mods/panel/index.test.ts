@@ -7845,7 +7845,7 @@ test("lists the domain's PR subscriptions on the Subscriptions page with their l
   expect(text(get(root, "subscription-github.com/a/b#8"))).toBe("a/b#8 Manual Items: none");
 });
 
-test("shows each subscription's last and next check on the Subscriptions page", async () => {
+test("shows each subscription's last and next check on its row, with a snooze icon when idle", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withPrLinks()));
   const now = Date.now();
@@ -7862,17 +7862,23 @@ test("shows each subscription's last and next check on the Subscriptions page", 
       {
         pr: "github.com/a/b#8",
         status: { state: "merged", url: "u" },
-        paceReason: "not yet checked",
+        lastCheckedAt: new Date(now - 30 * 60_000).toISOString(),
+        nextCheckAt: new Date(now + 30 * 60_000 + 5_000).toISOString(),
+        paceReason: "idle item (hourly)",
       },
     ]),
   );
   const { ctx, render } = await mount();
   openPage(render(), "subscriptions", ctx.cx);
   const root = render();
-  expect(text(get(root, "subscription-watch-github.com/a/b#7"))).toBe(
-    "checked 4m ago · next in 11m · quiet",
+  expect(text(get(root, "subscription-watch-github.com/a/b#7"))).toBe("4m ago · next 11m · quiet");
+  expect((get(root, "subscription-watch-github.com/a/b#7").nodes[0] as Node).styles.asset).toBe(
+    undefined,
   );
-  expect(text(get(root, "subscription-watch-github.com/a/b#8"))).toBe("not yet checked");
+  expect(text(get(root, "subscription-watch-github.com/a/b#8"))).toBe("30m ago · next 30m");
+  expect((get(root, "subscription-watch-github.com/a/b#8").nodes[0] as Node).styles.asset).toBe(
+    "mods/coordinate-panel/moon.svg",
+  );
 });
 
 test("opens a subscribed PR from the Subscriptions page: the status URL when known, else derived", async () => {

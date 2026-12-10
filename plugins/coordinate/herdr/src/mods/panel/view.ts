@@ -85,6 +85,7 @@ import {
   FINDING_TITLE_MAX_LINES,
   HOUSE_ICON,
   PENCIL_ICON,
+  SNOOZE_ICON,
   PROMOTED_TONE,
   QUEUED_TONE,
   STARTING_TONE,
@@ -100,7 +101,7 @@ import {
   RETRO_STATUS_LABELS,
   RETROS_LABEL,
   SUBSCRIPTIONS_LABEL,
-  prWatchText,
+  prWatchLine,
   subscriptionList,
   type SubscriptionRow,
   retroList,
@@ -3091,21 +3092,40 @@ const subscriptionRow = (
   model: PanelModel,
   first: boolean,
 ): Element => {
-  const watch = prWatchText(model.prStatuses.get(row.pr.toLowerCase())?.watch, Date.now());
+  const watch = prWatchLine(model.prStatuses.get(row.pr.toLowerCase())?.watch, Date.now());
   return detailRow(t, `subscription-${row.pr}`)
     .when(first, (el) => el.border_t(0))
     .child(
       h_flex()
         .gap(CARD.rowGap)
+        .items_center()
         .child(
-          div()
-            .flex_none()
-            .child(refChip(t, model.links, { id: `subscription-pr-${row.pr}`, token: row.pr })),
+          h_flex()
+            .flex_1()
+            .min_w_0()
+            .gap(CARD.rowGap)
+            .items_center()
+            .child(
+              div()
+                .min_w_0()
+                .child(refChip(t, model.links, { id: `subscription-pr-${row.pr}`, token: row.pr })),
+            )
+            .child(rowNote(t, row.linked ? "Linked" : "Manual")),
         )
-        .child(rowNote(t, row.linked ? "Linked" : "Manual")),
-    )
-    .when(watch !== undefined, (el) =>
-      el.child(rowNote(t, watch ?? "").id(`subscription-watch-${row.pr}`)),
+        .when(watch !== undefined, (el) =>
+          el.child(
+            h_flex()
+              .id(`subscription-watch-${row.pr}`)
+              .flex_none()
+              .gap(4)
+              .items_center()
+              .tooltip(watch?.full ?? "")
+              .when(watch?.idle === true, (snoozed) =>
+                snoozed.child(svg(SNOOZE_ICON).size(14).flex_none().text_color(t.dim)),
+              )
+              .child(rowNote(t, watch?.text ?? "")),
+          ),
+        ),
     )
     .child(
       div().child(
