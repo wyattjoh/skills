@@ -301,6 +301,50 @@ describe("coordinate state migrate", () => {
     }),
   );
 
+  it.effect("refuses when an ended record changes between the first read and the lock", () =>
+    Effect.gen(function* () {
+      const box = sandbox();
+      expect((yield* box.run(["start", "app"])).exit).toBe(0);
+      mkdirSync(join(box.state, "ended"), { recursive: true });
+      const ended = join(box.state, "ended", "s-1.json");
+      const lock = join(box.state, "ended", "s-1.lock");
+      writeFileSync(ended, `${JSON.stringify(ENDED, null, 1)}\n`);
+      const calls = join(box.state, "bin", "calls.log");
+      const listings = () =>
+        readFileSync(calls, "utf8")
+          .split("\n")
+          .filter((line) => line.startsWith("ls")).length;
+      const before = listings();
+      // A live writer holds the ended record's lock, so the migrate waits on it after its first read.
+      mkdirSync(lock);
+      writeFileSync(
+        join(lock, "owner.json"),
+        JSON.stringify({
+          pid: process.pid,
+          token: randomUUID(),
+          hostname: hostname(),
+          createdAt: new Date().toISOString(),
+        }),
+      );
+      const interfere = Effect.promise(async () => {
+        const deadline = Date.now() + 10_000;
+        while (listings() === before && Date.now() < deadline)
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        writeFileSync(ended, `${JSON.stringify({ ...ENDED, changedByWriter: true }, null, 1)}\n`);
+        rmSync(lock, { recursive: true });
+      });
+      const [result] = yield* Effect.all(
+        [box.run(["state", "migrate", "--to", "herdr-doc"]), interfere],
+        { concurrency: "unbounded" },
+      );
+      expect([result.exit, result.stdout, result.stderr]).toEqual([
+        1,
+        "",
+        `refused: ${ended} changed while migrating, so nothing was copied and the source was left in place; migrate again\n`,
+      ]);
+    }),
+  );
+
   it.effect("refuses when the backlog changes between the first read and the lock", () =>
     Effect.gen(function* () {
       const box = sandbox();

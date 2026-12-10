@@ -252,7 +252,12 @@ export const migrateState = Effect.fn("migrateState")(function* (
 
   // The files side's lock directories are held throughout, so no files writer slips in between.
   const present = new Set<StateKey>();
-  const locked = [...domains.map(keys.backlog), ...domains.map(keys.queue), keys.policy()];
+  const locked = [
+    ...domains.map(keys.backlog),
+    ...domains.map(keys.queue),
+    keys.policy(),
+    ...documents.map(({ key }) => key).filter((key) => key.kind === "ended"),
+  ];
   const copied = yield* files.exclusive(locked, (session) =>
     Effect.gen(function* () {
       const targetSession: StoreSession = to === "files" ? session : target;
