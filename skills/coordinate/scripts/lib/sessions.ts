@@ -10,7 +10,7 @@ import {
   writeEnded,
 } from "./fleet.ts";
 import { stateStore } from "./state.ts";
-import { BacklogError, keys, runCommand } from "./state-store.ts";
+import { BacklogError, keys, runCommand, type StoreUnreadable } from "./state-store.ts";
 
 /**
  * Why a retro is due: a problem verdict, two or more resumes, or the domain's fifth eligible settled delegate.
@@ -99,22 +99,46 @@ export const markRetroSession = Effect.fn("markRetroSession")(function* (
   return yield* changeSession(stateDir, session, (state) => ({ ...state, isRetro: true }));
 });
 
-const decodeSession = (session: string, value: unknown): SessionState =>
-  Option.getOrElse(Schema.decodeUnknownOption(SessionStateSchema)(value), () => ({
-    session,
-    resumes: 0,
-    verdict: null,
-  }));
+/**
+ * A session with no file is new and reads as defaults; a stored value that does not decode is
+ * reported, never reset.
+ */
+const decodeSession = (
+  session: string,
+  value: unknown,
+  location: string,
+): Effect.Effect<SessionState, BacklogError> => {
+  if (value === null) return Effect.succeed({ session, resumes: 0, verdict: null });
+  const decoded = Schema.decodeUnknownOption(SessionStateSchema)(value);
+  if (Option.isSome(decoded)) return Effect.succeed(decoded.value);
+  return Effect.fail(
+    new BacklogError({
+      path: location,
+      message: `session state does not match its schema: ${location}; fix or remove the file`,
+    }),
+  );
+};
+
+const unreadable = (error: StoreUnreadable) =>
+  new BacklogError({
+    path: error.location,
+    message: `session state is unreadable: ${error.location} (${error.message}); fix or remove the file`,
+  });
 
 /**
- * One session's state; a session never verified or resumed reads as zero resumes and no verdict.
+ * One session's state; a session never verified or resumed (no file) reads as zero resumes and no
+ * verdict. A file that is unreadable or does not match the schema fails, so it is reported and a
+ * later write cannot silently reset its resumes and verdict.
  * @param stateDir State dir.
  * @param session Session id.
  * @returns Its state.
  */
 export const readSession = Effect.fn("readSession")(function* (stateDir: string, session: string) {
-  const stored = yield* stateStore(stateDir).read(keys.session(session)).pipe(Effect.option);
-  return decodeSession(session, Option.isSome(stored) ? stored.value.value : null);
+  const store = stateStore(stateDir);
+  const stored = yield* store
+    .read(keys.session(session))
+    .pipe(Effect.catchTag("StoreUnreadable", (error) => Effect.fail(unreadable(error))));
+  return yield* decodeSession(session, stored.value, store.location(keys.session(session)));
 });
 
 /**
@@ -124,22 +148,19 @@ const changeSession = (
   stateDir: string,
   session: string,
   update: (state: SessionState) => SessionState,
-) =>
-  runCommand(
-    stateStore(stateDir),
-    keys.session(session),
-    (current) => {
-      const next = update(decodeSession(session, current.value));
-      return Effect.succeed({ write: true as const, next, value: next });
-    },
-    { replaceUnreadable: true },
-  ).pipe(
-    Effect.mapError((error) =>
-      error._tag === "StoreUnreadable"
-        ? new BacklogError({ path: error.location, message: error.message })
-        : error,
+) => {
+  const store = stateStore(stateDir);
+  return runCommand(store, keys.session(session), (current) =>
+    decodeSession(session, current.value, store.location(keys.session(session))).pipe(
+      Effect.map((state) => {
+        const next = update(state);
+        return { write: true as const, next, value: next };
+      }),
     ),
+  ).pipe(
+    Effect.mapError((error) => (error._tag === "StoreUnreadable" ? unreadable(error) : error)),
   );
+};
 
 /**
  * Count one more resume of a session.

@@ -560,6 +560,7 @@ const sampleRetros = Effect.fn("sampleRetros")(function* (
   let count = settled;
   const marks: SettleMark[] = [];
   const sampled: WatchEventData[] = [];
+  const warnings: WatchEventData[] = [];
   for (const event of events) {
     const address = event.attrs.address ?? "";
     const terminal =
@@ -571,7 +572,23 @@ const sampleRetros = Effect.fn("sampleRetros")(function* (
       sampled.push(event);
       continue;
     }
-    const state = yield* readSession(stateDir, session);
+    const state = yield* readSession(stateDir, session).pipe(
+      Effect.catchTag("BacklogError", (error) =>
+        Effect.succeed(
+          watchEvent(
+            "session-unreadable",
+            { session },
+            "a delegate's session state could not be read, so its settle is not counted toward a retro; fix or remove the file",
+            { error: error.message },
+          ),
+        ),
+      ),
+    );
+    if ("kind" in state) {
+      warnings.push(state);
+      sampled.push(event);
+      continue;
+    }
     if (state.isRetro === true) {
       sampled.push(event);
       continue;
@@ -601,7 +618,7 @@ const sampleRetros = Effect.fn("sampleRetros")(function* (
           },
     );
   }
-  return { events: sampled, settled: count, marks };
+  return { events: sampled, settled: count, marks, warnings };
 });
 
 const CLOSED: ReadonlySet<Item["status"]> = new Set(["done", "dismissed"]);
@@ -2322,7 +2339,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         snapshot.settled = sampled.settled;
         marks = sampled.marks;
         if (events.some((event) => event.kind === "settled")) sampled.events.push(statusBeat(seen));
-        lines.push(...sampled.events);
+        lines.push(...sampled.events, ...sampled.warnings);
         snapshot.delegates = seen;
         const drained = yield* drainOutboxes(config, options.domain, {
           delegates: seen,

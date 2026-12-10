@@ -3934,10 +3934,23 @@ const retroDomain = (settled?: number) =>
           }),
           fake.layer,
         );
-        return emitted.map(eventText).filter((line) => line.includes('kind="settled"'));
+        return emitted
+          .map(eventText)
+          .filter(
+            (line) => line.includes('kind="settled"') || line.includes('kind="session-unreadable"'),
+          );
       });
     return { state, session, readSessionFile, settle };
   });
+
+const parseMessage = (() => {
+  try {
+    JSON.parse("{");
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return "";
+})();
 
 describe("watch retro sampling", () => {
   it.live("marks a settle due for a problem verdict and records the retro marker", () =>
@@ -3955,6 +3968,21 @@ describe("watch retro sampling", () => {
         reason: "problem",
         at: "2026-11-20T10:00:00.000Z",
       });
+    }),
+  );
+
+  it.live("reports a corrupt session file instead of resetting it", () =>
+    Effect.gen(function* () {
+      const { state, settle } = yield* retroDomain();
+      mkdirSync(join(state, "sessions"), { recursive: true });
+      const path = join(state, "sessions", "s-1.json");
+      writeFileSync(path, "{");
+      const lines = yield* settle(fixA(3), "2026-11-20T10:00:00.000Z");
+      expect(lines.map((line) => line.replace(/\s+/g, " "))).toEqual([
+        settledLine("fix-a", "t2"),
+        `<event kind="session-unreadable" session="s-1"><error>session state is unreadable: ${path} (${parseMessage}); fix or remove the file</error>a delegate's session state could not be read, so its settle is not counted toward a retro; fix or remove the file</event>`,
+      ]);
+      expect(readFileSync(path, "utf8")).toBe("{");
     }),
   );
 

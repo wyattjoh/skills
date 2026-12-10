@@ -1859,6 +1859,8 @@ export const resumeDelegate = Effect.fn("resumeDelegate")(function* (
       message: `no ended record for ${name} in ${dirname(stateStore(config.stateDir).location(keys.ended(name)))}`,
     });
   const { record } = found;
+  // Fail on a corrupt session file before anything is launched, not when the resume is counted.
+  yield* readSession(config.stateDir, record.session);
   const harness = harnessOf(record.program ?? "claude");
   if (!harness)
     return yield* new Refused({

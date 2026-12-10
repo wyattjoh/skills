@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { resolveConfig } from "./config.ts";
 import { tempDir } from "./fixture.ts";
 import { readEnded, removeEnded, writeEnded } from "./fleet.ts";
-import { countResume, markSettled } from "./sessions.ts";
+import { countResume, markSettled, readSession } from "./sessions.ts";
 import { lastLint, markLint } from "./wiki.ts";
 import { filesPath, filesStore } from "./state-files.ts";
 import { storeConformance } from "./state-store-conformance.ts";
@@ -151,16 +151,39 @@ describe("files store over a corrupt file", () => {
     }),
   );
 
-  it.effect("a session state starts fresh over a truncated one", () =>
+  it.effect("a truncated session state is reported and left in place", () =>
     Effect.gen(function* () {
       const { stateDir, path } = corrupt(keys.session("s-1"));
-      yield* countResume(stateDir, "s-1");
-      yield* markSettled(stateDir, "s-1", undefined);
-      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+      const messages = [
+        (yield* Effect.flip(readSession(stateDir, "s-1"))).message,
+        (yield* Effect.flip(countResume(stateDir, "s-1"))).message,
+        (yield* Effect.flip(markSettled(stateDir, "s-1", undefined))).message,
+      ];
+      expect(
+        messages.map((text) => text.startsWith(`session state is unreadable: ${path} (`)),
+      ).toEqual([true, true, true]);
+      expect(readFileSync(path, "utf8")).toBe("{");
+    }),
+  );
+
+  it.effect("a schema-invalid session state is reported and left in place", () =>
+    Effect.gen(function* () {
+      const { stateDir, path } = corrupt(keys.session("s-1"));
+      writeFileSync(path, '{"session":"s-1","resumes":"many","verdict":null}');
+      expect((yield* Effect.flip(countResume(stateDir, "s-1"))).message).toBe(
+        `session state does not match its schema: ${path}; fix or remove the file`,
+      );
+      expect(readFileSync(path, "utf8")).toBe('{"session":"s-1","resumes":"many","verdict":null}');
+    }),
+  );
+
+  it.effect("an absent session state reads as defaults", () =>
+    Effect.gen(function* () {
+      const stateDir = tempDir("coordinate-store-");
+      expect(yield* readSession(stateDir, "s-1")).toEqual({
         session: "s-1",
-        resumes: 1,
+        resumes: 0,
         verdict: null,
-        counted: true,
       });
     }),
   );
