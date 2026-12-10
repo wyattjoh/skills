@@ -7865,6 +7865,24 @@ test("opens a subscribed PR from the Subscriptions page: the status URL when kno
   expect(opened).toEqual(["https://x.test/p7", "https://github.com/a/b/pull/8"]);
 });
 
+test("opens an item's PR from its Details with the status URL when known", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  watchData.set(
+    "prs:alpha",
+    JSON.stringify([
+      { pr: "github.com/a/b#7", status: { state: "open", url: "https://x.test/p7" } },
+    ]),
+  );
+  const { ctx, render, view } = await mount();
+  const opened: string[] = [];
+  Object.assign(ctx.cx, { open_url: (url: string) => opened.push(url) });
+  openDetail(view, "i1", ctx.cx);
+  expect(markdownOf(render(), "fact-prs-0")).toBe("[github\\.com\\/a\\/b\\#7](https://x.test/p7)");
+  clickLink(render(), "fact-prs-0", "https://x.test/p7", ctx.cx);
+  expect(opened).toEqual(["https://x.test/p7"]);
+});
+
 test("shows None on the Subscriptions page of a domain with no subscriptions", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withQueue()));
