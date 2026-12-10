@@ -1702,6 +1702,9 @@ export type WatchOptions = {
   render?: (view: WatchView) => void;
 };
 
+// Failed lease renewals (one try a minute) before the watcher warns, well inside the lease TTL.
+const LEASE_RENEW_WARN_AFTER = 2;
+
 // Keep a watcher alive through a Herdr restart without retrying more than once per minute.
 const MAX_RETRY_DELAY_MS = 60_000;
 
@@ -1907,6 +1910,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     let fleetMachine: string | undefined;
     let lastLeaseRead = Number.NEGATIVE_INFINITY;
     let leaseFailures = 0;
+    // Consecutive failed renewals of the owner's coordinator lease; one warning per outage.
+    let renewFailures = 0;
     // Each domain's backlog digest as of the manager's last wake about it, and each coordinator's tab.
     const fleetDigests = new Map<string, BacklogDigest>();
     const fleetTabs = new Map<string, string>();
@@ -2325,14 +2330,38 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         snapshot.remoteOutboxes = drained.cursors;
         lines.push(...drained.events);
       }
-      if (options.owner !== undefined)
-        lastLease = yield* renewWatchedLease(
+      if (options.owner !== undefined) {
+        const renewal = yield* renewWatchedLease(
           config,
           options.domain,
           options.owner,
           clock(),
           lastLease,
         );
+        lastLease = renewal.at;
+        if (renewal.outcome === "lost") {
+          // Another coordinator holds the lease, so this watcher no longer serves its owner.
+          const notice = `watcher stale: coordinator lease for ${options.domain} is held by ${renewal.holder.address} on ${renewal.holder.machine}; run coordinate watch --arm to restart it`;
+          yield* markStale(config.stateDir, options.domain, pid);
+          if (options.follow) {
+            yield* Effect.promise(async () => options.emit(notice));
+            return [];
+          }
+          return [notice];
+        }
+        if (renewal.outcome === "failed") {
+          renewFailures += 1;
+          if (renewFailures === LEASE_RENEW_WARN_AFTER)
+            lines.push(
+              watchEvent(
+                "lease-renewal-failed",
+                { domain: options.domain, failures: String(renewFailures) },
+                "the coordinator lease is not being renewed and lapses after its TTL; check the state home, then re-arm the watcher",
+                { error: renewal.message },
+              ),
+            );
+        } else if (renewal.outcome !== "skipped") renewFailures = 0;
+      }
       // The local backlog is read every tick, so an answer wakes within one interval, not forge cadence.
       const document =
         homeDown === undefined

@@ -39,7 +39,7 @@ describe("renewWatchedLease", () => {
         fake.layer,
       );
       expect([early, JSON.parse(readFileSync(path, "utf8")).lease, fake.calls.length]).toEqual([
-        T0,
+        { at: T0, outcome: "skipped" },
         lease,
         0,
       ]);
@@ -48,7 +48,7 @@ describe("renewWatchedLease", () => {
         fake.layer,
       );
       expect([due, JSON.parse(readFileSync(path, "utf8")).lease]).toEqual([
-        T0 + 60_000,
+        { at: T0 + 60_000, outcome: "renewed" },
         { machine: FAKE_CORE, address: "t9", expiry: "2026-11-23T12:04:00.000Z" },
       ]);
     }),
@@ -73,7 +73,29 @@ describe("renewWatchedLease", () => {
           renewWatchedLease(config, "app", "t9", T0, Number.NEGATIVE_INFINITY),
           down.layer,
         ),
-      ).toBe(T0);
+      ).toEqual({ at: T0, outcome: "failed", message: "herdr-core is not answering" });
+    }),
+  );
+
+  it.effect("names the holder when another coordinator has the lease", () =>
+    Effect.gen(function* () {
+      const state = tempDir();
+      made.push(state);
+      const config = yield* resolveConfig(
+        { state_dir: state, backlog_dir: join(state, "md") },
+        "/c",
+      );
+      const path = join(state, "backlogs", "app.json");
+      mkdirSync(join(state, "backlogs"), { recursive: true });
+      const lease = { machine: FAKE_CORE, address: "t8", expiry: "2026-11-23T12:03:00.000Z" };
+      writeFileSync(path, JSON.stringify({ ...emptyBacklog("app", null), lease }));
+      expect(
+        yield* withProc(
+          renewWatchedLease(config, "app", "t9", T0, Number.NEGATIVE_INFINITY),
+          fakeProc(() => ok("{}")).layer,
+        ),
+      ).toEqual({ at: T0, outcome: "lost", holder: { machine: FAKE_CORE, address: "t8" } });
+      expect(JSON.parse(readFileSync(path, "utf8")).lease).toEqual(lease);
     }),
   );
 });

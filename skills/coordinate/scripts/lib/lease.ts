@@ -274,14 +274,24 @@ export const domainLeases = (store: StateStore, reader: string, now: number) =>
   );
 
 /**
+ * What a watcher's renewal attempt found: not yet due, renewed, no lease of the domain to renew,
+ * the lease held by another holder (`lost`), or an attempt that failed (`failed`, with why).
+ */
+export type WatchedRenewal =
+  | { at: number; outcome: "skipped" | "renewed" | "unheld" }
+  | { at: number; outcome: "lost"; holder: LeaseHolder }
+  | { at: number; outcome: "failed"; message: string };
+
+/**
  * A watcher's renewal of its coordinator's lease on this machine, at most once per
- * `LEASE_RENEW_MS`. Best effort: an unreachable home or a lost race leaves it for the next one.
+ * `LEASE_RENEW_MS`. An unreachable home or a lost race leaves it for the next one, and the outcome
+ * says which happened so the watcher can report a lost lease or repeated failures.
  * @param config Config.
  * @param domain Domain.
  * @param owner The coordinator's terminal address on this machine.
  * @param now Milliseconds since the epoch.
  * @param last When the watcher last tried, in the same clock.
- * @returns When this call tried (`last` when it was not yet due).
+ * @returns When this call tried (`last` when it was not yet due) and what it found.
  */
 export const renewWatchedLease = (
   config: Config,
@@ -291,11 +301,33 @@ export const renewWatchedLease = (
   last: number,
 ) =>
   now - last < LEASE_RENEW_MS
-    ? Effect.succeed(last)
+    ? Effect.succeed({ at: last, outcome: "skipped" } satisfies WatchedRenewal as WatchedRenewal)
     : Effect.gen(function* () {
         const machine = yield* localMachine();
-        yield* renewLease(stateStore(config.stateDir), domain, { machine, address: owner }, now);
-      }).pipe(Effect.ignore, Effect.as(now));
+        return yield* renewLease(
+          stateStore(config.stateDir),
+          domain,
+          { machine, address: owner },
+          now,
+        );
+      }).pipe(
+        Effect.map((renewal): WatchedRenewal => {
+          if (renewal.renewed) return { at: now, outcome: "renewed" };
+          if (renewal.lease === undefined) return { at: now, outcome: "unheld" };
+          return {
+            at: now,
+            outcome: "lost",
+            holder: { machine: renewal.lease.machine, address: renewal.lease.address },
+          };
+        }),
+        Effect.catch((error) =>
+          Effect.succeed<WatchedRenewal>({
+            at: now,
+            outcome: "failed",
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        ),
+      );
 
 /** Read a lease for an ownership change, refusing unreadable or malformed state. */
 export const verifiedLease = (store: StateStore, domain: string) =>

@@ -4635,7 +4635,7 @@ describe("watch coordinator lease", () => {
           );
         return ok("{}");
       });
-      yield* withProc(
+      const returned = yield* withProc(
         watch(config, {
           domain: "app",
           intervalMs: 10,
@@ -4651,17 +4651,21 @@ describe("watch coordinator lease", () => {
         }),
         fake.layer,
       );
-      return JSON.parse(readFileSync(path, "utf8")).lease;
+      return {
+        lease: JSON.parse(readFileSync(path, "utf8")).lease,
+        returned,
+        marker: existsSync(stalePath(config.stateDir, "app")),
+      };
     });
 
   it.live("renews its owner's lease on this machine for another three minutes", () =>
     Effect.gen(function* () {
       expect(
-        yield* leaseWatch({
+        (yield* leaseWatch({
           machine: FAKE_CORE,
           address: "t9",
           expiry: "2026-11-23T12:01:00.000Z",
-        }),
+        })).lease,
       ).toEqual({ machine: FAKE_CORE, address: "t9", expiry: "2026-11-23T12:03:00.000Z" });
     }),
   );
@@ -4673,7 +4677,70 @@ describe("watch coordinator lease", () => {
         address: "t1fn",
         expiry: "2026-11-23T12:02:00.000Z",
       };
-      expect(yield* leaseWatch(fakeRemote)).toEqual(fakeRemote);
+      expect((yield* leaseWatch(fakeRemote)).lease).toEqual(fakeRemote);
+    }),
+  );
+
+  it.live("reports a lease another coordinator took and marks the watcher stale", () =>
+    Effect.gen(function* () {
+      const taken = {
+        machine: "fake-remote",
+        address: "t1fn",
+        expiry: "2026-11-23T12:02:00.000Z",
+      };
+      const { returned, marker } = yield* leaseWatch(taken);
+      expect({ returned, marker }).toEqual({
+        returned: [
+          "watcher stale: coordinator lease for app is held by t1fn on fake-remote; run coordinate watch --arm to restart it",
+        ],
+        marker: true,
+      });
+    }),
+  );
+
+  it.live("warns once after repeated lease renewal failures", () =>
+    Effect.gen(function* () {
+      const { config } = yield* dueDomain();
+      const { cliPath } = staleFixture();
+      // This core cannot be named, so every renewal fails; each sleep moves the clock a minute.
+      const fake = fakeProc((argv) => (argv[1] === "ls" ? ok('{"terminals":[]}') : ok("{}")), {
+        core: undefined,
+      });
+      const emitted: string[] = [];
+      let clock = T0;
+      let sleeps = 0;
+      yield* withProc(
+        watch(config, {
+          domain: "app",
+          intervalMs: 5,
+          forgeIntervalMs: 60_000,
+          maxMs: 0,
+          owner: "t9",
+          replace: false,
+          deliver: false,
+          today: () => "2026-11-09",
+          now: () => clock,
+          follow: true,
+          cliPath,
+          sleep: () =>
+            Effect.sync(() => {
+              sleeps += 1;
+              clock += 60_000;
+              if (sleeps === 4) writeFileSync(cliPath, "export const changed = true\n");
+            }),
+          emit: (line) => {
+            emitted.push(eventText(line));
+          },
+        }),
+        fake.layer,
+      );
+      expect(
+        emitted
+          .filter((line) => line.includes("lease-renewal-failed"))
+          .map((line) => line.replace(/\s+/g, " ")),
+      ).toEqual([
+        '<event kind="lease-renewal-failed" domain="app" failures="2"><error>SchemaError(Missing key at ["core"])</error>the coordinator lease is not being renewed and lapses after its TTL; check the state home, then re-arm the watcher</event>',
+      ]);
     }),
   );
 });
