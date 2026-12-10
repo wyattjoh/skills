@@ -8,6 +8,7 @@ import {
   rename,
   rm,
   rmdir,
+  stat,
   unlink,
 } from "node:fs/promises";
 import { hostname } from "node:os";
@@ -135,14 +136,40 @@ const commitText = async (path: string, text: string): Promise<void> => {
 };
 
 /**
+ * How long a lock or claim folder with no readable owner record is given to finish writing it
+ * before it counts as left by a writer that crashed between creating the folder and its owner.
+ */
+const OWNERLESS_MS = 10_000;
+
+/** Whether a folder with no readable owner record is old enough to be abandoned. */
+const ownerlessExpired = async (folder: string): Promise<boolean> => {
+  try {
+    return Date.now() - (await stat(folder)).mtimeMs >= OWNERLESS_MS;
+  } catch {
+    return false;
+  }
+};
+
+/** Move a folder aside to a unique name, never deleting it; a rival that already did is fine. */
+const moveAside = async (folder: string, suffix: string): Promise<void> => {
+  try {
+    await rename(folder, `${folder}.abandoned-${suffix}`);
+  } catch (error) {
+    if (!["ENOENT", "EEXIST", "ENOTEMPTY"].some((code) => hasCode(error, code))) throw error;
+  }
+};
+
+/**
  * A lock left by a writer that died on this host is moved aside to a name unique to its token,
- * never deleted, so two recoveries cannot remove a lock a third writer just took.
+ * never deleted, so two recoveries cannot remove a lock a third writer just took. A lock with no
+ * readable owner record is moved aside once it is past the grace period.
  */
 const recoverDeadWriter = async (lock: string): Promise<void> => {
   let owner: { pid: unknown; token: unknown; hostname: unknown };
   try {
     owner = JSON.parse(await readFile(join(lock, "owner.json"), "utf8"));
   } catch {
+    if (await ownerlessExpired(lock)) await moveAside(lock, randomUUID());
     return;
   }
   if (
@@ -160,11 +187,7 @@ const recoverDeadWriter = async (lock: string): Promise<void> => {
   } catch (error) {
     if (!hasCode(error, "ESRCH")) return;
   }
-  try {
-    await rename(lock, `${lock}.abandoned-${owner.token}`);
-  } catch (error) {
-    if (!["ENOENT", "EEXIST", "ENOTEMPTY"].some((code) => hasCode(error, code))) throw error;
-  }
+  await moveAside(lock, owner.token);
 };
 
 /**
@@ -256,7 +279,10 @@ const acquireClaim = async (path: string): Promise<StoreClaim> => {
       try {
         current = JSON.parse(await readFile(join(path, "owner.json"), "utf8"));
       } catch (cause) {
-        throw new Error(`queued launch claim is unreadable: ${path}`, { cause });
+        if (!(await ownerlessExpired(path)))
+          throw new Error(`queued launch claim is unreadable: ${path}`, { cause });
+        await moveAside(path, randomUUID());
+        continue;
       }
       if (
         current.hostname !== hostname() ||
@@ -295,12 +321,12 @@ const heldClaimFiles = async (stateDir: string): Promise<string[]> => {
     const owner = await readFile(join(path, "owner.json"), "utf8")
       .then((text) => JSON.parse(text) as { pid?: unknown; hostname?: unknown })
       .catch(() => undefined);
-    if (
-      owner === undefined ||
-      typeof owner.pid !== "number" ||
-      isHeld(String(owner.hostname), owner.pid)
-    )
-      held.push(path);
+    // An ownerless claim is held only while its writer may still be writing the owner record.
+    if (owner === undefined) {
+      if (!(await ownerlessExpired(path))) held.push(path);
+      continue;
+    }
+    if (typeof owner.pid !== "number" || isHeld(String(owner.hostname), owner.pid)) held.push(path);
   }
   return held;
 };
