@@ -3188,6 +3188,7 @@ test("shows page buttons on the main list and lists only open findings on the Fi
     "page-outbox",
     "page-wiki",
     "page-retros",
+    "page-subscriptions",
   ]);
   expect(
     [
@@ -3197,6 +3198,7 @@ test("shows page buttons on the main list and lists only open findings on the Fi
       "page-outbox",
       "page-wiki",
       "page-retros",
+      "page-subscriptions",
     ].map((id) => text(get(root, id))),
   ).toEqual([
     "Policies 0",
@@ -3205,6 +3207,7 @@ test("shows page buttons on the main list and lists only open findings on the Fi
     "Outbox 0",
     "Wiki 0",
     "Retros 0",
+    "Subscriptions 0",
   ]);
   expect(ids(root, "finding-")).toEqual([]);
 
@@ -7771,6 +7774,85 @@ test("shows None on the Retros page of a backlog from before retros", async () =
   expect(text(get(render(), "page-retros"))).toBe("Retros 0");
   openPage(render(), "retros", ctx.cx);
   expect(text(get(render(), "retros-empty"))).toBe("None");
+});
+
+const withPrLinks = (): Backlog => {
+  const base = withQueue();
+  return {
+    ...base,
+    items: base.items.map((item) =>
+      item.id === "i1"
+        ? { ...item, prs: ["github.com/a/b#7", "github.com/a/b#9"] }
+        : item.id === "i2"
+          ? { ...item, prs: ["github.com/a/b#7"] }
+          : item,
+    ),
+    prSubscriptions: [
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        pr: "github.com/a/b#7",
+        linked: true as const,
+        baseline: {
+          status: {
+            state: "open" as const,
+            checks: "none" as const,
+            review: "none" as const,
+            url: "u",
+          },
+          ids: [],
+        },
+      },
+      {
+        id: "22222222-2222-4222-8222-222222222222",
+        pr: "github.com/a/b#8",
+        baseline: {
+          status: {
+            state: "open" as const,
+            checks: "none" as const,
+            review: "none" as const,
+            url: "u",
+          },
+          ids: [],
+        },
+      },
+    ],
+  };
+};
+
+test("lists the domain's PR subscriptions on the Subscriptions page with their linked items", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  const { ctx, render } = await mount();
+  expect(text(get(render(), "page-subscriptions"))).toBe("Subscriptions 2");
+  openPage(render(), "subscriptions", ctx.cx);
+  const root = render();
+  expect(trail(root)).toBe("⌂ › alpha › Subscriptions");
+  expect(text(get(root, "subscription-github.com/a/b#7"))).toBe("github.com/a/b#7 Linked");
+  expect(markdownOf(root, "subscription-items-github.com/a/b#7")).toBe(
+    "Items\\: [i1](coordinate-panel:i1)\\, [i2](coordinate-panel:i2)",
+  );
+  expect(text(get(root, "subscription-github.com/a/b#8"))).toBe(
+    "github.com/a/b#8 Manual Items: none",
+  );
+});
+
+test("shows None on the Subscriptions page of a domain with no subscriptions", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withQueue()));
+  const { ctx, render } = await mount();
+  expect(text(get(render(), "page-subscriptions"))).toBe("Subscriptions 0");
+  openPage(render(), "subscriptions", ctx.cx);
+  expect(text(get(render(), "subscriptions-empty"))).toBe("None");
+});
+
+test("shows an item's linked pull requests in its Details, one per row", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  const { ctx, render, view } = await mount();
+  openDetail(view, "i1", ctx.cx);
+  expect(text(get(render(), "fact-prs"))).toBe("Pull requests github.com/a/b#7 github.com/a/b#9");
+  openDetail(view, "i3", ctx.cx);
+  expect(ids(render(), "fact-prs")).toEqual([]);
 });
 
 // The renderer's herdr mock reports /Users/test as the home folder.

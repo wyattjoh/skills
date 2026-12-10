@@ -2058,6 +2058,8 @@ describe("backlog-store", () => {
       "attention.ts: ./schema.ts",
       "attention.ts: ./schema.ts",
       "ops.ts: ./schema.ts",
+      "pr-links.ts: ./ops.ts",
+      "pr-links.ts: ./schema.ts",
       "render.ts: ./schema.ts",
     ]);
   });

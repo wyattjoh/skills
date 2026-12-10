@@ -1825,6 +1825,10 @@ const itemAddCommand = Command.make(
     domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
     touch: repeatedStringFlag("touch", "record a repo the item touches (repeatable)"),
     due: optionalStringFlag("due", "due date, YYYY-MM-DD"),
+    pr: repeatedStringFlag(
+      "pr",
+      "link a pull request, host/owner/repo#number, and subscribe to it (repeatable)",
+    ),
     json: booleanFlag("json", "print the new item as JSON"),
   },
   (options) =>
@@ -1834,6 +1838,7 @@ const itemAddCommand = Command.make(
           title: options.title,
           touch: options.touch,
           due: Option.getOrUndefined(options.due),
+          prs: options.pr,
           json: options.json,
           now: new Date().toISOString(),
         }),
@@ -1869,6 +1874,14 @@ const itemUpdateCommand = Command.make(
       "record an item this one waits on: <id> in this backlog or <domain>:<id> in another (repeatable)",
     ),
     unblock: repeatedStringFlag("unblock", "remove a recorded blocker ref (repeatable)"),
+    pr: repeatedStringFlag(
+      "pr",
+      "link a pull request, host/owner/repo#number, and subscribe to it while the item is open (repeatable)",
+    ),
+    removePr: repeatedStringFlag(
+      "remove-pr",
+      "unlink a pull request; its subscription goes unless another open item or a manual subscribe keeps it (repeatable)",
+    ),
     due: optionalStringFlag("due", "due date, YYYY-MM-DD"),
     noDue: booleanFlag("no-due", "clear the due date").pipe(Flag.withoutNegation),
     ask: optionalStringFlag("ask", "deprecated: a plain-text question; use --ask-md"),
@@ -1928,6 +1941,8 @@ const itemUpdateCommand = Command.make(
       options.untouch.length === 0 &&
       options.blockedBy.length === 0 &&
       options.unblock.length === 0 &&
+      options.pr.length === 0 &&
+      options.removePr.length === 0 &&
       Option.isNone(options.due) &&
       !options.noDue &&
       Option.isNone(options.ask) &&
@@ -1964,6 +1979,8 @@ const itemUpdateCommand = Command.make(
               untouch: [...options.untouch],
               blockedBy: [...options.blockedBy],
               unblock: [...options.unblock],
+              pr: [...options.pr],
+              removePr: [...options.removePr],
               due: options.noDue ? null : Option.getOrUndefined(options.due),
               ask: Option.getOrUndefined(options.ask),
               askMarkdown: Option.getOrUndefined(options.askMd),

@@ -55,6 +55,7 @@ const itemView = (item: Item, full: boolean) => ({
   due: item.due,
   touches: item.touches,
   blockedBy: item.blockedBy ?? [],
+  prs: item.prs ?? [],
   delegates: item.delegates.map(({ name, session, branch }) => ({ name, session, branch })),
   openAsks: opensOf(item).map((ask) => ask.id ?? null),
   startRequested: item.startRequested !== undefined,

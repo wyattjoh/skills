@@ -341,7 +341,8 @@ export type DomainPage =
   | { kind: "boundary"; domain: string }
   | { kind: "outbox"; domain: string }
   | { kind: "wiki"; domain: string }
-  | { kind: "retros"; domain: string };
+  | { kind: "retros"; domain: string }
+  | { kind: "subscriptions"; domain: string };
 
 /**
  * A screen of the panel: the all-domains listing, one domain's main list or page, or a record's
@@ -448,6 +449,8 @@ export const trailOf = (screen: Screen): Crumb[] => {
     if (screen.kind === "outbox") steps.push({ id: "crumb-outbox", label: OUTBOX_LABEL, screen });
     if (screen.kind === "wiki") steps.push({ id: "crumb-wiki", label: WIKI_LABEL, screen });
     if (screen.kind === "retros") steps.push({ id: "crumb-retros", label: RETROS_LABEL, screen });
+    if (screen.kind === "subscriptions")
+      steps.push({ id: "crumb-subscriptions", label: SUBSCRIPTIONS_LABEL, screen });
     if (screen.kind === "wiki-page")
       steps.push(
         {
@@ -2758,6 +2761,39 @@ export const WIKI_LABEL = "Wiki";
  * The Lists row and page name for the domain's retros.
  */
 export const RETROS_LABEL = "Retros";
+
+/**
+ * The Lists row and page name for the PRs the domain is subscribed to.
+ */
+export const SUBSCRIPTIONS_LABEL = "Subscriptions";
+
+/**
+ * One PR subscription as the Subscriptions page lists it.
+ */
+export type SubscriptionRow = {
+  pr: string;
+  /** Made by an item link and removed with its last open item; false for a manual subscribe. */
+  linked: boolean;
+  /** The ids of the items linking this PR, in backlog order. */
+  items: string[];
+};
+
+/**
+ * The PRs the domain is subscribed to, in subscription order, each with the items linking it.
+ * A ref matches an item's link ignoring case, as GitHub's do.
+ * @param backlog The shown domain's backlog.
+ * @returns The rows; empty for a document with no subscriptions.
+ */
+export const subscriptionList = (backlog: Backlog): SubscriptionRow[] =>
+  (backlog.prSubscriptions ?? []).map((entry) => ({
+    pr: entry.pr,
+    linked: entry.linked === true,
+    items: backlog.items
+      .filter((item) =>
+        (item.prs ?? []).some((ref) => ref.toLowerCase() === entry.pr.toLowerCase()),
+      )
+      .map((item) => item.id),
+  }));
 
 /**
  * Each retro status's name on the Retros page.

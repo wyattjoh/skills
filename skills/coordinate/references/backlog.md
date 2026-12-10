@@ -4,22 +4,23 @@ One JSON document per domain, written only by the `coordinate` CLI through `back
 
 ## Recording state changes
 
-| State change                                       | Command                                                                                 |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| New work                                           | `coordinate item add "<title>" [--touch <repo>] [--due YYYY-MM-DD]` (prints the id)     |
-| Building here, pushed for review, parked, reopened | `item update <id> --status building\|in-review\|parked\|open`                           |
-| What it touches, a due date                        | `--touch <repo>`, `--due YYYY-MM-DD` (the watcher fires on the date)                    |
-| Waits on another item                              | `--blocked-by <id>\|<domain>:<id>` (`--unblock` removes); the watcher fires `unblocked` |
-| A decision                                         | `--decided-md "<the user's words>"`                                                     |
-| An ask or answer                                   | [Decide or ask](../SKILL.md#decide-or-ask)                                              |
-| Delegated                                          | `delegate <name> --item <id> ...`                                                       |
-| Its last delegate ended                            | `end <name> --item-status open\|in-review\|parked\|waiting-user\|building`              |
-| A running session filed, unfiled                   | `item attach <id> <delegate>`, `item detach <id> <delegate>`                            |
-| Done or dismissed                                  | `item close <id> --outcome-md "<outcome>"` (`--dismissed`)                              |
-| Policies, Boundary, focus                          | `backlog policy add\|ls\|rm\|replace`, `backlog boundary add\|rm`, `backlog focus`      |
-| The domain renamed                                 | `backlog rename <new>`                                                                  |
-| A finding                                          | `finding add`, `finding close`, `finding promote` ([Delegate](../SKILL.md#delegate))    |
-| Knowledge learned                                  | [Wiki](../SKILL.md#wiki)                                                                |
+| State change                                       | Command                                                                                                                                           |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| New work                                           | `coordinate item add "<title>" [--touch <repo>] [--due YYYY-MM-DD]` (prints the id)                                                               |
+| Building here, pushed for review, parked, reopened | `item update <id> --status building\|in-review\|parked\|open`                                                                                     |
+| A pull request it relates to                       | `--pr <host/owner/repo#number>` on `item add`/`update` links and subscribes it; `--remove-pr` unlinks (see [watch.md](watch.md#pr-subscriptions)) |
+| What it touches, a due date                        | `--touch <repo>`, `--due YYYY-MM-DD` (the watcher fires on the date)                                                                              |
+| Waits on another item                              | `--blocked-by <id>\|<domain>:<id>` (`--unblock` removes); the watcher fires `unblocked`                                                           |
+| A decision                                         | `--decided-md "<the user's words>"`                                                                                                               |
+| An ask or answer                                   | [Decide or ask](../SKILL.md#decide-or-ask)                                                                                                        |
+| Delegated                                          | `delegate <name> --item <id> ...`                                                                                                                 |
+| Its last delegate ended                            | `end <name> --item-status open\|in-review\|parked\|waiting-user\|building`                                                                        |
+| A running session filed, unfiled                   | `item attach <id> <delegate>`, `item detach <id> <delegate>`                                                                                      |
+| Done or dismissed                                  | `item close <id> --outcome-md "<outcome>"` (`--dismissed`)                                                                                        |
+| Policies, Boundary, focus                          | `backlog policy add\|ls\|rm\|replace`, `backlog boundary add\|rm`, `backlog focus`                                                                |
+| The domain renamed                                 | `backlog rename <new>`                                                                                                                            |
+| A finding                                          | `finding add`, `finding close`, `finding promote` ([Delegate](../SKILL.md#delegate))                                                              |
+| Knowledge learned                                  | [Wiki](../SKILL.md#wiki)                                                                                                                          |
 
 ## Document
 
@@ -77,6 +78,8 @@ The CLI refuses a change that would break these invariants:
 - A `blockedBy` ref names an existing item (in a domain that has a backlog), never the item itself, and refs within one backlog form no cycle.
 
 **Answers and discussions**: `coordinate item answer <id> <label> --ask-id <ask-id>` (or `coordinate item answer <id> --md "<free text>" --ask-id <ask-id>`) records the user's answer with `source: "user"` and sets the item's status to `answered`. Panel answers and answers from another domain's coordinator fire an `answered` event once, even when the item's status changed before the watcher read the answer, and the event repeats while the item stays `answered`. An answer entered from this domain's coordinator terminal is marked `relayed: true` and does not fire or repeat an event. Use `--via chat` to mark an answer as relayed or `--via panel` to keep the normal notification, regardless of caller. `coordinate finding answer` and the MCP `item_answer` tool (with `via`) use the same detection and overrides; a finding answer fires one `answered` event with a `finding` attribute and no repeat, since a finding has no `answered` status. `item update --answer` records your own answer: `source: "coordinator"`, no event, no status change. A real answer moves the ask into `answered`, clears `ask`, and appends `Re "<question>": <answer>` to `decided`. Backlog-panel answers carry a snapshot of the displayed ask; if it changed before submission, the answer is refused and the updated ask must be reviewed. `--expected-ask` provides this check to answer commands. `Discuss` or `Discuss: <note>` is not an answer on an item or finding: the ask stays, an item stays `waiting-user`, `ask.discuss` holds the note, and the watcher fires one `discuss` event with the item or finding id; revising the ask clears its current discussion. A first arm seeds pending discussions silently but still fires the answers on items still `answered`; it seeds other answers silently.
+
+**PR links**: an item's optional `prs` lists canonical `host/owner/repo#number` refs (GitHub hosts lowercased); `item show --json` and MCP `backlog_show` return them as `prs`. A subscription an item link created carries `linked: true` in `prSubscriptions`; one without it is manual and never removed by an item. Closing an item (`done` or `dismissed`, from any command or the panel) removes each linked subscription no other open item links, in the same write; reopening subscribes again. Older readers ignore both fields, so `CURRENT_READER_VERSION` is unchanged and an older coordinate simply leaves subscriptions in place on close.
 
 **Blockers**: blocked is derived, not a status. An item is blocked while any blocker is open or its backlog cannot be read; a blocker resolves once `done`, `dismissed` or archived, and stays listed. `backlog show` marks it `[<status>, blocked]` with each blocker's state and what the item blocks, across every domain. The watcher fires one `unblocked` event (each blocker's state and outcome, dismissed ones named) once every blocker of an open item has closed, including a blocker already closed when `--blocked-by` named it; it fires again only for a changed set of blockers, so `--unblock` that leaves only closed blockers fires too. A watcher with no saved state treats items already unblocked as handled. `backlog rename` points other domains' `<old>:<id>` refs at the new name.
 

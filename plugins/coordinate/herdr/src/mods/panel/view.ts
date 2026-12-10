@@ -97,6 +97,9 @@ import {
   OUTBOX_LABEL,
   RETRO_STATUS_LABELS,
   RETROS_LABEL,
+  SUBSCRIPTIONS_LABEL,
+  subscriptionList,
+  type SubscriptionRow,
   retroList,
   retroSubjectText,
   WIKI_LABEL,
@@ -2033,6 +2036,12 @@ const blockerFacts = (t: Theme, item: Item, model: PanelModel): Element[] => {
   ];
 };
 
+// Pull requests lists each linked PR, one per row; it shows only when the item links any.
+const prFacts = (t: Theme, item: Item): Element[] =>
+  item.prs === undefined || item.prs.length === 0
+    ? []
+    : [fact(t, "fact-prs", "Pull requests", item.prs)];
+
 const detailScreen = (t: Theme, item: Item, model: PanelModel): Element =>
   v_flex()
     .id("detail")
@@ -2080,6 +2089,7 @@ const detailScreen = (t: Theme, item: Item, model: PanelModel): Element =>
           : []),
         fact(t, "fact-created", "Created", [item.createdAt.slice(0, 10)]),
         ...blockerFacts(t, item, model),
+        ...prFacts(t, item),
         ...(item.startRequested === undefined
           ? []
           : [fact(t, "fact-start", "Start requested", [item.startRequested.at.slice(0, 10)])]),
@@ -3028,6 +3038,49 @@ const retrosPage = (t: Theme, backlog: Backlog, model: PanelModel): Element => {
   );
 };
 
+const subscriptionRow = (
+  t: Theme,
+  row: SubscriptionRow,
+  model: PanelModel,
+  first: boolean,
+): Element =>
+  detailRow(t, `subscription-${row.pr}`)
+    .when(first, (el) => el.border_t(0))
+    .child(
+      h_flex()
+        .gap(CARD.rowGap)
+        .child(div().flex_none().child(row.pr))
+        .child(rowNote(t, row.linked ? "Linked" : "Manual")),
+    )
+    .child(
+      div().child(
+        proseChild(
+          t,
+          `subscription-items-${row.pr}`,
+          {
+            markdown: false,
+            value: row.items.length === 0 ? "Items: none" : `Items: ${row.items.join(", ")}`,
+          },
+          model.links,
+        ),
+      ),
+    );
+
+// The PRs the domain is subscribed to, each with the items that link it.
+const subscriptionsPage = (t: Theme, backlog: Backlog, model: PanelModel): Element => {
+  const rows = subscriptionList(backlog);
+  return cardSection(
+    cardHeader(t, "subscriptions-header", SUBSCRIPTIONS_LABEL),
+    card(t, "subscriptions").children(
+      rows.length === 0
+        ? [emptyRow(t, "subscriptions-empty", "None")]
+        : pagedRows(t, "subscriptions", rows, model, ROW.list, (row, index) =>
+            subscriptionRow(t, row, model, index === 0),
+          ),
+    ),
+  );
+};
+
 // The paths the domain owns and those next to it, in separate editable cards.
 const boundaryCard = (
   t: Theme,
@@ -3174,6 +3227,14 @@ const sectionLinks = (t: Theme, domain: string, backlog: Backlog, model: PanelMo
         { kind: "retros", domain },
         model,
       ),
+      sectionRow(
+        t,
+        "page-subscriptions",
+        SUBSCRIPTIONS_LABEL,
+        subscriptionList(backlog).length,
+        { kind: "subscriptions", domain },
+        model,
+      ),
     ]),
   );
 
@@ -3199,6 +3260,9 @@ const domainPage = (t: Theme, backlog: Backlog, model: PanelModel): Element => {
       break;
     case "retros":
       content = retrosPage(t, backlog, model);
+      break;
+    case "subscriptions":
+      content = subscriptionsPage(t, backlog, model);
       break;
     default:
       content = message(t, "page-unavailable", "Page unavailable", "Return to the domain list.");

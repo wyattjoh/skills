@@ -650,6 +650,31 @@ describe("coordinate MCP server", () => {
     }),
   );
 
+  it.effect(
+    "refuses a malformed PR link and lists the link fields on item_add and item_update",
+    () =>
+      Effect.gen(function* () {
+        const listed = yield* Effect.promise(() => connected().listTools());
+        const fieldsOf = (name: string) =>
+          Object.keys(
+            listed.tools.find((tool) => tool.name === name)?.inputSchema.properties ?? {},
+          );
+        expect(fieldsOf("item_add").filter((key) => key === "pr")).toEqual(["pr"]);
+        expect(fieldsOf("item_update").filter((key) => key.toLowerCase().endsWith("pr"))).toEqual([
+          "pr",
+          "removePr",
+        ]);
+        const refusal = yield* callOn(connected(), {
+          name: "item_add",
+          arguments: { title: "Linked", pr: ["not a ref"] },
+        });
+        expect([refusal.isError, (refusal.content as Array<{ text: string }>)[0]?.text]).toEqual([
+          true,
+          '--pr "not a ref" must look like host/owner/repo#number',
+        ]);
+      }),
+  );
+
   it.effect("asks and answers on findings with the CLI's validation and stale-ask protection", () =>
     Effect.gen(function* () {
       const finding = structured(

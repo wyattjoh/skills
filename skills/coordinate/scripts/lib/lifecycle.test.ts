@@ -2211,7 +2211,9 @@ describe("spawn", () => {
         const state = dir();
         const cfg = yield* withDefaultHarness(state, "claude");
         yield* createDocument(cfg, "manager");
-        yield* itemAdd(cfg, "manager", { title: "spawn tasks", json: false, now: SPAWN_NOW });
+        yield* withProc(
+          itemAdd(cfg, "manager", { title: "spawn tasks", json: false, now: SPAWN_NOW }),
+        );
         const caller = readFileSync(join(state, "backlogs", "manager.json"), "utf8");
         const lines = spawnOutput(
           yield* withProc(
@@ -2402,7 +2404,7 @@ describe("spawn", () => {
       const state = dir();
       const cfg = yield* withDefaultHarness(state, "claude");
       yield* ownedBy(cfg, "tasks", [state]);
-      yield* itemAdd(cfg, "tasks", { title: "old", json: false, now: SPAWN_NOW });
+      yield* withProc(itemAdd(cfg, "tasks", { title: "old", json: false, now: SPAWN_NOW }));
       const lines = spawnOutput(
         yield* withProc(
           inEnv(spawn(cfg, spawnOptions({ cwd: state, items: ["new"] })), ENV),
@@ -2424,14 +2426,16 @@ describe("spawn", () => {
         const cfg = yield* withDefaultHarness(state, "claude");
         // A done item with the same title does not count: "first" is added again.
         yield* createDocument(cfg, "tasks");
-        yield* itemAdd(cfg, "tasks", { title: "first", json: false, now: SPAWN_NOW });
-        yield* itemClose(cfg, "tasks", {
-          id: "i1",
-          outcome: "shipped",
-          dismissed: false,
-          json: false,
-          now: SPAWN_NOW,
-        });
+        yield* withProc(itemAdd(cfg, "tasks", { title: "first", json: false, now: SPAWN_NOW }));
+        yield* withProc(
+          itemClose(cfg, "tasks", {
+            id: "i1",
+            outcome: "shipped",
+            dismissed: false,
+            json: false,
+            now: SPAWN_NOW,
+          }),
+        );
         const failed = yield* failureIn(
           inEnv(spawn(cfg, spawnOptions({ cwd: state, items: ["first", "second"] })), ENV),
           spawnFake(MANAGER, [], [], undefined, undefined, "tasks", {

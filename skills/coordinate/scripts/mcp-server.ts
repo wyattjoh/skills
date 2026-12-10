@@ -102,6 +102,10 @@ const statusInput = z.object({
 const itemAddInput = z.object({
   domain: domainInput,
   title: markdownLine("One-line title of the new open item."),
+  pr: z
+    .array(z.string())
+    .optional()
+    .describe("Pull requests to link and subscribe to, as host/owner/repo#number."),
 });
 const itemUpdateInput = z.object({
   domain: domainInput,
@@ -123,6 +127,18 @@ const itemUpdateInput = z.object({
     .optional()
     .describe("Items this one waits on: an id in this backlog (i3) or domain:id (app:i3)."),
   unblock: z.array(z.string()).optional().describe("Blocker refs to remove."),
+  pr: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "Pull requests to link, as host/owner/repo#number. Linking subscribes the domain while the item is open.",
+    ),
+  removePr: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "Pull requests to unlink. The subscription goes unless another open item or a manual subscribe keeps it.",
+    ),
   due: z.string().nullable().optional().describe("Due date as YYYY-MM-DD, or null to clear it."),
 });
 const itemCloseInput = z.object({
@@ -372,11 +388,11 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
       inputSchema: itemAddInput,
       annotations: write,
     },
-    async ({ domain, title }) =>
+    async ({ domain, title, pr }) =>
       jsonResult(
         await runJsonLines((config) =>
           Effect.flatMap(coordinatorDomain(domain), (checkedDomain) =>
-            itemAdd(config, checkedDomain, { title, json: true, now: now() }),
+            itemAdd(config, checkedDomain, { title, prs: pr ?? [], json: true, now: now() }),
           ),
         ),
       ),
@@ -387,13 +403,31 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
     {
       title: "Update backlog item",
       description:
-        "Update an item's status, Markdown decisions, touched paths, blockers or due date. Record asks and answers with item_ask and item_answer. Coordinator role is required except for the CLI's outside-terminal status-only transition.",
+        "Update an item's status, Markdown decisions, touched paths, blockers, linked pull requests or due date. Record asks and answers with item_ask and item_answer. Coordinator role is required except for the CLI's outside-terminal status-only transition.",
       inputSchema: itemUpdateInput,
       annotations: write,
     },
-    async ({ domain, id, status, decisionsMarkdown, touch, untouch, blockedBy, unblock, due }) => {
+    async ({
+      domain,
+      id,
+      status,
+      decisionsMarkdown,
+      touch,
+      untouch,
+      blockedBy,
+      unblock,
+      pr,
+      removePr,
+      due,
+    }) => {
       const listsEmpty =
-        none(decisionsMarkdown) && none(touch) && none(untouch) && none(blockedBy) && none(unblock);
+        none(decisionsMarkdown) &&
+        none(touch) &&
+        none(untouch) &&
+        none(blockedBy) &&
+        none(unblock) &&
+        none(pr) &&
+        none(removePr);
       if (status === undefined && listsEmpty && due === undefined)
         throw new Refused({ message: "pass at least one item update field" });
       const statusOnly = status !== undefined && listsEmpty && due === undefined;
@@ -413,6 +447,8 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
                   untouch: untouch ?? [],
                   blockedBy: blockedBy ?? [],
                   unblock: unblock ?? [],
+                  pr: pr ?? [],
+                  removePr: removePr ?? [],
                   due,
                   ask: undefined,
                   context: undefined,

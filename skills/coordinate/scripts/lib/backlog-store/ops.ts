@@ -14,6 +14,7 @@ import {
   type Item,
   type ItemStatus,
   type Policy,
+  isCanonicalPrRef,
   type PrSubscription,
   type RecordEdit,
   RETRO_READER_VERSION,
@@ -48,6 +49,30 @@ export const emptyBacklog = (domain: string, legacy: string | null): Backlog => 
   nextId: 1,
   nextPolicyId: 1,
 });
+
+/**
+ * An item's PR links after adding and removing refs.
+ * @param found The item, or undefined for a new one.
+ * @param add Canonical refs to link.
+ * @param remove Canonical refs to unlink.
+ * @returns The links, or why the change is refused.
+ */
+const nextPrs = (
+  found: Item | undefined,
+  add: readonly string[],
+  remove: readonly string[],
+): string[] | string => {
+  const refs = [...(found?.prs ?? [])];
+  for (const ref of remove) {
+    if (!refs.includes(ref)) return `${found?.id ?? "the new item"} does not link ${ref}`;
+    refs.splice(refs.indexOf(ref), 1);
+  }
+  for (const ref of add) {
+    if (!isCanonicalPrRef(ref)) return `${ref} must look like host/owner/repo#number`;
+    if (!refs.includes(ref)) refs.push(ref);
+  }
+  return refs;
+};
 
 /**
  * Add a subscription with its pre-fetched baseline, or retain the existing generation.
@@ -187,11 +212,19 @@ export const recordKindFromId = (id: string): "item" | "finding" | undefined => 
  */
 export const addItem = (
   backlog: Backlog,
-  input: { title: string; touch?: readonly string[]; due?: string | undefined; now: string },
+  input: {
+    title: string;
+    touch?: readonly string[];
+    due?: string | undefined;
+    prs?: readonly string[];
+    now: string;
+  },
 ): OpResult<Item> => {
   const touch = input.touch ?? [];
   const problem = oneLine("title", input.title) ?? firstProblem("touch", touch);
   if (problem) return { ok: false, reason: problem };
+  const prs = nextPrs(undefined, input.prs ?? [], []);
+  if (typeof prs === "string") return refuse(prs);
   if (input.due !== undefined && !isDate(input.due))
     return refuse("due must be a date as YYYY-MM-DD");
   const item: Item = {
@@ -207,6 +240,7 @@ export const addItem = (
     createdAt: input.now,
     closedAt: null,
     outcome: null,
+    ...(prs.length === 0 ? {} : { prs }),
   };
   return {
     ok: true,
@@ -604,6 +638,10 @@ export type ItemUpdate = {
   blockedBy?: string[];
   /** Blocker refs to remove. */
   unblock?: string[];
+  /** Canonical PR refs to link (see {@link Item.prs}). */
+  pr?: string[];
+  /** Canonical PR refs to unlink. */
+  removePr?: string[];
   due: string | null | undefined;
   ask: string | undefined;
   askMarkdown?: string | undefined;
@@ -863,6 +901,8 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
     input.untouch.length === 0 &&
     (input.blockedBy ?? []).length === 0 &&
     (input.unblock ?? []).length === 0 &&
+    (input.pr ?? []).length === 0 &&
+    (input.removePr ?? []).length === 0 &&
     input.due === undefined &&
     input.ask === undefined &&
     input.askMarkdown === undefined &&
@@ -947,6 +987,8 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
     if (!touches.includes(path)) touches.push(path);
   const blockedBy = nextBlockers(backlog, found, input.blockedBy ?? [], input.unblock ?? []);
   if (typeof blockedBy === "string") return refuse(blockedBy);
+  const prs = nextPrs(found, input.pr ?? [], input.removePr ?? []);
+  if (typeof prs === "string") return refuse(prs);
   if (typeof input.due === "string" && !isDate(input.due))
     return refuse("due must be a date as YYYY-MM-DD");
   if (outcome !== undefined && !(input.status && isClosed(input.status)))
@@ -962,8 +1004,9 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
   });
   const noteSource = note === undefined ? undefined : (note.text ?? note.markdown);
   let item: Item = {
-    ...without(without(found, "blockedBy"), "asks"),
+    ...without(without(without(found, "blockedBy"), "asks"), "prs"),
     ...(blockedBy.length === 0 ? {} : { blockedBy }),
+    ...(prs.length === 0 ? {} : { prs }),
     status:
       discussionNote !== undefined
         ? "waiting-user"

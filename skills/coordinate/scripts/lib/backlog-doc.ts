@@ -69,6 +69,7 @@ import {
   type Finding,
   type Item,
   type Policy,
+  type PrSubscription,
   parseBlockerRef,
   proseSource,
   readerVersionMessage,
@@ -96,6 +97,7 @@ import {
 } from "./state-store.ts";
 import { environment, homeOf } from "./cli-runtime.ts";
 import { fetchPrActivity, parsePrRef } from "./pr-activity.ts";
+import { claimPrSubscription, prLinkNeeds, reconcilePrLinks } from "./backlog-store/pr-links.ts";
 
 export { BacklogError };
 
@@ -356,6 +358,108 @@ const change = <A>(config: Config, domain: string, operation: (backlog: Backlog)
 const json = (value: unknown): string[] => [JSON.stringify(value, null, 2)];
 
 /**
+ * A new subscription for a PR, from its complete initial snapshot, read outside the backlog lock.
+ * @param config Config.
+ * @param ref Parsed PR ref.
+ * @returns The subscription, refused when the read times out.
+ */
+const fetchBaseline = Effect.fn("fetchBaseline")(function* (
+  config: Config,
+  ref: NonNullable<ReturnType<typeof parsePrRef>>,
+) {
+  const snapshot = yield* fetchPrActivity(config, ref).pipe(Effect.timeoutOption(120_000));
+  if (Option.isNone(snapshot))
+    return yield* new Refused({
+      message: `timed out fetching the complete baseline for ${ref.key} after 120 seconds; this attempt did not add a subscription`,
+    });
+  const baseline = snapshot.value;
+  return {
+    id: randomUUID(),
+    pr: ref.key,
+    baseline: {
+      status: baseline.status,
+      ids: baseline.activities.map((entry) => `${entry.kind}:${entry.id}`),
+    },
+  } satisfies PrSubscription;
+});
+
+/**
+ * Canonical item PR links from the refs a caller typed: GitHub hosts lowercased, as subscriptions are.
+ * @param config Config.
+ * @param flag The flag name, for the refusal.
+ * @param refs Refs as typed.
+ * @returns Canonical refs, refused on one that is not host/owner/repo#number.
+ */
+export const canonicalPrRefs = Effect.fn("canonicalPrRefs")(function* (
+  config: Config,
+  flag: string,
+  refs: readonly string[],
+) {
+  const out: string[] = [];
+  for (const input of refs) {
+    const parsed = parsePrRef(input);
+    if (parsed === undefined)
+      return yield* new Refused({
+        message: `--${flag} ${JSON.stringify(input)} must look like host/owner/repo#number`,
+      });
+    out.push(config.forges[parsed.host] === "github" ? parsed.key.toLowerCase() : parsed.key);
+  }
+  return out;
+});
+
+/**
+ * Apply an item operation and keep PR subscriptions in step with its links in the same write: the
+ * baselines of newly linked PRs are read first, outside the lock, and each subscription the
+ * operation orphans is removed with it. A link whose baseline could not be read stays linked and is
+ * reported as unsubscribed.
+ * @param config Config.
+ * @param domain Domain.
+ * @param operation The item operation.
+ * @returns Its value; refused after the write when a baseline was missing.
+ */
+const changeWithPrLinks = <A>(
+  config: Config,
+  domain: string,
+  operation: (backlog: Backlog) => OpResult<A>,
+  requested: readonly string[] = [],
+) =>
+  Effect.gen(function* () {
+    const isGithub = (host: string): boolean => config.forges[host] === "github";
+    const { backlog } = yield* readDocument(config, domain);
+    const dry = operation(backlog);
+    const baselines = new Map<string, PrSubscription>();
+    const failures = new Map<string, string>();
+    for (const ref of dry.ok ? prLinkNeeds(backlog, dry.backlog, isGithub, requested) : []) {
+      const parsed = parsePrRef(ref);
+      if (parsed === undefined) continue;
+      const fetched = yield* fetchBaseline(config, parsed).pipe(
+        Effect.map((subscription) => ({ subscription }) as const),
+        Effect.catchTags({
+          Refused: (error) => Effect.succeed({ failure: error.message }),
+          PrActivityError: (error) => Effect.succeed({ failure: error.message }),
+        }),
+      );
+      if ("subscription" in fetched) baselines.set(ref, fetched.subscription);
+      else failures.set(ref, fetched.failure);
+    }
+    let unconfirmed: string[] = [];
+    const value = yield* change(config, domain, (current) => {
+      const applied = operation(current);
+      if (!applied.ok) return applied;
+      const synced = reconcilePrLinks(current, applied.backlog, baselines, isGithub, requested);
+      unconfirmed = synced.unconfirmed;
+      return { ok: true as const, backlog: synced.backlog, value: applied.value };
+    });
+    if (unconfirmed.length > 0)
+      return yield* new Refused({
+        message: `linked, but not subscribed (subscription unconfirmed): ${unconfirmed
+          .map((ref) => `${ref} (${failures.get(ref) ?? "no baseline"})`)
+          .join("; ")}; repeat --pr with the same ref to retry`,
+      });
+    return value;
+  });
+
+/**
  * Subscribe to a PR only after reading its complete initial snapshot. Existing subscriptions are
  * returned without polling, and a concurrent duplicate never replaces the winning baseline.
  * @param config Config.
@@ -379,21 +483,14 @@ export const prSubscribe = Effect.fn("prSubscribe")(function* (
     return yield* new Refused({
       message: `multiple subscriptions match ${ref.key}: ${existing.map((entry) => `${entry.pr} (${entry.id})`).join(", ")}; remove a specific generation with coordinate pr unsubscribe ${ref.key} --id <id> --domain ${domain}`,
     });
-  if (existing.length === 1) return [`already subscribed to ${ref.key}`];
-  const snapshot = yield* fetchPrActivity(config, ref).pipe(Effect.timeoutOption(120_000));
-  if (Option.isNone(snapshot))
-    return yield* new Refused({
-      message: `timed out fetching the complete baseline for ${ref.key} after 120 seconds; this attempt did not add a subscription`,
-    });
-  const baseline = snapshot.value;
-  const subscription = {
-    id: randomUUID(),
-    pr: ref.key,
-    baseline: {
-      status: baseline.status,
-      ids: baseline.activities.map((entry) => `${entry.kind}:${entry.id}`),
-    },
-  };
+  if (existing.length === 1) {
+    // Subscribing by hand claims a subscription an item link made, so closing the item keeps it.
+    const [only] = existing;
+    if (only?.linked)
+      yield* change(config, domain, (current) => claimPrSubscription(current, only.id));
+    return [`already subscribed to ${ref.key}`];
+  }
+  const subscription = yield* fetchBaseline(config, ref);
   const result = yield* change(config, domain, (current) =>
     addPrSubscription(current, subscription, github),
   );
@@ -618,11 +715,18 @@ export const itemAdd = Effect.fn("itemAdd")(function* (
     title: string;
     touch?: readonly string[];
     due?: string | undefined;
+    prs?: readonly string[];
     json: boolean;
     now: string;
   },
 ) {
-  const item = yield* change(config, domain, (backlog) => addItem(backlog, input));
+  const prs = yield* canonicalPrRefs(config, "pr", input.prs ?? []);
+  const item = yield* changeWithPrLinks(
+    config,
+    domain,
+    (backlog) => addItem(backlog, { ...input, prs }),
+    prs,
+  );
   return input.json ? json(item) : [`added ${item.id}: ${item.title}`];
 });
 
@@ -645,7 +749,7 @@ export const itemClose = Effect.fn("itemClose")(function* (
     now: string;
   },
 ) {
-  const item = yield* change(config, domain, (backlog) =>
+  const item = yield* changeWithPrLinks(config, domain, (backlog) =>
     closeItem(backlog, {
       id: input.id,
       outcome: input.outcome,
@@ -939,7 +1043,14 @@ export const itemUpdate = Effect.fn("itemUpdate")(function* (
   input: ItemUpdate & { json: boolean; prompt?: boolean },
 ) {
   yield* checkForeignBlockers(config, domain, input.blockedBy ?? []);
-  const item = yield* change(config, domain, (backlog) => updateItem(backlog, input));
+  const pr = yield* canonicalPrRefs(config, "pr", input.pr ?? []);
+  const removePr = yield* canonicalPrRefs(config, "remove-pr", input.removePr ?? []);
+  const item = yield* changeWithPrLinks(
+    config,
+    domain,
+    (backlog) => updateItem(backlog, { ...input, pr, removePr }),
+    pr,
+  );
   return input.json
     ? json(item)
     : input.prompt === true

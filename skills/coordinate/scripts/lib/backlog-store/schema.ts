@@ -476,6 +476,30 @@ export type Item = {
    * while any is unresolved ({@link blockerStates}). Absent when it names none.
    */
   blockedBy?: string[];
+  /**
+   * The pull requests this item is linked to, as canonical refs (`host/owner/repo#number`, GitHub
+   * hosts lowercased). While the item is open each is subscribed in this domain, and closing the
+   * item unsubscribes those nothing else uses ({@link reconcilePrLinks}). Absent when it links none.
+   */
+  prs?: string[];
+};
+
+const PR_REF =
+  /^([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#([1-9]\d*)$/;
+
+/**
+ * Whether a string is a canonical PR ref, `host/owner/repo#number`.
+ * @param ref Candidate ref.
+ * @returns True when it parses.
+ */
+export const isCanonicalPrRef = (ref: string): boolean => {
+  const match = PR_REF.exec(ref);
+  return (
+    match !== null &&
+    !match[1]!.includes("..") &&
+    ![match[2], match[3]].some((part) => part === "." || part === "..") &&
+    Number.isSafeInteger(Number(match[4]))
+  );
 };
 
 /**
@@ -577,6 +601,12 @@ export type Boundary = { owned: string[]; adjacent: string[]; checkouts?: Checko
 export type PrSubscription = {
   id: string;
   pr: string;
+  /**
+   * Set when an item link created the subscription and nobody has subscribed by hand since; closing
+   * the last open item that links the PR then removes it. Absent means a manual subscription, which
+   * stays until removed. Older readers ignore it.
+   */
+  linked?: true;
   baseline: {
     status: {
       state: "open" | "merged" | "closed";
@@ -963,22 +993,13 @@ export const validateBacklog = (value: unknown): Validated => {
         errors.push(`${where}.id must be a lowercase UUID v4`);
       else if (ids.has(entry.id)) errors.push(`${where}.id is duplicated`);
       if (typeof entry.id === "string") ids.add(entry.id);
-      const match =
-        typeof entry.pr === "string"
-          ? /^([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#([1-9]\d*)$/.exec(
-              entry.pr,
-            )
-          : null;
-      if (
-        match === null ||
-        match[1]!.includes("..") ||
-        [match[2], match[3]].some((part) => part === "." || part === "..") ||
-        !Number.isSafeInteger(Number(match[4]))
-      )
+      if (typeof entry.pr !== "string" || !isCanonicalPrRef(entry.pr))
         errors.push(`${where}.pr must be a canonical host/owner/repo#number`);
       else if (typeof entry.pr === "string" && refs.has(entry.pr))
         errors.push(`${where}.pr is duplicated`);
       if (typeof entry.pr === "string") refs.add(entry.pr);
+      if ("linked" in entry && entry.linked !== true)
+        errors.push(`${where}.linked must be true when present`);
       if (!isRecord(entry.baseline)) {
         errors.push(`${where}.baseline must be an object`);
         return;
@@ -1281,6 +1302,18 @@ export const validateBacklog = (value: unknown): Validated => {
         });
         if (new Set(refs).size !== refs.length)
           errors.push(`${where}.blockedBy has a repeated ref`);
+      }
+    }
+    if ("prs" in item) {
+      const refs = item.prs;
+      if (!Array.isArray(refs) || refs.length === 0)
+        errors.push(`${where}.prs must be a non-empty array`);
+      else {
+        refs.forEach((ref: unknown, refIndex) => {
+          if (typeof ref !== "string" || !isCanonicalPrRef(ref))
+            errors.push(`${where}.prs[${refIndex}] must be a canonical host/owner/repo#number`);
+        });
+        if (new Set(refs).size !== refs.length) errors.push(`${where}.prs has a repeated ref`);
       }
     }
     if ("startRequested" in item) {
