@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, it } from "@effect/vitest";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -121,6 +123,16 @@ describe("coordinate MCP server", () => {
       expect(result.isError).toBe(true);
       return (result.content as Array<{ text: string }>)[0]?.text ?? "";
     });
+
+  it.effect("refuses a domain with a path separator and creates no file", () =>
+    Effect.gen(function* () {
+      const message = "../evil is not a domain name: lowercase letters, digits, . _ -";
+      expect(yield* failure("backlog_show", { domain: "../evil" })).toBe(message);
+      expect(yield* failure("item_add", { domain: "../evil", title: "x" })).toBe(message);
+      expect(existsSync(join(sandbox.state, "evil"))).toBe(false);
+      expect(existsSync(join(sandbox.state, "evil.json"))).toBe(false);
+    }),
+  );
 
   const FINDING_DETAIL =
     "**What**: optional adapter\n**Where**: skills/coordinate\n**Why it matters**: typed calls\n**Suggested fix**: keep the CLI";

@@ -7,7 +7,7 @@ import { stateStore } from "./state.ts";
 import { BacklogError, keys, optionUnlessOffline, runCommand } from "./state-store.ts";
 import type { Backlog } from "./backlog-store/schema.ts";
 import { expandHome, type Config } from "./config.ts";
-import { Refused } from "./fleet.ts";
+import { checkDomainName, Refused } from "./fleet.ts";
 import { parseRemote } from "./forge.ts";
 import { changedFiles, gitOk, gitTry, inside, real, remoteUrl } from "./git.ts";
 import { homeDir } from "./cli-runtime.ts";
@@ -81,6 +81,7 @@ const isGitWiki = (path: string): boolean => existsSync(join(path, ".git"));
  */
 const ensureWiki = Effect.fn("ensureWiki")(function* (target: WikiTarget) {
   if (isGitWiki(target.path)) return;
+  if (!target.shared) yield* checkDomainName(target.domain);
   const title = target.shared ? "shared" : target.domain;
   yield* Effect.promise(async () => {
     await mkdir(target.path, { recursive: true });

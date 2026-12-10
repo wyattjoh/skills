@@ -59,6 +59,26 @@ const appWiki = ({
     return wiki;
   });
 
+describe("coordinate domain names at the CLI boundary", () => {
+  it.effect("refuses a domain with a path separator for wiki path and backlog show", () =>
+    Effect.gen(function* () {
+      const { state, run } = sandbox();
+      const refusal = "refused: ../evil is not a domain name: lowercase letters, digits, . _ -\n";
+      expect(yield* run(["wiki", "path", "--domain", "../evil"])).toEqual({
+        exit: 1,
+        stdout: "",
+        stderr: refusal,
+      });
+      expect(yield* run(["backlog", "show", "--domain", "../evil"])).toEqual({
+        exit: 1,
+        stdout: "",
+        stderr: refusal,
+      });
+      expect(readdirSync(state).includes("evil")).toBe(false);
+    }),
+  );
+});
+
 describe("coordinate wiki path", () => {
   it.effect("creates and git-initializes the domain wiki once and prints its path", () =>
     Effect.gen(function* () {

@@ -190,7 +190,9 @@ export const coordinatorDomain = Effect.fn("coordinatorDomain")(function* (
   flag: string | undefined,
 ) {
   const caller = yield* requireCoordinator();
-  return flag ?? caller.domain;
+  const domain = flag ?? caller.domain;
+  yield* checkDomainName(domain);
+  return domain;
 });
 
 /** Answer delivery overrides do not change who is allowed to write to the backlog. */
@@ -207,6 +209,7 @@ export const answerRoute = Effect.fn("answerRoute")(function* (
     return yield* new Refused({
       message: "a backlog change from outside a Herdr terminal names its domain: pass --domain",
     });
+  yield* checkDomainName(domain);
   return { domain, relayed: via === undefined ? caller?.domain === domain : via === "chat" };
 });
 
@@ -249,8 +252,9 @@ export const statusDomain = Effect.fn("statusDomain")(function* (
  * @returns Domain.
  */
 export const resolveDomain = Effect.fn("resolveDomain")(function* (flag: string | undefined) {
-  if (flag) return flag;
-  return (yield* ownCoordinator()).domain;
+  const domain = flag || (yield* ownCoordinator()).domain;
+  yield* checkDomainName(domain);
+  return domain;
 });
 
 /**
@@ -261,7 +265,10 @@ export const resolveDomain = Effect.fn("resolveDomain")(function* (flag: string 
  */
 export const domainOfCaller = Effect.fn("domainOfCaller")(function* (flag: string | undefined) {
   const env = yield* environment;
-  if (flag) return flag;
+  if (flag) {
+    yield* checkDomainName(flag);
+    return flag;
+  }
   const address = env.HC_TERMINAL_ID;
   if (!address)
     return yield* new Refused({
@@ -272,6 +279,7 @@ export const domainOfCaller = Effect.fn("domainOfCaller")(function* (flag: strin
     return yield* new Refused({
       message: `terminal ${address} carries no ${L.domain} label; pass --domain`,
     });
+  yield* checkDomainName(domain);
   return domain;
 });
 
