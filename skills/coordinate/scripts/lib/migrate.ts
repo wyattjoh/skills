@@ -257,6 +257,19 @@ export const migrateState = Effect.fn("migrateState")(function* (
     Effect.gen(function* () {
       const targetSession: StoreSession = to === "files" ? session : target;
       const sourceSession: StoreSession = to === "files" ? source : session;
+      // The source was read before any lock, so a writer may have changed it since. Read it again
+      // under the lock and refuse, before anything is copied, when it differs.
+      if (source.backend === "files") {
+        const current = yield* readAll(
+          source,
+          documents.map(({ key }) => key),
+        );
+        for (const [index, { key, stored }] of documents.entries())
+          if (!isDeepStrictEqual(current[index]?.value, stored.value))
+            return yield* new Refused({
+              message: `${source.location(key)} changed while migrating, so nothing was copied and the source was left in place; migrate again`,
+            });
+      }
       // Every refusal is found before the first write, so a refused migrate leaves the target as
       // it was.
       yield* preflight(target, documents);

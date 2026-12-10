@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -297,6 +298,57 @@ describe("coordinate state migrate", () => {
         "",
         "refused: archives stay files on the state home homebase; run coordinate state migrate on that machine\n",
       ]);
+    }),
+  );
+
+  it.effect("refuses when the backlog changes between the first read and the lock", () =>
+    Effect.gen(function* () {
+      const box = sandbox();
+      expect((yield* box.run(["start", "app"])).exit).toBe(0);
+      const backlog = join(box.state, "backlogs", "app.json");
+      const lock = join(box.state, "backlogs", "app.lock");
+      const calls = join(box.state, "bin", "calls.log");
+      const listings = () =>
+        readFileSync(calls, "utf8")
+          .split("\n")
+          .filter((line) => line.startsWith("ls")).length;
+      const before = listings();
+      // A live writer holds the backlog lock, so the migrate waits on it after its first read.
+      mkdirSync(lock);
+      writeFileSync(
+        join(lock, "owner.json"),
+        JSON.stringify({
+          pid: process.pid,
+          token: randomUUID(),
+          hostname: hostname(),
+          createdAt: new Date().toISOString(),
+        }),
+      );
+      const interfere = Effect.promise(async () => {
+        const deadline = Date.now() + 10_000;
+        while (listings() === before && Date.now() < deadline)
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        const document = JSON.parse(readFileSync(backlog, "utf8")) as Record<string, unknown>;
+        writeFileSync(
+          backlog,
+          `${JSON.stringify({ ...document, changedByWriter: true }, null, 2)}\n`,
+        );
+        rmSync(lock, { recursive: true });
+      });
+      const [result] = yield* Effect.all(
+        [box.run(["state", "migrate", "--to", "herdr-doc"]), interfere],
+        { concurrency: "unbounded" },
+      );
+      expect([result.exit, result.stdout, result.stderr]).toEqual([
+        1,
+        "",
+        `refused: ${backlog} changed while migrating, so nothing was copied and the source was left in place; migrate again\n`,
+      ]);
+      expect({
+        files: readdirSync(join(box.state, "backlogs")),
+        documents: Object.keys(box.cores().docs[FAKE_CORE] ?? {}),
+        changed: JSON.parse(readFileSync(backlog, "utf8")).changedByWriter,
+      }).toEqual({ files: ["app.json"], documents: [], changed: true });
     }),
   );
 
