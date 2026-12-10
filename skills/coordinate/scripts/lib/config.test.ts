@@ -15,7 +15,7 @@ describe("resolveConfig", () => {
       expect(config.forges).toEqual({ "github.com": "github", "codeberg.org": "forgejo" });
       expect(config.buildOutput).toEqual([...DEFAULT_BUILD_OUTPUT]);
       expect(config.quietHours).toBe(24);
-      expect([config.prListen, config.prListenMax]).toEqual([true, 10]);
+      expect([config.prListen, config.prListenMax]).toEqual([false, 10]);
       expect(config.waitingIndicator).toBe("coordinate.indicator.waiting");
       expect(config.branchPrefix).toBe("");
       expect(config.cores).toBe(8);
@@ -28,8 +28,8 @@ describe("resolveConfig", () => {
 
   it.effect("takes the PR listener opt-out and cap", () =>
     Effect.gen(function* () {
-      const config = yield* resolve({ pr_listen: false, pr_listen_max: 3 });
-      expect([config.prListen, config.prListenMax]).toEqual([false, 3]);
+      const config = yield* resolve({ pr_listen: true, pr_listen_max: 3 });
+      expect([config.prListen, config.prListenMax]).toEqual([true, 3]);
     }),
   );
 

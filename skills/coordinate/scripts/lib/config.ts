@@ -20,7 +20,7 @@ export type Config = {
   delegateClaudeArgs: string[];
   delegatePiArgs: string[];
   forges: Record<string, ForgeKind>;
-  /** Whether the watcher listens for GitHub PR events (`pr_listen`, default on). */
+  /** Whether the watcher listens for GitHub PR events (`pr_listen`, default off). */
   prListen: boolean;
   /** The most PRs one watcher listens to at once (`pr_listen_max`, default 10); the rest poll. */
   prListenMax: number;
@@ -304,7 +304,7 @@ export const resolveConfig = Effect.fn("resolveConfig")(function* (
     delegateClaudeArgs: [...(file.delegate_claude_args ?? [])],
     delegatePiArgs: [...(file.delegate_pi_args ?? [])],
     forges: { ...DEFAULT_FORGES, ...file.forges },
-    prListen: file.pr_listen ?? true,
+    prListen: file.pr_listen ?? false,
     prListenMax: Math.max(0, Math.floor(file.pr_listen_max ?? 10)),
     buildOutput: [...DEFAULT_BUILD_OUTPUT, ...(file.build_output ?? [])],
     quietHours: file.quiet_hours ?? 24,

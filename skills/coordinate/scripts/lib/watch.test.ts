@@ -1420,18 +1420,21 @@ describe("watch subscribed PRs", () => {
           return { kill: () => (child.killed = true) };
         };
         yield* withProc(
-          watch(config, {
-            domain: "app",
-            intervalMs: 5,
-            forgeIntervalMs: 60_000,
-            maxMs: 600_000,
-            owner: undefined,
-            replace: false,
-            deliver: false,
-            today: () => "2026-11-12",
-            follow: true,
-            emit: () => undefined,
-          }),
+          watch(
+            { ...config, prListen: true },
+            {
+              domain: "app",
+              intervalMs: 5,
+              forgeIntervalMs: 60_000,
+              maxMs: 600_000,
+              owner: undefined,
+              replace: false,
+              deliver: false,
+              today: () => "2026-11-12",
+              follow: true,
+              emit: () => undefined,
+            },
+          ),
           fake.layer,
         ).pipe(Effect.provideService(ListenSpawnService, spawn), Effect.timeoutOption(700));
         const graphql = fake.calls.filter(({ argv }) => argv[2] === "graphql").length;
@@ -1476,18 +1479,21 @@ describe("watch subscribed PRs", () => {
         return { kill: () => (killed[index] = true) };
       };
       yield* withProc(
-        watch(config, {
-          domain: "app",
-          intervalMs: 5,
-          forgeIntervalMs: 60_000,
-          maxMs: 300,
-          owner: undefined,
-          replace: false,
-          deliver: false,
-          today: () => "2026-11-12",
-          follow: false,
-          emit: () => undefined,
-        }),
+        watch(
+          { ...config, prListen: true },
+          {
+            domain: "app",
+            intervalMs: 5,
+            forgeIntervalMs: 60_000,
+            maxMs: 300,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            today: () => "2026-11-12",
+            follow: false,
+            emit: () => undefined,
+          },
+        ),
         fake.layer,
       ).pipe(Effect.provideService(ListenSpawnService, spawn));
       expect(killed).toEqual([true]);
