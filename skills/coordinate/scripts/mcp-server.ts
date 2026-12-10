@@ -19,7 +19,8 @@ import {
   retroCloseValue,
   retroListValue,
 } from "./lib/backlog-doc.ts";
-import { recordKindFromId, type ItemAskInput } from "./lib/backlog-store/ops.ts";
+import { itemUpdateDomain } from "./lib/item-update-rule.ts";
+import { recordKindFromId, type ItemAskInput, type ItemUpdate } from "./lib/backlog-store/ops.ts";
 import type { Ask } from "./lib/backlog-store/schema.ts";
 import { policyView, retroView } from "./lib/backlog-view.ts";
 import { loadConfig, type Config } from "./lib/config.ts";
@@ -29,7 +30,6 @@ import {
   ANSWER_VIAS,
   answerDomain,
   answerRoute,
-  statusDomain,
   domainOfCaller,
   resolveDomain,
   Refused,
@@ -425,28 +425,25 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
         none(removePr);
       if (status === undefined && listsEmpty && due === undefined)
         throw new Refused({ message: "pass at least one item update field" });
-      const statusOnly = status !== undefined && listsEmpty && due === undefined;
+      const update: ItemUpdate = {
+        id,
+        status,
+        decidedMarkdown: decisionsMarkdown,
+        touch,
+        untouch,
+        blockedBy,
+        unblock,
+        pr,
+        removePr,
+        due,
+        now: now(),
+      };
       return jsonResult(
         await runValue((config) =>
-          Effect.flatMap(
-            statusOnly ? statusDomain(domain, status) : coordinatorDomain(domain),
-            (checkedDomain) =>
-              Effect.tap(
-                itemUpdateValue(config, checkedDomain, {
-                  id,
-                  status,
-                  decidedMarkdown: decisionsMarkdown,
-                  touch,
-                  untouch,
-                  blockedBy,
-                  unblock,
-                  pr,
-                  removePr,
-                  due,
-                  now: now(),
-                }),
-                () => updateWaitingIndicatorBestEffort(config, checkedDomain),
-              ),
+          Effect.flatMap(itemUpdateDomain(domain, update), (checkedDomain) =>
+            Effect.tap(itemUpdateValue(config, checkedDomain, update), () =>
+              updateWaitingIndicatorBestEffort(config, checkedDomain),
+            ),
           ),
         ),
       );

@@ -804,6 +804,67 @@ describe("coordinate MCP server", () => {
     }),
   );
 
+  it.effect("shares the status-only rule and record-kind check with the CLI item update", () =>
+    Effect.gen(function* () {
+      const outside = yield* connect({ HC_TERMINAL_ID: "" });
+      const outsideCall = (name: string, args: JsonObject) =>
+        callOn(outside, { name, arguments: args });
+      const outsideFailure = (name: string, args: JsonObject) =>
+        Effect.map(
+          outsideCall(name, args),
+          (result) => (result.content as Array<{ text: string }>)[0]?.text ?? "",
+        );
+      const id = (yield* cliAdd("Status-only parity")).id as string;
+
+      // A status alone from outside a terminal goes through both front ends.
+      const viaMcp = structured(
+        yield* outsideCall("item_update", { domain: DOMAIN, id, status: "parked" }),
+      );
+      expect(viaMcp.status).toBe("parked");
+      const viaCli = JSON.parse(
+        yield* cliRun(["item", "update", id, "--status", "building", "--json"], DOMAIN, ""),
+      ) as JsonObject;
+      expect(viaCli.status).toBe("building");
+
+      // Anything beyond the status, or a status outside the allowed set, is refused alike.
+      const refusals = [
+        {
+          mcp: { domain: DOMAIN, id, status: "building", touch: ["repo-a"] },
+          cli: ["--status", "building", "--touch", "repo-a"],
+          exitCode: 2,
+        },
+        { mcp: { domain: DOMAIN, id, status: "done" }, cli: ["--status", "done"], exitCode: 1 },
+      ];
+      for (const { mcp, cli: flags, exitCode } of refusals) {
+        const refused = yield* cliResult(["item", "update", id, ...flags], DOMAIN, "");
+        expect(refused.exitCode).toBe(exitCode);
+        expect(refused.stderr).toContain(yield* outsideFailure("item_update", mcp));
+      }
+
+      // A finding id gets the CLI's kind refusal, from inside and outside a terminal.
+      const findingId = structured(
+        yield* call("finding_add", {
+          kind: "issue",
+          title: "Kind check",
+          detailMarkdown: FINDING_DETAIL,
+        }),
+      ).id as string;
+      const kindRefusal = yield* cliResult(
+        ["item", "update", findingId, "--status", "building"],
+        DOMAIN,
+        "",
+      );
+      const kindMessage = `${findingId} is a finding; use coordinate finding edit ${findingId} --title "<title>"`;
+      expect([kindRefusal.exitCode, kindRefusal.stderr]).toEqual([1, `refused: ${kindMessage}\n`]);
+      expect(
+        yield* outsideFailure("item_update", { domain: DOMAIN, id: findingId, status: "building" }),
+      ).toBe(kindMessage);
+      expect(yield* failure("item_update", { id: findingId, status: "building" })).toBe(
+        kindMessage,
+      );
+    }),
+  );
+
   // The real entry point over stdio, as Claude Code starts it: one smoke test.
   it("serves the tools over stdio from its entry point", async () => {
     const transport = new StdioClientTransport({

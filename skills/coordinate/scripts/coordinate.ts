@@ -56,7 +56,8 @@ import {
   RETRO_REASONS,
   type RetroReason,
 } from "./lib/backlog-store/schema.ts";
-import { filedUnder, recordKindFromId, retroOf } from "./lib/backlog-store/ops.ts";
+import { filedUnder, recordKindFromId, retroOf, type ItemUpdate } from "./lib/backlog-store/ops.ts";
+import { checkRecordKind, itemUpdateDomain } from "./lib/item-update-rule.ts";
 import { answerDialog, answerDialogHerdr } from "./lib/answer-dialog.ts";
 import { absolutePath, loadConfig, MissingFolder, type Config } from "./lib/config.ts";
 import { useStateBackend } from "./lib/state.ts";
@@ -83,7 +84,6 @@ import {
   callerRole,
   checkDomainName,
   coordinatorDomain,
-  statusDomain,
   domainOfCaller,
   Refused,
   resolveDomain,
@@ -1769,45 +1769,6 @@ const harnessPolicyCommand = Command.make("harness-policy").pipe(
   ]),
 );
 
-const checkRecordKind = (
-  id: string,
-  expected: "item" | "finding",
-  action:
-    | "show"
-    | "close"
-    | "edit"
-    | "update"
-    | "answer"
-    | "start"
-    | "attach"
-    | "detach"
-    | "promote",
-) => {
-  const actual = recordKindFromId(id);
-  if (!/^[if][0-9]+$/.test(id) || actual === undefined || actual === expected) return Effect.void;
-  const verb =
-    action === "update"
-      ? "edit"
-      : action === "start" || action === "attach" || action === "detach" || action === "promote"
-        ? "show"
-        : action;
-  const args =
-    verb === "close"
-      ? ' --outcome-md "<outcome>"'
-      : verb === "edit"
-        ? ' --title "<title>"'
-        : verb === "answer"
-          ? actual === "finding"
-            ? ' --ask-id <ask-id> --answer "<answer>"'
-            : ' --ask-id <ask-id> "<answer>"'
-          : "";
-  return Effect.fail(
-    new Refused({
-      message: `${id} is ${actual === "item" ? "an item" : "a finding"}; use coordinate ${actual} ${verb} ${id}${args}`,
-    }),
-  );
-};
-
 const recordShowCommand = (kind: "item" | "finding") =>
   Command.make(
     "show",
@@ -1938,77 +1899,42 @@ const itemUpdateCommand = Command.make(
   },
   (options) => {
     const status = Option.getOrUndefined(options.status) as ItemStatus | undefined;
-    // A change of status alone is the one item update the Backlog panel may run outside a terminal.
-    const statusOnly =
-      status !== undefined &&
-      Option.isNone(options.outcome) &&
-      Option.isNone(options.outcomeMd) &&
-      options.decided.length === 0 &&
-      options.decidedMd.length === 0 &&
-      options.touch.length === 0 &&
-      options.untouch.length === 0 &&
-      options.blockedBy.length === 0 &&
-      options.unblock.length === 0 &&
-      options.pr.length === 0 &&
-      options.removePr.length === 0 &&
-      Option.isNone(options.due) &&
-      !options.noDue &&
-      Option.isNone(options.ask) &&
-      Option.isNone(options.askMd) &&
-      Option.isNone(options.context) &&
-      Option.isNone(options.contextMd) &&
-      options.option.length === 0 &&
-      options.optionMd.length === 0 &&
-      Option.isNone(options.rec) &&
-      Option.isNone(options.why) &&
-      Option.isNone(options.whyMd) &&
-      Option.isNone(options.note) &&
-      Option.isNone(options.noteMd) &&
-      Option.isNone(options.answer) &&
-      Option.isNone(options.answerMd) &&
-      Option.isNone(options.expectedAsk);
     const domainFlag = Option.getOrUndefined(options.domain);
+    const update: ItemUpdate = {
+      id: options.id,
+      status,
+      outcome: Option.getOrUndefined(options.outcome),
+      outcomeMarkdown: Option.getOrUndefined(options.outcomeMd),
+      decided: [...options.decided],
+      decidedMarkdown: [...options.decidedMd],
+      touch: [...options.touch],
+      untouch: [...options.untouch],
+      blockedBy: [...options.blockedBy],
+      unblock: [...options.unblock],
+      pr: [...options.pr],
+      removePr: [...options.removePr],
+      due: options.noDue ? null : Option.getOrUndefined(options.due),
+      ask: Option.getOrUndefined(options.ask),
+      askMarkdown: Option.getOrUndefined(options.askMd),
+      context: Option.getOrUndefined(options.context),
+      contextMarkdown: Option.getOrUndefined(options.contextMd),
+      options: [...options.option],
+      optionsMarkdown: [...options.optionMd],
+      rec: Option.getOrUndefined(options.rec),
+      why: Option.getOrUndefined(options.why),
+      whyMarkdown: Option.getOrUndefined(options.whyMd),
+      answer: Option.getOrUndefined(options.answer),
+      answerMarkdown: Option.getOrUndefined(options.answerMd),
+      expectedAsk: Option.getOrUndefined(options.expectedAsk),
+      note: Option.getOrUndefined(options.note),
+      noteMarkdown: Option.getOrUndefined(options.noteMd),
+      now: new Date().toISOString(),
+    };
     return execute((config) =>
-      Effect.flatMap(
-        Effect.andThen(
-          checkRecordKind(options.id, "item", "update"),
-          statusOnly ? statusDomain(domainFlag, status) : coordinatorDomain(domainFlag),
+      Effect.flatMap(itemUpdateDomain(domainFlag, update), (domain) =>
+        Effect.tap(itemUpdate(config, domain, { ...update, json: options.json }), () =>
+          updateWaitingIndicatorBestEffort(config, domain),
         ),
-        (domain) =>
-          Effect.tap(
-            itemUpdate(config, domain, {
-              id: options.id,
-              status,
-              outcome: Option.getOrUndefined(options.outcome),
-              outcomeMarkdown: Option.getOrUndefined(options.outcomeMd),
-              decided: [...options.decided],
-              decidedMarkdown: [...options.decidedMd],
-              touch: [...options.touch],
-              untouch: [...options.untouch],
-              blockedBy: [...options.blockedBy],
-              unblock: [...options.unblock],
-              pr: [...options.pr],
-              removePr: [...options.removePr],
-              due: options.noDue ? null : Option.getOrUndefined(options.due),
-              ask: Option.getOrUndefined(options.ask),
-              askMarkdown: Option.getOrUndefined(options.askMd),
-              context: Option.getOrUndefined(options.context),
-              contextMarkdown: Option.getOrUndefined(options.contextMd),
-              options: [...options.option],
-              optionsMarkdown: [...options.optionMd],
-              rec: Option.getOrUndefined(options.rec),
-              why: Option.getOrUndefined(options.why),
-              whyMarkdown: Option.getOrUndefined(options.whyMd),
-              answer: Option.getOrUndefined(options.answer),
-              answerMarkdown: Option.getOrUndefined(options.answerMd),
-              expectedAsk: Option.getOrUndefined(options.expectedAsk),
-              note: Option.getOrUndefined(options.note),
-              noteMarkdown: Option.getOrUndefined(options.noteMd),
-              json: options.json,
-              now: new Date().toISOString(),
-            }),
-            () => updateWaitingIndicatorBestEffort(config, domain),
-          ),
       ),
     );
   },
