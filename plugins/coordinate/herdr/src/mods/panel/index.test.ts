@@ -567,7 +567,7 @@ test("renders the Files-style toolbar header", async () => {
     border_b: 1,
     border_color: "#525252",
   });
-  expect(header.children).toHaveLength(4);
+  expect(header.children).toHaveLength(5);
   expect([text(brand), brand.styles]).toEqual(["Backlog", { font_semibold: true }]);
   expect([text(spacer), spacer.styles]).toEqual(["", { flex_1: true }]);
   expect(ids(header, "toolbar-")).toEqual(["toolbar-domain"]);
@@ -2306,7 +2306,7 @@ test("follows focus to another domain's document", async () => {
   await settle();
   const root = render();
   expect(trail(root)).toBe("⌂ › beta");
-  expect(text(get(root, "toolbar"))).toBe("Backlog beta");
+  expect(text(get(root, "toolbar"))).toBe("Backlog Chips 1 beta");
   expect(text(get(root, "focus"))).toBe("Beta focus");
   expect(text(get(root, "items-empty"))).toBe("No items");
 });
@@ -2812,8 +2812,8 @@ test("opens a domain from the listing and the home crumb returns to it", async (
   expect(trail(root)).toBe("⌂");
   expect(get(root, "crumb-home").click).toBe(undefined);
   const toolbar = get(root, "toolbar");
-  expect(toolbar.children).toHaveLength(3);
-  expect(toolbar.children.map((child) => text(child))).toEqual(["Backlog", "", ""]);
+  expect(toolbar.children).toHaveLength(4);
+  expect(toolbar.children.map((child) => text(child))).toEqual(["Backlog", "", "Chips 1", ""]);
 });
 
 test("the home crumb lists every domain while focus names one, until focus moves", async () => {
@@ -3676,7 +3676,7 @@ test("shows only the question and answer in each compact card, and reveals the r
 
   toggleAnswered(render, 1, ctx.cx);
   expect(get(render(), "ask-answered-1-answer-note-markdown").styles.markdown).toBe(
-    "see [i1](coordinate-panel:i1)",
+    "see [● i1 Name the panel](coordinate-panel:i1)",
   );
   toggleAnswered(render, 1, ctx.cx);
   expect(ids(render(), "ask-answered-1-answer-note")).toEqual([]);
@@ -4546,7 +4546,7 @@ test("a promoted finding's long item title wraps beside its status", async () =>
   backlogWatch()!.fire([DOC]);
   await settle();
   const root = render();
-  expect(text(get(root, "finding-state"))).toBe(`Promoted i5 ${title}`);
+  expect(text(get(root, "finding-state"))).toBe("Promoted i5 A promoted item whose t…");
   expect(get(root, "finding-state-line").styles).toMatchObject({ w_full: true, min_w_0: true });
   expect(get(root, "finding-status").styles.flex_none).toBe(true);
   expect(get(root, "finding-promoted").styles).toMatchObject({ flex_1: true, min_w_0: true });
@@ -6716,7 +6716,7 @@ test("the header cog replaces the domain label and opens the global policy on Do
     "No backlogs yet Run coordinate start <domain> to create one.",
   ]);
   expect(ids(root, "harness-policy-")).toEqual(["harness-policy-open"]);
-  expect(text(get(root, "toolbar"))).toBe("Backlog");
+  expect(text(get(root, "toolbar"))).toBe("Backlog Chips 1");
   expect(get(root, "harness-policy-open").styles.tooltip).toBe("Delegate harness policy");
   expect(get(root, "harness-policy-open").styles.bg).toBe(theme().chrome);
   get(root, "harness-policy-open").click!({}, ctx.cx);
@@ -6733,7 +6733,7 @@ test("on a domain page the cog opens that domain's policy, from the overview, a 
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(add(emptyBacklog("alpha", null), "A work item")));
   const { ctx, render } = await mount();
-  expect(text(get(render(), "toolbar"))).toBe("Backlog alpha");
+  expect(text(get(render(), "toolbar"))).toBe("Backlog Chips 1 alpha");
   expect(ids(render(), "harness-policy-")).toEqual(["harness-policy-open"]);
   openPage(render(), "policies", ctx.cx);
   get(render(), "harness-policy-open").click!({}, ctx.cx);
@@ -7624,7 +7624,9 @@ test("opens a wiki page with its frontmatter facts and its body as Markdown", as
     "Sources policy:p1",
     "Supersedes None",
   ]);
-  expect(markdownOf(root, "wiki-fact-sources-0-markdown")).toBe("item\\:[i1](coordinate-panel:i1)");
+  expect(markdownOf(root, "wiki-fact-sources-0-markdown")).toBe(
+    "item\\:[● i1 First](coordinate-panel:i1)",
+  );
   expect(get(root, "wiki-page-markdown-poll-interval").styles.markdown).toBe(
     "# Poll\n\nWhy **5s**.\n",
   );
@@ -7740,9 +7742,11 @@ test("opens the Retros page from the Lists card, newest first, with linked subje
     "r2 retro-other Running gone Reviews session s-other Reason: every-5th",
   );
   expect(markdownOf(root, "retro-subject-r1")).toBe(
-    "Reviews [i1](coordinate-panel:i1)\\, session s\\-impl",
+    "Reviews [● i1 First](coordinate-panel:i1)\\, session s\\-impl",
   );
-  expect(markdownOf(root, "retro-findings-r1")).toBe("Findings\\: [f5](coordinate-panel:f5)");
+  expect(markdownOf(root, "retro-findings-r1")).toBe(
+    "Findings\\: [● f5 Brief the stop point](coordinate-panel:f5)",
+  );
   expect([text(get(root, "retro-reason-r1")), text(get(root, "retro-wiki-r1"))]).toEqual([
     "Reason: problem",
     "wiki: [[poll-interval]]",
@@ -7833,14 +7837,12 @@ test("lists the domain's PR subscriptions on the Subscriptions page with their l
   openPage(render(), "subscriptions", ctx.cx);
   const root = render();
   expect(trail(root)).toBe("⌂ › alpha › Subscriptions");
-  expect(text(get(root, "subscription-github.com/a/b#7"))).toBe("Linked");
-  expect(markdownOf(root, "subscription-pr-github.com/a/b#7")).toBe(
-    "[github\\.com\\/a\\/b\\#7](https://github.com/a/b/pull/7)",
-  );
+  expect(text(get(root, "subscription-github.com/a/b#7"))).toBe("a/b#7 Linked");
+  expect(text(get(root, "subscription-pr-github.com/a/b#7"))).toBe("a/b#7");
   expect(markdownOf(root, "subscription-items-github.com/a/b#7")).toBe(
-    "Items\\: [i1](coordinate-panel:i1)\\, [i2](coordinate-panel:i2)",
+    "Items\\: [● i1 First](coordinate-panel:i1)\\, [● i2 Second](coordinate-panel:i2)",
   );
-  expect(text(get(root, "subscription-github.com/a/b#8"))).toBe("Manual Items: none");
+  expect(text(get(root, "subscription-github.com/a/b#8"))).toBe("a/b#8 Manual Items: none");
 });
 
 test("opens a subscribed PR from the Subscriptions page: the status URL when known, else derived", async () => {
@@ -7858,10 +7860,8 @@ test("opens a subscribed PR from the Subscriptions page: the status URL when kno
   Object.assign(ctx.cx, { open_url: (url: string) => opened.push(url) });
   openPage(render(), "subscriptions", ctx.cx);
   const root = render();
-  const url7 = markdownOf(root, "subscription-pr-github.com/a/b#7").replace(/^.*\]\(|\)$/g, "");
-  const url8 = markdownOf(root, "subscription-pr-github.com/a/b#8").replace(/^.*\]\(|\)$/g, "");
-  clickLink(root, "subscription-pr-github.com/a/b#7", url7, ctx.cx);
-  clickLink(root, "subscription-pr-github.com/a/b#8", url8, ctx.cx);
+  press(root, "subscription-pr-github.com/a/b#7", ctx.cx);
+  press(root, "subscription-pr-github.com/a/b#8", ctx.cx);
   expect(opened).toEqual(["https://x.test/p7", "https://github.com/a/b/pull/8"]);
 });
 
@@ -7878,8 +7878,8 @@ test("opens an item's PR from its Details with the status URL when known", async
   const opened: string[] = [];
   Object.assign(ctx.cx, { open_url: (url: string) => opened.push(url) });
   openDetail(view, "i1", ctx.cx);
-  expect(markdownOf(render(), "fact-prs-0")).toBe("[github\\.com\\/a\\/b\\#7](https://x.test/p7)");
-  clickLink(render(), "fact-prs-0", "https://x.test/p7", ctx.cx);
+  expect(text(get(render(), "fact-prs-0"))).toBe("a/b#7");
+  press(render(), "fact-prs-0", ctx.cx);
   expect(opened).toEqual(["https://x.test/p7"]);
 });
 
@@ -7897,16 +7897,14 @@ test("shows an item's linked pull requests in its Details, one per row", async (
   host.files.set(DOC, JSON.stringify(withPrLinks()));
   const { ctx, render, view } = await mount();
   openDetail(view, "i1", ctx.cx);
-  expect(markdownOf(render(), "fact-prs-0")).toBe(
-    "[github\\.com\\/a\\/b\\#7](https://github.com/a/b/pull/7)",
-  );
-  expect(markdownOf(render(), "fact-prs-1")).toBe(
-    "[github\\.com\\/a\\/b\\#9](https://github.com/a/b/pull/9)",
-  );
+  expect([text(get(render(), "fact-prs-0")), text(get(render(), "fact-prs-1"))]).toEqual([
+    "a/b#7",
+    "a/b#9",
+  ]);
   const opened: string[] = [];
   Object.assign(ctx.cx, { open_url: (url: string) => opened.push(url) });
-  clickLink(render(), "fact-prs-0", "https://github.com/a/b/pull/7", ctx.cx);
-  clickLink(render(), "fact-prs-1", "https://github.com/a/b/pull/9", ctx.cx);
+  press(render(), "fact-prs-0", ctx.cx);
+  press(render(), "fact-prs-1", ctx.cx);
   expect(opened).toEqual(["https://github.com/a/b/pull/7", "https://github.com/a/b/pull/9"]);
   openDetail(view, "i3", ctx.cx);
   expect(ids(render(), "fact-prs")).toEqual([]);
@@ -7926,10 +7924,15 @@ test("badges each linked pull request on an item row and opens it without openin
     ids(root, "pr-i2-"),
     ids(root, "pr-i3-"),
   ]).toEqual([
-    ["pr-i1-github.com/a/b#7", "pr-i1-github.com/a/b#9"],
+    [
+      "pr-i1-github.com/a/b#7-hover",
+      "pr-i1-github.com/a/b#7",
+      "pr-i1-github.com/a/b#9-hover",
+      "pr-i1-github.com/a/b#9",
+    ],
     "#7",
     "#9",
-    ["pr-i2-github.com/a/b#7"],
+    ["pr-i2-github.com/a/b#7-hover", "pr-i2-github.com/a/b#7"],
     [],
   ]);
   let stopped = 0;
@@ -7951,11 +7954,10 @@ test("tones each PR badge by the PR's state, and mutes it on a failed read", asy
   const { ctx, render } = await mount();
   const opened: string[] = [];
   Object.assign(ctx.cx, { open_url: (url: string) => opened.push(url) });
-  const color = (id: string) =>
-    (get(render(), id).nodes[0] as { styles: Record<string, unknown> }).styles.text_color;
+  const color = (id: string) => get(render(), id).styles.bg;
   expect([color("pr-i1-github.com/a/b#7"), color("pr-i1-github.com/a/b#9")]).toEqual([
-    "#f97316",
-    "#ef4444",
+    "#f9731626",
+    "#ef444426",
   ]);
   press(render(), "pr-i1-github.com/a/b#7", Object.assign(ctx.cx, { stop_propagation: () => {} }));
   expect(opened).toEqual(["https://x.test/p"]);
@@ -7971,10 +7973,7 @@ test("tones an open PR badge green", async () => {
     ]),
   );
   const { render } = await mount();
-  expect(
-    (get(render(), "pr-i1-github.com/a/b#7").nodes[0] as { styles: Record<string, unknown> }).styles
-      .text_color,
-  ).toBe("#22c55e");
+  expect(get(render(), "pr-i1-github.com/a/b#7").styles.bg).toBe("#22c55e26");
 });
 
 test("tones an open draft PR badge muted, and a ready one green", async () => {
@@ -7988,12 +7987,12 @@ test("tones an open draft PR badge muted, and a ready one green", async () => {
     ]),
   );
   const { render } = await mount();
-  const color = (id: string) =>
-    (get(render(), id).nodes[0] as { styles: Record<string, unknown> }).styles.text_color;
+  const color = (id: string) => get(render(), id).styles.bg;
   expect([color("pr-i1-github.com/a/b#7"), color("pr-i1-github.com/a/b#9")]).toEqual([
-    "#a3a3a3",
-    "#22c55e",
+    "#a3a3a326",
+    "#22c55e26",
   ]);
+  expect(hoverText(render(), "pr-i1-github.com/a/b#7")).toContain("Draft draft");
 });
 
 test("keeps the muted PR badge when the PR read fails", async () => {
@@ -8001,10 +8000,7 @@ test("keeps the muted PR badge when the PR read fails", async () => {
   host.files.set(DOC, JSON.stringify(withPrLinks()));
   watchFailures.set("prs:alpha", { code: 1, stderr: "boom" });
   const { render } = await mount();
-  expect(
-    (get(render(), "pr-i1-github.com/a/b#7").nodes[0] as { styles: Record<string, unknown> }).styles
-      .text_color,
-  ).toBe("#a3a3a3");
+  expect(get(render(), "pr-i1-github.com/a/b#7").styles.bg).toBe("#a3a3a326");
 });
 
 // The renderer's herdr mock reports /Users/test as the home folder.
@@ -8117,7 +8113,7 @@ test("links a known id in a plain decision and opens that item when clicked", as
   openDetail(view, "i1", ctx.cx);
   const root = render();
   expect(markdownOf(root, "decided-0-markdown")).toBe(
-    "Follow [i2](coordinate-panel:i2)\\, not i99",
+    "Follow [● i2 Write the store](coordinate-panel:i2)\\, not i99",
   );
   expect(ids(root, "decided-1-markdown")).toEqual([]);
   expect(text(get(root, "decided-1"))).toBe("No ids here 2026-11-16");
@@ -8145,7 +8141,7 @@ test("links a finding id in a Markdown detail and opens that finding when clicke
   get(render(), "finding-f3").click!({}, ctx.cx);
   const root = render();
   expect(markdownOf(root, "fact-detail-markdown")).toBe(
-    "Same as **[f4](coordinate-panel:f4)**, see [`f2`](coordinate-panel:f2)",
+    "Same as **[● f4 Old crash](coordinate-panel:f4)**, see [● f2 Flaky watcher test](coordinate-panel:f2)",
   );
   clickLink(root, "fact-detail-markdown", "coordinate-panel:f4", ctx.cx);
   expect(text(get(render(), "finding-title"))).toBe("f4 Old crash");
@@ -8167,7 +8163,7 @@ test("opens the Policies page with a linked policy's row revealed", async () => 
   host.files.set(DOC, JSON.stringify(backlog));
   const { ctx, render } = await mount();
   let root = render();
-  expect(markdownOf(root, "focus-markdown")).toBe("Follow [p12](coordinate-panel:p12)");
+  expect(markdownOf(root, "focus-markdown")).toBe("Follow [● p12 rule 12](coordinate-panel:p12)");
   clickLink(root, "focus-markdown", "coordinate-panel:p12", ctx.cx);
   root = render();
   expect(trail(root)).toBe("⌂ › alpha › Policies");
@@ -8187,7 +8183,7 @@ test("links ids in a wiki page body, and a web link still opens in the browser",
   await settle();
   const root = render();
   expect(markdownOf(root, "wiki-page-markdown-poll-interval")).toBe(
-    "From [i1](coordinate-panel:i1).\n",
+    "From [● i1 First](coordinate-panel:i1).\n",
   );
   clickLink(root, "wiki-page-markdown-poll-interval", "https://x.test/", ctx.cx);
   clickLink(root, "wiki-page-markdown-poll-interval", "file:///etc/passwd", ctx.cx);
@@ -8916,9 +8912,7 @@ test("a blocker in a backlog that cannot be read keeps its item Blocked, Not rea
   await settle();
   expect(text(get(render(), "blocked-i1"))).toBe("waits on beta:i1");
   openDetail(view, "i1", ctx.cx);
-  expect(markdownOf(render(), "fact-blocked-by-1")).toBe(
-    "[beta:i1](coordinate-panel:beta:i1) · Not read",
-  );
+  expect(text(get(render(), "fact-blocked-by-1"))).toBe("beta:i1");
 });
 
 test("the detail lists each blocker linked with its state and what the item blocks", async () => {
@@ -8933,25 +8927,96 @@ test("the detail lists each blocker linked with its state and what the item bloc
   openDetail(view, "i1", ctx.cx);
   const blocked = render();
   expect([
-    markdownOf(blocked, "fact-blocked-by-0"),
-    markdownOf(blocked, "fact-blocked-by-1"),
+    text(get(blocked, "fact-blocked-by-0")),
+    text(get(blocked, "fact-blocked-by-1")),
     ids(blocked, "fact-blocks"),
-  ]).toEqual([
-    "[i2](coordinate-panel:i2) · Open",
-    "[beta:i1](coordinate-panel:beta:i1) · Building",
-    [],
-  ]);
+  ]).toEqual(["i2 Migrate db", "beta:i1 Cut release", []]);
   openDetail(view, "i2", ctx.cx);
   const blocker = render();
   expect([
     ids(blocker, "fact-blocked-by"),
-    markdownOf(blocker, "fact-blocks-0"),
-    markdownOf(blocker, "fact-blocks-1"),
-  ]).toEqual([[], "[i1](coordinate-panel:i1)", "[i3](coordinate-panel:i3)"]);
-  clickLink(blocker, "fact-blocks-0", "coordinate-panel:i1", ctx.cx);
+    text(get(blocker, "fact-blocks-0")),
+    text(get(blocker, "fact-blocks-1")),
+  ]).toEqual([[], "i1 Ship login", "i3 Write docs"]);
+  press(blocker, "fact-blocks-0", ctx.cx);
   expect(trail(render())).toBe("⌂ › alpha › i1");
-  clickLink(render(), "fact-blocked-by-1", "coordinate-panel:beta:i1", ctx.cx);
+  press(render(), "fact-blocked-by-1", ctx.cx);
   await settle();
   expect(trail(render())).toBe("⌂ › beta › i1");
-  expect(markdownOf(render(), "fact-blocks-0")).toBe("[alpha:i1](coordinate-panel:alpha:i1)");
+  expect(text(get(render(), "fact-blocks-0"))).toBe("alpha:i1 Ship login");
+});
+
+// Reference chips: the ten looks, their hover cards and the picker.
+const hoverText = (root: Node, id: string): string => {
+  const card = get(root, `${id}-hover`).styles.hover_content;
+  return text(card as unknown as Node);
+};
+
+test("a chip's hover card shows the record's detail, and clicking the chip opens it", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withBlockers()));
+  const { ctx, view, render } = await mount();
+  await settle();
+  openDetail(view, "i1", ctx.cx);
+  const root = render();
+  expect(text(get(root, "fact-blocked-by-0"))).toBe("i2 Migrate db");
+  expect(hoverText(root, "fact-blocked-by-0")).toBe(
+    "◆ i2 Open Migrate db Status Open Created 2026-11-17 Click to open",
+  );
+  press(root, "fact-blocked-by-0", ctx.cx);
+  expect(trail(render())).toBe("⌂ › alpha › i2");
+});
+
+test("the picker lists ten chip looks and switching one redraws every chip and prose ref", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withBlockers()));
+  const { ctx, view, render } = await mount();
+  await settle();
+  openDetail(view, "i1", ctx.cx);
+  expect(text(get(render(), "chip-style-open"))).toBe("Chips 1");
+  const open = get(render(), "chip-style-menu").styles.on_open_change as (
+    open: boolean,
+    cx: unknown,
+  ) => void;
+  open(true, ctx.cx);
+  const menu = render();
+  expect(ids(menu, "chip-style-").filter((id) => /-\d+$/.test(id)).length).toBe(10);
+  expect(text(get(menu, "chip-style-3"))).toBe("3. Outlined square, bar");
+  press(menu, "chip-style-3", ctx.cx);
+  const after = render();
+  expect(text(get(after, "chip-style-open"))).toBe("Chips 3");
+  expect(get(after, "fact-blocked-by-0").styles.border_color).toBe("#737373");
+});
+
+test("each of the ten chip looks draws the same ref differently", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withBlockers()));
+  const { ctx, view, render } = await mount();
+  await settle();
+  openDetail(view, "i1", ctx.cx);
+  const looks = new Set<string>();
+  for (let variant = 1; variant <= 10; variant += 1) {
+    (view as unknown as { chipVariant: number }).chipVariant = variant;
+    const chip = get(render(), "fact-blocked-by-0");
+    looks.add(JSON.stringify([text(chip), walk(chip).map((node) => node.styles)]));
+  }
+  expect(looks.size).toBe(10);
+});
+
+test("a prose ref is tinted by its status through highlight_range", async () => {
+  focusDomain("alpha");
+  let backlog = add(emptyBacklog("alpha", null), "Pick a store", {
+    decided: [{ text: "Follow i2", at: "2026-11-16" }],
+  });
+  backlog = add(backlog, "Write the store");
+  host.files.set(DOC, JSON.stringify(backlog));
+  const { ctx, view, render } = await mount();
+  openDetail(view, "i1", ctx.cx);
+  const node = get(render(), "decided-0-markdown");
+  const markdown = node.styles.markdown as string;
+  const [start, end, color] = node.styles.highlight_range as [number, number, string];
+  expect([markdown.slice(start, end), color]).toEqual([
+    "[● i2 Write the store](coordinate-panel:i2)",
+    "#73737326",
+  ]);
 });

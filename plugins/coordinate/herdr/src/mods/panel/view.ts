@@ -2,6 +2,11 @@
 import { div, svg } from "gpui-kit";
 import type { Color, Context, Element, FocusHandle, MouseButtonEvent } from "gpui-kit";
 import { Input, InputState, TextView, h_flex, v_flex } from "gpui-base";
+import { theme as hostTheme } from "herdr";
+import { chipPicker, refChip, variantOf } from "./ref-chips.ts";
+import type { ChipPickerModel } from "./ref-chips.ts";
+import { decorateRefs } from "./refs.ts";
+import type { RefInfo } from "./refs.ts";
 import { answerInputElement } from "./textarea.ts";
 import type { AnswerInputState } from "./textarea.ts";
 import {
@@ -41,6 +46,7 @@ import {
   panelFooter,
   panelFrame,
   role,
+  tint,
   rowNote,
   staticRow,
   titleRow,
@@ -82,7 +88,6 @@ import {
   FINDING_TITLE_MAX_LINES,
   HOUSE_ICON,
   PENCIL_ICON,
-  PR_STATE_TONES,
   PROMOTED_TONE,
   QUEUED_TONE,
   STARTING_TONE,
@@ -93,8 +98,7 @@ import {
 import {
   FINDING_KIND_LABELS,
   GROUP_LABELS,
-  blockerMarkdown,
-  refLink,
+  blockerStateLabel,
   OUTBOX_LABEL,
   RETRO_STATUS_LABELS,
   RETROS_LABEL,
@@ -119,8 +123,6 @@ import {
   idLinkTarget,
   isWebUrl,
   itemPrLinks,
-  prRefMarkdown,
-  prRefUrl,
   type PrStatus,
   promotedItemId,
   rankedOptions,
@@ -170,6 +172,9 @@ const HOME_CRUMB_LABEL = "All domains";
 export type IdLinks = {
   known: ReadonlySet<string>;
   open: (id: string, cx: Context) => void;
+  // What a ref's text names, for its chip, hover card and tinted prose, and the chip look chosen.
+  resolve: (token: string) => RefInfo | undefined;
+  variant: number;
 };
 
 export type PanelModel = {
@@ -180,6 +185,8 @@ export type PanelModel = {
   home: string;
   // The ids prose links to, and what a clicked one opens.
   links: IdLinks;
+  // The temporary chip-style picker in the toolbar.
+  chips: ChipPickerModel;
   doc: DocumentState;
   listing: ListingState;
   domainOrder: DomainOrder;
@@ -478,6 +485,7 @@ const toolbar = (t: Theme, model: PanelModel): Element => {
     .border_color(t.border)
     .child(div().font_semibold().child("Backlog"))
     .child(div().flex_1())
+    .child(chipPicker(t, model.chips))
     .children(currentDomain(t, model))
     .children(
       openCoordinator === undefined
@@ -545,12 +553,22 @@ const linkedProse = (value: Prose | null, links: IdLinks): Prose | null =>
 
 // Native Markdown whose links open in the panel: an id link opens its record, a web link the
 // system browser, and anything else nothing.
-const linkedMarkdown = (id: string, markdown: string, links: IdLinks) =>
-  TextView.markdown(id, markdown).on_link_click((url, cx) => {
+// Each ref in it takes the chip variant's short title and status tint.
+const linkedMarkdown = (id: string, markdown: string, links: IdLinks) => {
+  const style = variantOf(links.variant).prose;
+  const decorated = decorateRefs(markdown, links.resolve, style);
+  const t = hostTheme() as Theme;
+  let view = TextView.markdown(id, decorated.markdown).on_link_click((url, cx) => {
     const target = idLinkTarget(url);
     if (target !== undefined) links.open(target, cx);
     else if (isWebUrl(url)) cx.open_url(url);
   });
+  const { alpha } = style;
+  if (alpha === undefined) return view;
+  for (const range of decorated.ranges)
+    view = view.highlight_range(range.start, range.end, tint(role(t, range.tone), alpha) as Color);
+  return view;
+};
 
 // A detail row gives the focus text the card's inner padding, like every other card row.
 const focusHeader = (t: Theme, links: IdLinks, focus: Prose | null): Element =>
@@ -618,23 +636,14 @@ const startingChip = (t: Theme, item: Item): Element =>
 
 // A linked pull request's muted badge opens it in the system browser; the click and press stop
 // here so the row's own click does not also open the item.
-const prBadge = (t: Theme, item: Item, link: PrLink): Element =>
-  labelChip(t, {
+const prBadge = (t: Theme, item: Item, link: PrLink, links: IdLinks): Element =>
+  refChip(t, links, {
     id: `pr-${item.id}-${link.ref}`,
+    token: link.ref,
     label: link.label,
-    caption: link.ref,
-    icon: HERDR_ICONS.gitBranch,
-    tone:
-      link.state === undefined || (link.state === "open" && link.draft === true)
-        ? t.muted
-        : role(t, PR_STATE_TONES[link.state]),
-  })
-    .cursor_pointer()
-    .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
-    .on_click((_event, cx) => {
-      cx.stop_propagation();
-      cx.open_url(link.url);
-    });
+    open: (cx) => cx.open_url(link.url),
+    stop: true,
+  });
 
 // The item id leads the title on the package row; its linked PRs' badges lead the Starting or
 // delegated item's chip, which stays at the end.
@@ -646,6 +655,7 @@ const itemRow = (
   mark: Element | undefined = undefined,
   note: Element | undefined = undefined,
   prs: PrLink[] = [],
+  links: IdLinks | undefined = undefined,
 ): Element => {
   const line = delegateLine(rows);
   const row = listRow(t, {
@@ -657,7 +667,7 @@ const itemRow = (
     height: ROW.compact,
     trailing: [
       ...(note === undefined ? [] : [note]),
-      ...prs.map((link) => prBadge(t, item, link)),
+      ...(links === undefined ? [] : prs.map((link) => prBadge(t, item, link, links))),
       ...(item.startRequested === undefined ? [] : [startingChip(t, item)]),
       ...(line === undefined ? [] : [delegateChip(t, item, line)]),
     ],
@@ -704,6 +714,7 @@ const statusGroup = (
             ? blockedNote(t, item, model.blockers(item))
             : undefined,
         model.doc.kind === "loaded" ? itemPrLinks(model.doc.backlog, item, model.prStatuses) : [],
+        model.links,
       );
     }),
     rowHeight: ROW.compact,
@@ -1767,18 +1778,11 @@ const itemLink = (
   id: string,
   linked: Item | undefined,
   open: (item: Item, cx: Context) => void,
+  links: IdLinks,
 ): Element =>
   linked === undefined
     ? div().child(id)
-    : h_flex()
-        .id(linkId)
-        .gap(CARD.rowGap)
-        .cursor_pointer()
-        .text_color(t.accent)
-        .hover((s) => s.text_color(t.foreground))
-        .on_click((_event, cx) => open(linked, cx))
-        .child(div().flex_none().child(linked.id))
-        .child(div().flex_1().min_w_0().child(linked.title));
+    : h_flex().child(refChip(t, links, { id: linkId, token: id, open: (cx) => open(linked, cx) }));
 
 // The item a finding came from, linked as itemLink does, or None.
 const originFact = (
@@ -1786,13 +1790,14 @@ const originFact = (
   from: string | null,
   origin: Item | undefined,
   open: (item: Item, cx: Context) => void,
+  links: IdLinks,
 ): Element =>
   detailRow(t, "fact-origin")
     .child(small(t, t.muted, "Origin"))
     .child(
       from === null
         ? div().text_color(t.dim).child("None")
-        : itemLink(t, "fact-origin-link", from, origin, open),
+        : itemLink(t, "fact-origin-link", from, origin, open, links),
     );
 
 // A finding's status in its own card above Details, in its status tone; a promoted finding's
@@ -1829,7 +1834,16 @@ const findingStatusCard = (
               .id("finding-promoted")
               .flex_1()
               .min_w_0()
-              .child(itemLink(t, "finding-promoted-link", promotedId!, model.promoted, model.open)),
+              .child(
+                itemLink(
+                  t,
+                  "finding-promoted-link",
+                  promotedId!,
+                  model.promoted,
+                  model.open,
+                  model.links,
+                ),
+              ),
           ),
         ),
     ),
@@ -1879,7 +1893,7 @@ const findingScreen = (t: Theme, finding: Finding, model: PanelModel): Element =
           "Path",
           finding.path === null ? [] : [tildePath(finding.path, model.home)],
         ),
-        originFact(t, finding.from, model.origin, model.open),
+        originFact(t, finding.from, model.origin, model.open, model.links),
         ...(finding.closedAt === null
           ? []
           : [fact(t, "fact-closed", "Closed", [finding.closedAt.slice(0, 10)])]),
@@ -2045,9 +2059,14 @@ const blockerFacts = (t: Theme, item: Item, model: PanelModel): Element[] => {
             "fact-blocked-by",
             "Blocked by",
             blockers.map((blocker, index) =>
-              linkedMarkdown(`fact-blocked-by-${index}`, blockerMarkdown(blocker), model.links)
+              h_flex()
+                .gap(CARD.rowGap)
+                .items_center()
                 .text_size(TEXT.body)
-                .text_color(t.foreground),
+                .child(
+                  refChip(t, model.links, { id: `fact-blocked-by-${index}`, token: blocker.ref }),
+                )
+                .child(small(t, t.muted, blockerStateLabel(blocker))),
             ),
           ),
         ]),
@@ -2059,9 +2078,7 @@ const blockerFacts = (t: Theme, item: Item, model: PanelModel): Element[] => {
             "fact-blocks",
             "Blocks",
             blocks.map((ref, index) =>
-              linkedMarkdown(`fact-blocks-${index}`, refLink(ref), model.links)
-                .text_size(TEXT.body)
-                .text_color(t.foreground),
+              h_flex().child(refChip(t, model.links, { id: `fact-blocks-${index}`, token: ref })),
             ),
           ),
         ]),
@@ -2073,23 +2090,13 @@ const blockerFacts = (t: Theme, item: Item, model: PanelModel): Element[] => {
 const prFacts = (t: Theme, item: Item, model: PanelModel): Element[] => {
   const { prs } = item;
   if (prs === undefined || prs.length === 0) return [];
-  const backlog = model.doc.kind === "loaded" ? model.doc.backlog : undefined;
   return [
     fact(
       t,
       "fact-prs",
       "Pull requests",
       prs.map((ref, index) =>
-        linkedMarkdown(
-          `fact-prs-${index}`,
-          prRefMarkdown(
-            ref,
-            backlog === undefined ? undefined : prRefUrl(backlog, ref, model.prStatuses),
-          ),
-          model.links,
-        )
-          .text_size(TEXT.body)
-          .text_color(t.foreground),
+        h_flex().child(refChip(t, model.links, { id: `fact-prs-${index}`, token: ref })),
       ),
     ),
   ];
@@ -3093,7 +3100,6 @@ const retrosPage = (t: Theme, backlog: Backlog, model: PanelModel): Element => {
 
 const subscriptionRow = (
   t: Theme,
-  backlog: Backlog,
   row: SubscriptionRow,
   model: PanelModel,
   first: boolean,
@@ -3106,15 +3112,7 @@ const subscriptionRow = (
         .child(
           div()
             .flex_none()
-            .child(
-              linkedMarkdown(
-                `subscription-pr-${row.pr}`,
-                prRefMarkdown(row.pr, prRefUrl(backlog, row.pr, model.prStatuses)),
-                model.links,
-              )
-                .text_size(TEXT.body)
-                .text_color(t.foreground),
-            ),
+            .child(refChip(t, model.links, { id: `subscription-pr-${row.pr}`, token: row.pr })),
         )
         .child(rowNote(t, row.linked ? "Linked" : "Manual")),
     )
@@ -3141,7 +3139,7 @@ const subscriptionsPage = (t: Theme, backlog: Backlog, model: PanelModel): Eleme
       rows.length === 0
         ? [emptyRow(t, "subscriptions-empty", "None")]
         : pagedRows(t, "subscriptions", rows, model, ROW.list, (row, index) =>
-            subscriptionRow(t, backlog, row, model, index === 0),
+            subscriptionRow(t, row, model, index === 0),
           ),
     ),
   );

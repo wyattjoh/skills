@@ -2674,17 +2674,23 @@ const ID_LINK_URL = new RegExp(
  * @param blocker The blocker's state.
  * @returns The Markdown.
  */
-export const blockerMarkdown = (blocker: BlockerState): string => {
-  const state =
-    blocker.state === "open"
-      ? GROUP_LABELS[blocker.item?.status ?? "open"]
-      : blocker.state === "archived"
-        ? "Archived"
-        : blocker.state === "unknown"
-          ? "Not read"
-          : GROUP_LABELS[blocker.state];
-  return `${idLink(blocker.ref, blocker.ref)} · ${state}`;
-};
+export const blockerMarkdown = (blocker: BlockerState): string =>
+  `${idLink(blocker.ref, blocker.ref)} · ${blockerStateLabel(blocker)}`;
+
+/**
+ * Where a blocker stands: the open item's status group, Done, Dismissed, Archived (its backlog no
+ * longer holds it) or Not read (its backlog could not be read).
+ * @param blocker The blocker's state.
+ * @returns The label.
+ */
+export const blockerStateLabel = (blocker: BlockerState): string =>
+  blocker.state === "open"
+    ? GROUP_LABELS[blocker.item?.status ?? "open"]
+    : blocker.state === "archived"
+      ? "Archived"
+      : blocker.state === "unknown"
+        ? "Not read"
+        : GROUP_LABELS[blocker.state];
 
 /**
  * A ref to an item waiting on another, linked as {@link blockerMarkdown} links a blocker.
