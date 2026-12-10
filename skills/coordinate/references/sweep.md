@@ -21,3 +21,7 @@ A branch you fetched and landed here reads SAFE (`tip on <base> on this machine`
 `coordinate sweep remove <machine>:<path> [--domain d]` removes a SAFE remote worktree on its machine, discarding ignored files including `.scratch/` with the worktree. A remote delegate's report stays on its machine; at settle read it with `hc file read --on <machine> <report path>`. Its branch usually survives `-d` there (the remote base lacks commits landed only here); leave it. `--all-safe` includes remote SAFE rows.
 
 `coordinate sweep prune-ended` deletes ended-delegate records whose worktree is gone, leaving those on a machine that does not answer. Run `remove --all-safe` first: without its record, a delegate's processes in a deleted folder are no longer tied to it.
+
+## PR reads
+
+`coordinate status` and `sweep` read each repository's PRs in one request (a second one adds open PRs' commit history for sweep) and reuse that read for 60 seconds, from `forge-snapshots/` in the state directory, so back-to-back runs reuse it; a read that needs more (checks for `status`, history for `sweep`) replaces it with one covering both.

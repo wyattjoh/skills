@@ -9,6 +9,7 @@ import {
   type PullRequest,
   type RepoRef,
 } from "./forge.ts";
+import { readSnapshot, writeSnapshot } from "./forge-snapshot.ts";
 import {
   gitTry,
   hasCommitsSince,
@@ -36,8 +37,10 @@ export const forEachRepo = <A, E, R>(
  * Read a checkout's pull requests from the forge its remote names.
  * @param config Config (forge map).
  * @param repo Main checkout.
- * @param withChecks Fetch Forgejo checks for open PRs too.
- * @returns PRs or the error.
+ * @param withChecks Read check state for open PRs too.
+ * @param withHistory Read each open PR's commit and tree ids too.
+ * @returns PRs or the error. A read made within the last minute, here or by another command, is reused
+ * when it covers what is asked for; a new read covers what that one did too.
  */
 export const repoPullRequests = Effect.fn("repoPullRequests")(function* (
   config: Config,
@@ -52,7 +55,14 @@ export const repoPullRequests = Effect.fn("repoPullRequests")(function* (
     return { ok: false, repo, error: `remote ${url} has no owner/name path` } satisfies RepoPrs;
   const result = yield* Effect.gen(function* () {
     const kind = yield* forgeKind(ref.host, config.forges);
-    const prs = yield* listPullRequests(ref, kind, withChecks, withHistory);
+    const cached = yield* readSnapshot(config.stateDir, ref, Date.now());
+    if (cached !== undefined && (cached.checks || !withChecks) && (cached.history || !withHistory))
+      return { ok: true, repo, ref, kind, prs: cached.prs } satisfies RepoPrs;
+    const checks = withChecks || cached?.checks === true;
+    const history = withHistory || cached?.history === true;
+    const at = Date.now();
+    const prs = yield* listPullRequests(ref, kind, checks, history);
+    yield* writeSnapshot(config.stateDir, ref, { at, checks, history, prs });
     return { ok: true, repo, ref, kind, prs } satisfies RepoPrs;
   }).pipe(
     Effect.catch((error) =>

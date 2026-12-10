@@ -288,7 +288,7 @@ describe("listPullRequests", () => {
           fake.calls
             .filter((call) => call.argv.includes("--hostname"))
             .map((call) => call.argv[call.argv.indexOf("--hostname") + 1]),
-        ).toEqual(["github.com", "github.com", "github.com"]);
+        ).toEqual(["github.com", "github.com", "github.com", "github.com"]);
         expect(
           fake.calls.every((call) => !call.argv.includes("--author") || call.argv[1] === "pr"),
         ).toBe(true);
@@ -314,22 +314,18 @@ describe("listPullRequests", () => {
     }),
   );
 
-  it.effect("fetches GitHub checks only for open PRs, after listing without rollups", () =>
+  it.effect("reads GitHub checks for open PRs from the one list request", () =>
     Effect.gen(function* () {
-      const fake = fakeProc((argv) =>
-        argv[2] === "view"
-          ? ok('{"statusCheckRollup":[{"conclusion":"SUCCESS","status":"COMPLETED"}]}')
-          : ok(testdata("gh-pr-list.json")),
-      );
+      const fake = fakeProc(() => ok(testdata("gh-pr-list.json")));
       const prs = yield* withProc(
         listPullRequests({ host: "github.com", slug: "o/r" }, "github", true),
         fake.layer,
       );
-      expect(prs.map((item) => item.checks)).toEqual(["pass", "pass"]);
-      expect(fake.calls.map((call) => call.argv.slice(0, 3))).toEqual([
-        ["gh", "pr", "list"],
-        ["gh", "pr", "view"],
+      expect(prs.map((item) => [item.state, item.checks])).toEqual([
+        ["open", "pass"],
+        ["merged", "none"],
       ]);
+      expect(fake.calls.map((call) => call.argv.slice(0, 3))).toEqual([["gh", "pr", "list"]]);
       expect(fake.calls[0]?.argv).toEqual([
         "gh",
         "pr",
@@ -343,23 +339,116 @@ describe("listPullRequests", () => {
         "--limit",
         "200",
         "--json",
-        "number,url,state,headRefName,headRefOid,baseRefName,reviewDecision",
+        "number,url,state,headRefName,headRefOid,baseRefName,reviewDecision,statusCheckRollup",
       ]);
     }),
   );
 
-  it.effect("keeps the PR when GitHub check output is invalid", () =>
+  it.effect("keeps the list and the PR when one PR's GitHub check output is invalid", () =>
     Effect.gen(function* () {
-      const fake = fakeProc((argv) =>
-        argv[2] === "view"
-          ? ok('{"statusCheckRollup":[{"conclusion":42}]}')
-          : ok(testdata("gh-pr-list.json")),
+      const list = (JSON.parse(testdata("gh-pr-list.json")) as Record<string, unknown>[]).map(
+        (pr, index) => (index === 0 ? { ...pr, statusCheckRollup: [{ conclusion: 42 }] } : pr),
       );
+      const fake = fakeProc(() => ok(JSON.stringify(list)));
       const prs = yield* withProc(
         listPullRequests({ host: "github.com", slug: "o/r" }, "github", true),
         fake.layer,
       );
-      expect(prs.map((item) => item.checks)).toEqual(["pass", "pass"]);
+      expect(prs.map((item) => [item.number, item.checks])).toEqual([
+        [99, "none"],
+        [98, "none"],
+      ]);
+    }),
+  );
+
+  it.effect("reads every open PR and its commits in one GraphQL request", () =>
+    Effect.gen(function* () {
+      const sha = "a".repeat(40);
+      const treeSha = "b".repeat(40);
+      const node = (number: number, head: string) => ({
+        number,
+        url: `https://github.com/o/r/pull/${number}`,
+        headRefName: `feature-${number}`,
+        headRefOid: head,
+        baseRefName: "main",
+        commits: { totalCount: 1, nodes: [{ commit: { oid: sha, tree: { oid: treeSha } } }] },
+      });
+      const fake = fakeProc((argv) =>
+        argv[2] === "graphql"
+          ? ok(
+              JSON.stringify({
+                data: {
+                  repository: {
+                    pullRequests: {
+                      pageInfo: { hasNextPage: false, endCursor: null },
+                      nodes: [node(99, "c".repeat(40)), node(42, "d".repeat(40))],
+                    },
+                  },
+                },
+              }),
+            )
+          : ok(testdata("gh-pr-list.json")),
+      );
+      const prs = yield* withProc(
+        listPullRequests({ host: "github.com", slug: "o/r" }, "github", false, true),
+        fake.layer,
+      );
+      expect(prs.map((pr) => [pr.number, pr.state, pr.history?.length])).toEqual([
+        [99, "open", 1],
+        [98, "merged", undefined],
+        [42, "open", 1],
+      ]);
+      expect(fake.calls.map((call) => call.argv.slice(0, 3))).toEqual([
+        ["gh", "pr", "list"],
+        ["gh", "api", "graphql"],
+      ]);
+    }),
+  );
+
+  it.effect("reads the commits list of an open PR whose commits the query cut short", () =>
+    Effect.gen(function* () {
+      const sha = "a".repeat(40);
+      const treeSha = "b".repeat(40);
+      const fake = fakeProc((argv) => {
+        if (argv[2] === "graphql")
+          return ok(
+            JSON.stringify({
+              data: {
+                repository: {
+                  pullRequests: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      {
+                        number: 99,
+                        url: "https://github.com/o/r/pull/99",
+                        headRefName: "feature-99",
+                        headRefOid: "c".repeat(40),
+                        baseRefName: "main",
+                        commits: {
+                          totalCount: 150,
+                          nodes: [{ commit: { oid: sha, tree: { oid: treeSha } } }],
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            }),
+          );
+        if (argv.some((arg) => arg.includes("pulls/99/commits")))
+          return ok(`${sha}${String.fromCharCode(9)}${treeSha}${String.fromCharCode(10)}`);
+        return ok(testdata("gh-pr-list.json"));
+      });
+      const prs = yield* withProc(
+        listPullRequests({ host: "github.com", slug: "o/r" }, "github", false, true),
+        fake.layer,
+      );
+      expect(prs[0]?.history).toEqual([{ sha, treeSha }]);
+      expect(fake.calls.map((call) => call.argv.slice(0, 3))).toEqual([
+        ["gh", "pr", "list"],
+        ["gh", "api", "graphql"],
+        ["gh", "api", "--hostname"],
+      ]);
     }),
   );
 

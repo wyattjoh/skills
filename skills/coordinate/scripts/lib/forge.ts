@@ -102,7 +102,8 @@ const GhPr = Schema.Struct({
   headRefOid: Schema.String,
   baseRefName: Schema.String,
   reviewDecision: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  statusCheckRollup: Schema.optionalKey(Schema.NullOr(Schema.Array(GhCheck))),
+  // Decoded per PR in `rollupChecks`, so one unreadable rollup costs that PR its checks, not the list.
+  statusCheckRollup: Schema.optionalKey(Schema.NullOr(Schema.Unknown)),
 });
 
 const FAILED = new Set([
@@ -131,6 +132,11 @@ const ghChecks = (
   return "pass";
 };
 
+const rollupChecks = (rollup: unknown): PullRequest["checks"] => {
+  const decoded = Schema.decodeUnknownOption(Schema.NullOr(Schema.Array(GhCheck)))(rollup ?? null);
+  return Option.isSome(decoded) ? ghChecks(decoded.value) : "none";
+};
+
 /**
  * Normalize `gh pr list --json` output.
  * @param text JSON text.
@@ -144,7 +150,7 @@ export const parseGhPrs = (text: string): PullRequest[] =>
     headRef: pr.headRefName,
     headSha: pr.headRefOid,
     base: pr.baseRefName,
-    checks: ghChecks(pr.statusCheckRollup),
+    checks: rollupChecks(pr.statusCheckRollup),
     review:
       pr.reviewDecision === "APPROVED"
         ? "approved"
@@ -244,6 +250,123 @@ export const parseForgejoChecks = (text: string): PullRequest["checks"] => {
   return "pass";
 };
 
+const sha40 = /^[0-9a-f]{40}$/i;
+
+/** An open PR read by the history query: its row, its commits, and whether they were cut short. */
+type OpenPrHistory = {
+  pr: PullRequest;
+  history: readonly { sha: string; treeSha: string }[] | undefined;
+  truncated: boolean;
+};
+
+const OPEN_HISTORY_QUERY = `query($o: String!, $n: String!, $after: String) {
+  repository(owner: $o, name: $n) {
+    pullRequests(states: OPEN, first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number url headRefName headRefOid baseRefName
+        commits(first: 100) { totalCount nodes { commit { oid tree { oid } } } }
+      }
+    }
+  }
+}`;
+
+/**
+ * Every open PR of a repository with its commit and tree ids, in one GraphQL request per 100 PRs
+ * (instead of a list request plus one commits request per open PR).
+ * @param repo Repository.
+ * @param proc Subprocess runner.
+ * @returns The open PRs, or undefined when the query was refused or unreadable, so the caller reads them the long way.
+ */
+const openPrHistories = (repo: RepoRef, proc: Proc["Service"]) =>
+  Effect.gen(function* () {
+    const [owner, name] = repo.slug.split("/");
+    const found: OpenPrHistory[] = [];
+    let after: string | undefined;
+    for (let page = 0; page < 10; page++) {
+      const out = yield* proc.run(
+        [
+          "gh",
+          "api",
+          "graphql",
+          "--hostname",
+          repo.host,
+          "-f",
+          `query=${OPEN_HISTORY_QUERY}`,
+          "-f",
+          `o=${owner}`,
+          "-f",
+          `n=${name}`,
+          ...(after === undefined ? [] : ["-f", `after=${after}`]),
+        ],
+        { timeoutMs: 60_000 },
+      );
+      if (out.exitCode !== 0) return undefined;
+      const connection = yield* Effect.try({
+        try: () => {
+          const body = JSON.parse(out.stdout) as {
+            data?: { repository?: { pullRequests?: Record<string, any> } | null } | null;
+          };
+          const prs = body.data?.repository?.pullRequests;
+          if (prs == null || !Array.isArray(prs.nodes)) throw new Error("no pullRequests");
+          for (const node of prs.nodes) {
+            const commits = node.commits.nodes.map((entry: any) => ({
+              sha: String(entry.commit.oid),
+              treeSha: String(entry.commit.tree.oid),
+            }));
+            if (
+              !Number.isSafeInteger(node.number) ||
+              typeof node.url !== "string" ||
+              typeof node.headRefName !== "string" ||
+              !sha40.test(node.headRefOid) ||
+              typeof node.baseRefName !== "string" ||
+              commits.some(
+                (c: { sha: string; treeSha: string }) =>
+                  !sha40.test(c.sha) || !sha40.test(c.treeSha),
+              )
+            )
+              throw new Error("malformed pull request");
+            found.push({
+              pr: {
+                number: node.number,
+                url: node.url,
+                state: "open",
+                headRef: node.headRefName,
+                headSha: node.headRefOid,
+                base: node.baseRefName,
+                checks: "none",
+                review: "none",
+              },
+              history: commits.length > 0 ? commits : undefined,
+              truncated: node.commits.totalCount > commits.length,
+            });
+          }
+          return prs.pageInfo as { hasNextPage: boolean; endCursor: string | null };
+        },
+        catch: () => undefined,
+      }).pipe(Effect.option);
+      if (Option.isNone(connection)) return undefined;
+      if (!connection.value.hasNextPage || connection.value.endCursor === null) return found;
+      after = connection.value.endCursor;
+    }
+    return undefined;
+  }).pipe(Effect.catch(() => Effect.succeed(undefined)));
+
+/**
+ * The author's PRs plus every other open PR, the author's row winning where both name one.
+ * @param listed PRs from the author-scoped list.
+ * @param open Open PRs from the open-PR read.
+ * @returns The union.
+ */
+const mergeOpenPrs = (listed: PullRequest[], open: readonly PullRequest[]): PullRequest[] => {
+  const merged = new Map(listed.map((pr) => [pr.number, pr]));
+  for (const pr of open) {
+    const existing = merged.get(pr.number);
+    merged.set(pr.number, existing ? { ...pr, ...existing } : pr);
+  }
+  return [...merged.values()];
+};
+
 /**
  * What `gh` prints when it has no login (exit 4) or its token is rejected.
  */
@@ -280,7 +403,9 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
           "--limit",
           "200",
           "--json",
-          "number,url,state,headRefName,headRefOid,baseRefName,reviewDecision",
+          `number,url,state,headRefName,headRefOid,baseRefName,reviewDecision${
+            withChecks ? ",statusCheckRollup" : ""
+          }`,
         ]
       : [
           "forgejo",
@@ -323,46 +448,60 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
     catch: (cause) => fail(`unreadable output: ${String(cause).slice(0, 200)}`),
   });
   if (!Array.isArray(parsed)) return yield* fail(parsed.error);
+  const graph = kind === "github" && withHistory ? yield* openPrHistories(repo, proc) : undefined;
   const allOpenPrs =
-    kind === "github" && withHistory
-      ? yield* proc
-          .run(
-            [
-              "gh",
-              "api",
-              "--hostname",
-              repo.host,
-              "--paginate",
-              `repos/${repo.slug}/pulls?state=open&per_page=100`,
-              "--jq",
-              ".[] | [.number, .html_url, .head.ref, .head.sha, .base.ref] | @tsv",
-            ],
-            { timeoutMs: 60_000 },
-          )
-          .pipe(
-            Effect.flatMap((result) =>
-              Effect.try({
-                try: () => {
-                  if (result.exitCode !== 0) return parsed;
-                  const supplemental = parseGhOpenPrs(result.stdout);
-                  const merged = new Map(parsed.map((pr) => [pr.number, pr]));
-                  for (const pr of supplemental) {
-                    const existing = merged.get(pr.number);
-                    merged.set(pr.number, existing ? { ...pr, ...existing } : pr);
-                  }
-                  return [...merged.values()];
-                },
-                catch: () => parsed,
-              }),
-            ),
-            Effect.catch(() => Effect.succeed(parsed)),
-          )
-      : parsed;
+    graph !== undefined
+      ? mergeOpenPrs(
+          parsed,
+          graph.map(({ pr }) => pr),
+        )
+      : kind === "github" && withHistory
+        ? yield* proc
+            .run(
+              [
+                "gh",
+                "api",
+                "--hostname",
+                repo.host,
+                "--paginate",
+                `repos/${repo.slug}/pulls?state=open&per_page=100`,
+                "--jq",
+                ".[] | [.number, .html_url, .head.ref, .head.sha, .base.ref] | @tsv",
+              ],
+              { timeoutMs: 60_000 },
+            )
+            .pipe(
+              Effect.flatMap((result) =>
+                Effect.try({
+                  try: () => {
+                    if (result.exitCode !== 0) return parsed;
+                    const supplemental = parseGhOpenPrs(result.stdout);
+                    const merged = new Map(parsed.map((pr) => [pr.number, pr]));
+                    for (const pr of supplemental) {
+                      const existing = merged.get(pr.number);
+                      merged.set(pr.number, existing ? { ...pr, ...existing } : pr);
+                    }
+                    return [...merged.values()];
+                  },
+                  catch: () => parsed,
+                }),
+              ),
+              Effect.catch(() => Effect.succeed(parsed)),
+            )
+        : parsed;
+  const graphEntries = new Map((graph ?? []).map((entry) => [entry.pr.number, entry]));
   const prsWithHistory = withHistory
     ? yield* Effect.forEach(
         allOpenPrs,
         (pr) => {
           if (kind !== "github" || pr.state !== "open") return Effect.succeed(pr);
+          const entry = graphEntries.get(pr.number);
+          // A PR the query read in full needs no request; one past the query's commit page, or one
+          // it did not list, is read from its commits list.
+          if (entry !== undefined && !entry.truncated)
+            return Effect.succeed(
+              entry.history === undefined ? pr : { ...pr, history: entry.history },
+            );
           return proc
             .run(
               [
@@ -397,35 +536,17 @@ export const listPullRequests = Effect.fn("listPullRequests")(function* (
         { concurrency: 4 },
       )
     : parsed;
+  // GitHub's list already carries each PR's check rollup, read for open PRs only; Forgejo reads
+  // checks per PR.
+  if (kind === "github")
+    return withChecks
+      ? prsWithHistory.map((pr) => (pr.state === "open" ? pr : { ...pr, checks: "none" as const }))
+      : prsWithHistory;
   if (!withChecks) return prsWithHistory;
   return yield* Effect.forEach(
     prsWithHistory,
     (pr) => {
       if (pr.state !== "open") return Effect.succeed(pr);
-      if (kind === "github")
-        return proc
-          .run(
-            ["gh", "pr", "view", String(pr.number), "-R", label, "--json", "statusCheckRollup"],
-            {
-              timeoutMs: 30_000,
-            },
-          )
-          .pipe(
-            Effect.flatMap((result) =>
-              Effect.try({
-                try: () => {
-                  const response = Schema.decodeUnknownSync(
-                    Schema.Struct({
-                      statusCheckRollup: Schema.optionalKey(Schema.NullOr(Schema.Array(GhCheck))),
-                    }),
-                  )(JSON.parse(result.stdout));
-                  return { ...pr, checks: ghChecks(response.statusCheckRollup) };
-                },
-                catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
-              }),
-            ),
-            Effect.catch(() => Effect.succeed(pr)),
-          );
       return proc
         .run(
           [
