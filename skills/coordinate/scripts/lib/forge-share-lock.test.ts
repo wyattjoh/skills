@@ -74,6 +74,24 @@ describe("forge-share batch lock", () => {
     }),
   );
 
+  it.live("a live lock that cannot be put back is left aside, not deleted", () =>
+    Effect.gen(function* () {
+      const dir = tempDir("coordinate-forge-lock-");
+      const held = heldLock(dir, process.pid, "live-holder", 0);
+      // A third watcher takes the path while the live lock is aside, so the put-back finds it taken.
+      const rival = async () => {
+        mkdirSync(join(held, "taken"), { recursive: true });
+      };
+      const discarded = yield* Effect.promise(() => discardJudgedLock(held, "judged-stale", rival));
+      const aside = readdirSync(dir).filter((name) => name.startsWith("held.lock.abandoned-"));
+      expect([
+        discarded,
+        aside.length,
+        existsSync(join(dir, aside[0] ?? "", "owner.json")),
+      ]).toEqual([false, 1, true]);
+    }),
+  );
+
   it.live("a moved-aside lock with the judged token is discarded", () =>
     Effect.gen(function* () {
       const dir = tempDir("coordinate-forge-lock-");

@@ -142,19 +142,23 @@ const judgeStale = async (path: string): Promise<string | undefined | "live"> =>
 /**
  * Discard a lock judged stale, confirming what is discarded: it is moved aside, and when its owner
  * token is not the one judged stale (another watcher took the path in between) it is moved back,
- * or dropped when a third watcher has taken the path since.
+ * or left aside, never deleted, when a third watcher has taken the path since: it holds a live
+ * lock.
  * @param path Lock directory.
  * @param judged The owner token judged stale, or undefined for an ownerless lock.
+ * @param afterAside Runs once the lock is aside, before it is confirmed; for tests to interleave a rival.
  * @returns Whether the stale lock was discarded.
  */
 export const discardJudgedLock = async (
   path: string,
   judged: string | undefined,
+  afterAside?: () => Promise<void>,
 ): Promise<boolean> => {
   const aside = `${path}.abandoned-${randomUUID()}`;
   await rename(path, aside);
+  await afterAside?.();
   if ((await ownerToken(aside)) !== judged) {
-    await rename(aside, path).catch(() => rm(aside, { recursive: true, force: true }));
+    await rename(aside, path).catch(() => undefined);
     return false;
   }
   await rm(aside, { recursive: true, force: true });
