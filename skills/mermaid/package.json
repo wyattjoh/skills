@@ -9,6 +9,6 @@
   "dependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
     "effect": "4.2.0",
-    "mermaid": "^12.3.0"
+    "mermaid": "^12.4.1"
   }
 }
