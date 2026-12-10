@@ -40,13 +40,16 @@ describe("watcher lock atomicity", () => {
     Effect.gen(function* () {
       const state = tempDir();
       seed(state, "999999\n");
+      // Both pids must be live: a dead second pid makes the first acquirer judge the second's
+      // freshly taken lock stale and replace it, which is correct behavior, not a race.
+      const pids = [process.pid, process.ppid];
       const results = yield* Effect.all(
-        [acquire(state, process.pid), acquire(state, process.pid + 1)],
+        pids.map((pid) => acquire(state, pid)),
         { concurrency: "unbounded" },
       );
       expect(results.filter((result) => result.ok).length).toBe(1);
       const winner = results.findIndex((result) => result.ok);
-      expect(readFileSync(lockPath(state, "app"), "utf8")).toBe(`${process.pid + winner}\n`);
+      expect(readFileSync(lockPath(state, "app"), "utf8")).toBe(`${pids[winner]}\n`);
     }),
   );
 
