@@ -238,6 +238,7 @@ export const addItem = (
     due: input.due ?? null,
     delegates: [],
     createdAt: input.now,
+    updatedAt: input.now,
     closedAt: null,
     outcome: null,
     ...(prs.length === 0 ? {} : { prs }),
@@ -292,6 +293,7 @@ export const closeItem = (
     status: input.dismissed ? "dismissed" : "done",
     ask: null,
     ...(found.asks === undefined && found.ask === null ? {} : { asks: [] }),
+    updatedAt: input.now,
     closedAt: input.now,
     ...outcome,
   };
@@ -340,9 +342,10 @@ export const requestStart = (
         };
   const item: Item =
     note === ""
-      ? { ...found, startRequested: { at: input.now } }
+      ? { ...found, updatedAt: input.now, startRequested: { at: input.now } }
       : {
           ...found,
+          updatedAt: input.now,
           decided: [...found.decided, { markdown: startNoteDecision(note), at: input.now }],
           startRequested: { at: input.now, noteMarkdown: note },
         };
@@ -717,6 +720,10 @@ export const discussionDecision = (question: string, note: string): string =>
 
 const refuse = (reason: string): OpResult<Item> => ({ ok: false, reason });
 
+/** The `updatedAt` stamp an item write carries, empty when the caller gave no time. */
+const touched = (now: string | undefined): { updatedAt?: string } =>
+  now === undefined ? {} : { updatedAt: now };
+
 const isClosed = (status: ItemStatus): boolean => status === "done" || status === "dismissed";
 
 const isDate = (value: string): boolean => {
@@ -1005,6 +1012,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
   const noteSource = note === undefined ? undefined : (note.text ?? note.markdown);
   let item: Item = {
     ...without(without(without(found, "blockedBy"), "asks"), "prs"),
+    updatedAt: input.now,
     ...(blockedBy.length === 0 ? {} : { blockedBy }),
     ...(prs.length === 0 ? {} : { prs }),
     status:
@@ -1523,7 +1531,7 @@ const blockMarkdown = (flag: string, value: string): string | { problem: string 
  */
 export const editItem = (
   backlog: Backlog,
-  input: { id: string; field: "title" | "outcome"; value: string },
+  input: { id: string; field: "title" | "outcome"; value: string; now?: string },
 ): OpResult<{ item: Item; change: FieldChange }> => {
   const found = backlog.items.find((item) => item.id === input.id);
   if (!found) return { ok: false, reason: `no item ${input.id} in ${backlog.domain}` };
@@ -1532,7 +1540,7 @@ export const editItem = (
   if (input.field === "title") {
     const problem = oneLine("--title", input.value);
     if (problem) return { ok: false, reason: problem };
-    item = { ...found, title: input.value.trim() };
+    item = { ...found, ...touched(input.now), title: input.value.trim() };
     change = { old: found.title, new: item.title };
   } else {
     if (!isClosed(found.status))
@@ -1542,7 +1550,7 @@ export const editItem = (
       };
     const markdown = blockMarkdown("--outcome-md", input.value);
     if (typeof markdown !== "string") return { ok: false, reason: markdown.problem };
-    item = { ...found, outcome: null, outcomeMarkdown: markdown };
+    item = { ...found, ...touched(input.now), outcome: null, outcomeMarkdown: markdown };
     change = { old: proseOf(found.outcome, found.outcomeMarkdown), new: markdown };
   }
   return {
@@ -1573,7 +1581,7 @@ const proseOf = (text: string | null | undefined, markdown: string | undefined):
  */
 export const editDecision = (
   backlog: Backlog,
-  input: { id: string; key: string; markdown: string | null },
+  input: { id: string; key: string; markdown: string | null; now?: string },
 ): OpResult<{ item: Item; change: FieldChange }> => {
   const found = backlog.items.find((item) => item.id === input.id);
   if (!found) return { ok: false, reason: `no item ${input.id} in ${backlog.domain}` };
@@ -1610,7 +1618,7 @@ export const editDecision = (
     );
     after = markdown;
   }
-  const item: Item = { ...found, decided };
+  const item: Item = { ...found, ...touched(input.now), decided };
   return {
     ok: true,
     backlog: {
@@ -1746,7 +1754,7 @@ export const idleDelegated = (backlog: Backlog, live: ReadonlySet<string>): Item
  */
 export const fileDelegate = (
   backlog: Backlog,
-  input: { id: string; ref: DelegateRef; allowClosed?: boolean },
+  input: { id: string; ref: DelegateRef; allowClosed?: boolean; now?: string },
 ): OpResult<Item> => {
   const problem = unfileable(backlog, input.id, input.allowClosed);
   if (problem) return refuse(problem);
@@ -1765,6 +1773,7 @@ export const fileDelegate = (
   }
   const filed: Item = {
     ...without(item, "startRequested"),
+    ...touched(input.now),
     status: isClosed(item.status) ? item.status : "delegated",
     delegates: [...item.delegates, input.ref],
   };
@@ -1788,7 +1797,7 @@ export const fileDelegate = (
  */
 export const unfileDelegate = (
   backlog: Backlog,
-  input: { id: string; key: string },
+  input: { id: string; key: string; now?: string },
 ): OpResult<{ item: Item; ref: DelegateRef }> => {
   const found = backlog.items.find((item) => item.id === input.id);
   if (!found) return { ok: false, reason: `no item ${input.id} in ${backlog.domain}` };
@@ -1817,6 +1826,7 @@ export const unfileDelegate = (
   const delegates = found.delegates.filter((entry) => entry !== ref);
   const item: Item = {
     ...found,
+    ...touched(input.now),
     delegates,
     status: found.status === "delegated" && delegates.length === 0 ? "open" : found.status,
   };

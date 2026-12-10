@@ -1840,6 +1840,7 @@ const openItem = (id: string, title: string) => ({
   due: null,
   delegates: [],
   createdAt: SPAWN_NOW,
+  updatedAt: SPAWN_NOW,
   closedAt: null,
   outcome: null,
 });

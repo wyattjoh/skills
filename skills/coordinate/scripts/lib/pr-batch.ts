@@ -437,6 +437,28 @@ const QUIET_MAX_MS = 15 * 60_000;
  */
 export const fullRefreshMs = (id: string): number => FULL_REFRESH_MS + (hash(id) % 30) * 60_000;
 
+/** The slowest a PR linked only from stale items is polled: once an hour. */
+export const STALE_POLL_MS = 60 * 60_000;
+
+/**
+ * The earliest time a subscription is due: its pacing's `nextAt`, and, while every open item
+ * linking it is stale, no sooner than an hour after its last poll. Staleness is read now rather
+ * than stored in `nextAt`, so an item update puts normal pacing back on the next pass.
+ * @param cursor The subscription's cursor, when it has one.
+ * @param stale Whether the subscription is stale ({@link staleSubscriptionIds}).
+ * @returns Epoch milliseconds, negative infinity when due at once.
+ */
+export const pollDueAt = (
+  cursor: { nextAt?: number | undefined; polledAt?: number | undefined } | undefined,
+  stale: boolean,
+): number =>
+  Math.max(
+    cursor?.nextAt ?? Number.NEGATIVE_INFINITY,
+    stale && cursor?.polledAt !== undefined
+      ? cursor.polledAt + STALE_POLL_MS
+      : Number.NEGATIVE_INFINITY,
+  );
+
 /**
  * How long until a subscription is polled again. Pending checks and failures poll at the
  * configured interval; an open PR with nothing new doubles its delay every three quiet polls, up

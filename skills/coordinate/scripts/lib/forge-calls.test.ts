@@ -7,7 +7,8 @@ import { readSharedPassBatch } from "./forge-share.ts";
 import { tempDir } from "./fixture.ts";
 import { fakeProc, ok, type RunOutput } from "./proc.ts";
 import { repoPullRequests } from "./prs.ts";
-import { readPassBatch } from "./pr-batch.ts";
+import { staleSubscriptionIds } from "./item-staleness.ts";
+import { pollDueAt, readPassBatch } from "./pr-batch.ts";
 import { pollSubscriptions, type PrCursor, type SeenPr, type WatchEventData } from "./watch.ts";
 
 const made: string[] = [];
@@ -224,11 +225,17 @@ const watchPass = (
  * subscriptions once a minute from one pass batch (shared across domains, or its own), keeping its
  * own cursors and events, and persisting them where the other domains' watchers can read them.
  */
+const isGithub = (host: string) => host === "github.com";
 const simulate = (options: {
   domains: Record<string, number[]>;
   minutes: number;
   world: (n: number, minute: number) => Remote;
   shared: boolean;
+  /**
+   * One open item per domain linking all its PRs, last updated at the ISO time this returns for
+   * the minute (undefined: no item, every subscription manual).
+   */
+  itemUpdatedAt?: (minute: number) => string;
 }) =>
   Effect.gen(function* () {
     const state = tempDir("coordinate-forge-calls-");
@@ -249,11 +256,28 @@ const simulate = (options: {
     );
     mkdirSync(join(state, "backlogs"), { recursive: true });
     mkdirSync(join(state, "watch"), { recursive: true });
-    for (const [domain, list] of Object.entries(subs))
-      writeFileSync(
-        join(state, "backlogs", `${domain}.json`),
-        JSON.stringify({ prSubscriptions: list.map(({ id, pr }) => ({ id, pr })) }),
-      );
+    const document = (domain: string, at: number) => ({
+      items:
+        options.itemUpdatedAt === undefined
+          ? []
+          : [
+              {
+                status: "open",
+                createdAt: new Date(base - 24 * 60 * MINUTE).toISOString(),
+                updatedAt: options.itemUpdatedAt(Math.round((at - base) / MINUTE)),
+                prs: subs[domain]!.map(({ pr }) => pr),
+              },
+            ],
+      prSubscriptions: subs[domain]!.map(({ id, pr }) => ({ id, pr })),
+    });
+    const writeBacklogs = (at: number) => {
+      for (const domain of Object.keys(subs))
+        writeFileSync(
+          join(state, "backlogs", `${domain}.json`),
+          JSON.stringify(document(domain, at)),
+        );
+    };
+    writeBacklogs(base);
     const cursors: Record<string, Record<string, PrCursor>> = Object.fromEntries(
       Object.keys(subs).map((domain) => [domain, {}]),
     );
@@ -261,7 +285,9 @@ const simulate = (options: {
     for (; minute < options.minutes; minute++) {
       const before = calls.length;
       const now = base + minute * MINUTE;
+      writeBacklogs(now);
       for (const [domain, list] of Object.entries(subs)) {
+        const stale = staleSubscriptionIds(document(domain, now), now, isGithub);
         const due = list.filter((sub) => {
           const cursor = cursors[domain]![sub.id];
           const status = cursor?.status ?? sub.baseline.status;
@@ -270,7 +296,7 @@ const simulate = (options: {
             (status.state === "merged" || status.state === "closed")
           )
             return false;
-          return (cursor?.nextAt ?? Number.NEGATIVE_INFINITY) <= now;
+          return pollDueAt(cursor, stale.has(sub.id)) <= now;
         });
         if (due.length === 0) continue;
         const batch = yield* (
@@ -368,6 +394,11 @@ const repoCalls =
       }),
     );
   };
+
+const hourStale = (domains: Record<string, number[]>, itemUpdatedAt: (minute: number) => string) =>
+  simulate({ domains, minutes: 60, world: () => quiet, shared: true, itemUpdatedAt });
+const twenty = Array.from({ length: 20 }, (_, i) => i + 1);
+const hoursOld = () => new Date(base - 2 * 60 * MINUTE).toISOString();
 
 describe("forge request counts", () => {
   for (const n of [1, 5, 20])
@@ -473,6 +504,45 @@ describe("forge request counts", () => {
       count("hour 20 quiet PRs, one domain", run.calls.length);
       expect(run.events).toEqual([]);
       expect(run.calls.length).toBe(EXPECT.oneDomainHour);
+    }),
+  );
+
+  it.effect("20 PRs linked only from items idle for an hour are polled once in the hour", () =>
+    Effect.gen(function* () {
+      const run = yield* hourStale({ a: twenty }, hoursOld);
+      count("hour 20 PRs on stale items", run.calls.length);
+      expect(run.events).toEqual([]);
+      expect(run.steady).toBe(0);
+      expect(run.calls.length).toBe(1);
+    }),
+  );
+
+  it.effect("20 PRs linked from freshly updated items keep the normal pacing", () =>
+    Effect.gen(function* () {
+      const run = yield* hourStale({ a: twenty }, (minute) =>
+        new Date(base + minute * MINUTE).toISOString(),
+      );
+      expect(run.calls.length).toBe(EXPECT.oneDomainHour);
+    }),
+  );
+
+  it.effect("an item update puts normal pacing back on the next pass", () =>
+    Effect.gen(function* () {
+      const run = yield* hourStale({ a: twenty }, (minute) =>
+        minute < 10 ? hoursOld() : new Date(base + 10 * MINUTE).toISOString(),
+      );
+      count("hour 20 PRs, item updated at minute 10", run.calls.length);
+      expect(run.steady > 0).toBe(true);
+      expect(run.calls.length > 1).toBe(true);
+    }),
+  );
+
+  it.effect("3 domains of stale items share one first read and then stay quiet", () =>
+    Effect.gen(function* () {
+      const run = yield* hourStale({ a: twenty, b: twenty, c: twenty }, hoursOld);
+      count("hour 3 domains x 20 PRs on stale items", run.calls.length);
+      expect(run.steady).toBe(0);
+      expect(run.calls.length).toBe(1);
     }),
   );
 

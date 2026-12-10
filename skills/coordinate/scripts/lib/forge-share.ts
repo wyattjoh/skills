@@ -6,7 +6,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Effect } from "effect";
 import type { Config } from "./config.ts";
 import { parsePrRef, type PrRef } from "./pr-activity.ts";
-import { batchKey, type BatchEntry, type PassBatch, readGithubBatch } from "./pr-batch.ts";
+import { staleSubscriptionIds } from "./item-staleness.ts";
+import {
+  batchKey,
+  type BatchEntry,
+  type PassBatch,
+  pollDueAt,
+  readGithubBatch,
+} from "./pr-batch.ts";
 
 /** The longest a watcher waits for another watcher's batch before it batches for itself. */
 export const SHARE_LOCK_WAIT_MS = 5_000;
@@ -185,6 +192,7 @@ const othersDue = async (
       const document = JSON.parse(
         await readFile(join(config.stateDir, "backlogs", name), "utf8"),
       ) as {
+        items?: unknown;
         prSubscriptions?: {
           id?: unknown;
           pr?: unknown;
@@ -198,6 +206,11 @@ const othersDue = async (
               .prCursors ?? {},
         )
         .catch((): Record<string, Record<string, unknown>> => ({}));
+      const stale = staleSubscriptionIds(
+        document,
+        now,
+        (forge) => config.forges[forge] === "github",
+      );
       for (const { id, pr, baseline } of document.prSubscriptions ?? []) {
         if (typeof id !== "string" || typeof pr !== "string") continue;
         const ref = parsePrRef(pr);
@@ -206,7 +219,14 @@ const othersDue = async (
         const state =
           (cursor?.status as { state?: unknown } | undefined)?.state ?? baseline?.status?.state;
         if ((state === "merged" || state === "closed") && cursor?.error === undefined) continue;
-        if (typeof cursor?.nextAt === "number" && cursor.nextAt > now + passMs) continue;
+        const due = pollDueAt(
+          {
+            nextAt: typeof cursor?.nextAt === "number" ? cursor.nextAt : undefined,
+            polledAt: typeof cursor?.polledAt === "number" ? cursor.polledAt : undefined,
+          },
+          typeof id === "string" && stale.has(id),
+        );
+        if (due > now + passMs) continue;
         found.push(ref);
       }
     } catch {

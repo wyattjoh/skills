@@ -652,7 +652,11 @@ eachBackend("coordinate CLI Markdown flags", () => {
         0,
         "updated i1 [done] pick a store\n",
       ]);
-      expect(read().items[0]).toEqual({ ...closed, touches: ["github.com/acme/app"] });
+      expect(read().items[0]).toEqual({
+        ...closed,
+        touches: ["github.com/acme/app"],
+        updatedAt: expect.any(String),
+      });
       expect(
         yield* run("finding", "add", "slow", "--kind", "issue", "--detail-md", FINDING_DETAIL),
       ).toEqual([0, "added f2: slow\n"]);

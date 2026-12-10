@@ -43,18 +43,19 @@ One JSON document per domain, written only by the `coordinate` CLI through `back
 
 ## Items
 
-| Field                              | Holds                                                                                                         |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `title`, `status`                  | One plain line; one of the statuses below                                                                     |
-| `touches`                          | Repos the item changes                                                                                        |
-| `decided`                          | Dated decisions, with `source` `coordinator` or `user` when known; answer and discussion events land here too |
-| `ask`                              | The open question: `question`, `context`, `options`, `rec`, `recReason`, `discuss`, or null                   |
-| `answered`                         | Completed asks with their answer and date, newest first                                                       |
-| `startRequested`                   | The user's pending Start request, with its note                                                               |
-| `blockedBy`                        | Refs it waits on: `<id>` here or `<domain>:<id>`                                                              |
-| `due`                              | `YYYY-MM-DD` or null; the watcher fires once per item and date while the item is open                         |
-| `delegates`                        | `{ name, session, branch, worktree, brief, report, machine? }`                                                |
-| `createdAt`, `closedAt`, `outcome` | Lifecycle dates and how it ended                                                                              |
+| Field                              | Holds                                                                                                             |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `title`, `status`                  | One plain line; one of the statuses below                                                                         |
+| `touches`                          | Repos the item changes                                                                                            |
+| `decided`                          | Dated decisions, with `source` `coordinator` or `user` when known; answer and discussion events land here too     |
+| `ask`                              | The open question: `question`, `context`, `options`, `rec`, `recReason`, `discuss`, or null                       |
+| `answered`                         | Completed asks with their answer and date, newest first                                                           |
+| `startRequested`                   | The user's pending Start request, with its note                                                                   |
+| `blockedBy`                        | Refs it waits on: `<id>` here or `<domain>:<id>`                                                                  |
+| `due`                              | `YYYY-MM-DD` or null; the watcher fires once per item and date while the item is open                             |
+| `delegates`                        | `{ name, session, branch, worktree, brief, report, machine? }`                                                    |
+| `createdAt`, `closedAt`, `outcome` | Lifecycle dates and how it ended                                                                                  |
+| `updatedAt`                        | When a write last changed the item (ISO time); absent on older items, which fall back to their newest dated entry |
 
 | Status         | Means                                                                               |
 | -------------- | ----------------------------------------------------------------------------------- |

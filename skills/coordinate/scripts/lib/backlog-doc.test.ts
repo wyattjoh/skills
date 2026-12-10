@@ -161,6 +161,7 @@ describe("item add", () => {
         due: null,
         delegates: [],
         createdAt: LATER,
+        updatedAt: LATER,
         closedAt: null,
         outcome: null,
       };
@@ -1074,6 +1075,7 @@ describe("item update", () => {
           due: null,
           delegates: [],
           createdAt: NOW,
+          updatedAt: LATER,
           closedAt: null,
           outcome: null,
         };

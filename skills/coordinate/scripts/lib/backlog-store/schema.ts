@@ -460,6 +460,12 @@ export type Item = {
   due: string | null;
   delegates: DelegateRef[];
   createdAt: string;
+  /**
+   * When a write last changed this item (an ISO time), stamped by every item operation. Older
+   * documents lack it; {@link itemUpdatedAtMs} then falls back to the newest dated entry. Absent
+   * readers ignore it, so it needs no reader-version bump.
+   */
+  updatedAt?: string;
   closedAt: string | null;
   outcome: string | null;
   /**
@@ -1288,6 +1294,7 @@ export const validateBacklog = (value: unknown): Validated => {
     const delegates = list(`${where}.delegates`, item.delegates);
     delegates.forEach((ref: unknown, at) => delegateRef(`${where}.delegates[${at}]`, ref));
     nonEmpty(`${where}.createdAt`, item.createdAt);
+    if ("updatedAt" in item) nonEmpty(`${where}.updatedAt`, item.updatedAt);
     if ("blockedBy" in item) {
       const refs = item.blockedBy;
       if (!Array.isArray(refs) || refs.length === 0)

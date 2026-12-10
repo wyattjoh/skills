@@ -827,8 +827,18 @@ export const itemEdit = Effect.fn("itemEdit")(function* (
   const { item } = yield* change(config, domain, (backlog) =>
     withEdit(
       edit.field === "decision"
-        ? editDecision(backlog, { id: input.id, key: edit.key, markdown: edit.markdown })
-        : editItem(backlog, { id: input.id, field: edit.field, value: edit.value }),
+        ? editDecision(backlog, {
+            id: input.id,
+            key: edit.key,
+            markdown: edit.markdown,
+            now: new Date().toISOString(),
+          })
+        : editItem(backlog, {
+            id: input.id,
+            field: edit.field,
+            value: edit.value,
+            now: new Date().toISOString(),
+          }),
       input.editedAt,
       ({ change: changed }) => ({ record: input.id, field: edit.field, ...changed }),
     ),
@@ -1480,7 +1490,9 @@ export const recordDelegate = Effect.fn("recordDelegate")(function* (
   domain: string,
   input: { id: string; ref: DelegateRef; allowClosed?: boolean },
 ) {
-  return yield* change(config, domain, (backlog) => fileDelegate(backlog, input));
+  return yield* change(config, domain, (backlog) =>
+    fileDelegate(backlog, { ...input, now: new Date().toISOString() }),
+  );
 });
 
 /**
@@ -1496,7 +1508,9 @@ export const releaseDelegate = Effect.fn("releaseDelegate")(function* (
   domain: string,
   input: { id: string; key: string },
 ) {
-  return yield* change(config, domain, (backlog) => unfileDelegate(backlog, input));
+  return yield* change(config, domain, (backlog) =>
+    unfileDelegate(backlog, { ...input, now: new Date().toISOString() }),
+  );
 });
 
 /**

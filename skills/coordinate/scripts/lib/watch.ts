@@ -26,12 +26,14 @@ import * as hc from "./herdr.ts";
 import { parsePrRef, readPr } from "./pr-activity.ts";
 import type { Proc } from "./proc.ts";
 import { readSharedPassBatch } from "./forge-share.ts";
+import { staleSubscriptionIds } from "./item-staleness.ts";
 import {
   batchActivities,
   batchKey,
   fullRefreshMs,
   type PassBatch,
   pollDelayMs,
+  pollDueAt,
 } from "./pr-batch.ts";
 import { domainRepos } from "./status.ts";
 import { acquireLock, clearStale, markStale, releaseLock, releaseLockSync } from "./watch-lock.ts";
@@ -102,6 +104,8 @@ export type PrCursor = {
   quiet?: number | undefined;
   /** The earliest time the next poll is due. */
   nextAt?: number | undefined;
+  /** When the last poll ran: a subscription of only stale items waits an hour after it. */
+  polledAt?: number | undefined;
 };
 
 /** A reminder schedule belongs to one uninterrupted delegate state and turn. */
@@ -1549,6 +1553,7 @@ export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
             cursor: {
               ...before,
               error,
+              polledAt: pass.now,
               nextAt: nextPollAt({ ...before, error }, pass, id),
             },
             events:
@@ -1589,6 +1594,7 @@ export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
                 ? before.fullAt
                 : pass.now,
           quiet,
+          polledAt: pass.now,
         };
         cursor.nextAt = nextPollAt(cursor, pass, id);
         return { id, cursor, events: prChanges };
@@ -2307,6 +2313,12 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
             config.forges[host] === "github" ? subscription.pr.toLowerCase() : subscription.pr;
           identities.set(key, (identities.get(key) ?? 0) + 1);
         }
+        // Read each tick, so an item update puts normal pacing back on the next pass.
+        const staleIds = staleSubscriptionIds(
+          document.value.backlog,
+          clock(),
+          (host) => config.forges[host] === "github",
+        );
         const conflict = "duplicate subscription identity; remove the duplicate before polling";
         const conflicted = new Set<string>();
         for (const subscription of subscriptions) {
@@ -2322,7 +2334,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
                   snapshot.prCursors[id]?.status ?? baseline.status,
                   snapshot.prCursors[id]?.error,
                 ) &&
-                (snapshot.prCursors[id]?.nextAt ?? Number.NEGATIVE_INFINITY) <= clock()) ||
+                pollDueAt(snapshot.prCursors[id], staleIds.has(id)) <= clock()) ||
                 snapshot.prCursors[id]?.error === conflict)
             )
               pendingSubscriptions.add(id);
@@ -2368,7 +2380,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
                 snapshot.prCursors[id]?.status ?? baseline.status,
                 snapshot.prCursors[id]?.error,
               ) &&
-              (snapshot.prCursors[id]?.nextAt ?? Number.NEGATIVE_INFINITY) <= clock()
+              pollDueAt(snapshot.prCursors[id], staleIds.has(id)) <= clock()
             )
               pendingSubscriptions.add(id);
           passBatch = undefined;
