@@ -560,7 +560,7 @@ export const prList = Effect.fn("prList")(function* (
               cursors[entry.id],
               entry.baseline.status,
               stale.has(entry.id),
-              listening.includes(entry.id),
+              listening.includes(entry.id) ? { id: entry.id } : undefined,
             ),
             ...(listening.includes(entry.id) ? { listening: true } : {}),
           };

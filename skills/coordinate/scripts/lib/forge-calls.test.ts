@@ -288,6 +288,7 @@ const simulate = (options: {
       Object.keys(subs).map((domain) => [domain, {}]),
     );
     const events: WatchEventData[] = [];
+    const afterEvent = new Set<string>();
     for (; minute < options.minutes; minute++) {
       const before = calls.length;
       const now = base + minute * MINUTE;
@@ -296,12 +297,13 @@ const simulate = (options: {
         const stale = staleSubscriptionIds(document(domain, now), now, isGithub);
         const listened = (sub: { pr: string }) =>
           options.listening?.prs.some((n) => sub.pr.endsWith(`#${n}`)) ?? false;
-        // An event marks its PR due at once.
-        if (options.listening?.events.includes(minute))
-          for (const sub of list.filter(listened)) {
-            const cursor = cursors[domain]![sub.id];
-            if (cursor !== undefined) cursors[domain]![sub.id] = { ...cursor, nextAt: undefined };
-          }
+        // An event marks its PR due at once and its read bypasses the shared cache; the poll after
+        // it keeps the interval pacing.
+        const forced = new Set(
+          options.listening?.events.includes(minute)
+            ? list.filter(listened).map(({ id }) => id)
+            : [],
+        );
         const due = list.filter((sub) => {
           const cursor = cursors[domain]![sub.id];
           const status = cursor?.status ?? sub.baseline.status;
@@ -310,15 +312,28 @@ const simulate = (options: {
             (status.state === "merged" || status.state === "closed")
           )
             return false;
-          return pollDueAt(cursor, stale.has(sub.id)) <= now;
+          return (
+            forced.has(sub.id) ||
+            pollDueAt(
+              cursor,
+              stale.has(sub.id),
+              listened(sub) && !afterEvent.has(sub.id) ? { id: sub.id, baseMs: MINUTE } : undefined,
+            ) <= now
+          );
         });
         if (due.length === 0) continue;
         const batch = yield* (
           options.shared
-            ? readSharedPassBatch(config, due, now, { domain, passMs: MINUTE })
+            ? readSharedPassBatch(config, due, now, {
+                domain,
+                passMs: MINUTE,
+                force: forced.size > 0,
+              })
             : readPassBatch(config, due, now)
         ).pipe(Effect.provide(fake.layer));
         for (const sub of due) {
+          if (forced.has(sub.id)) afterEvent.add(sub.id);
+          else afterEvent.delete(sub.id);
           const result = yield* pollSubscriptions(
             config,
             [sub],
@@ -328,7 +343,6 @@ const simulate = (options: {
               batch: Effect.succeed(batch),
               now,
               forgeIntervalMs: MINUTE,
-              listening: listened(sub),
             },
           ).pipe(Effect.provide(fake.layer));
           Object.assign(cursors[domain]!, result.cursors);
@@ -366,6 +380,9 @@ const edited3 = (n: number): Remote =>
         comments: [{ id: 2, editedAt: "2025-01-03T00:00:00Z" }],
       }
     : quiet;
+
+const batchChecks = (batch: { entries: Map<string, { kind: string; status?: SeenPr }> }) =>
+  [...batch.entries.values()].map((entry) => entry.status?.checks);
 
 const count = (label: string, n: number) =>
   appendFileSync(process.env.COUNT_FILE ?? "/dev/null", `COUNT ${label} ${n}\n`);
@@ -655,6 +672,36 @@ describe("forge request counts", () => {
           listening: 10,
         });
       }),
+  );
+
+  it.effect("an event read bypasses a cached batch that is still fresh", () =>
+    Effect.gen(function* () {
+      const state = tempDir("coordinate-forge-calls-");
+      made.push(state);
+      const config = yield* resolveConfig(
+        { state_dir: state, forges: { "github.com": "github" } },
+        "/c",
+      );
+      let rollup: string | null = "PENDING";
+      const calls: string[] = [];
+      const fake = fakeProc(github(calls, () => ({ ...quiet, rollup })));
+      const subs = [subscription("s", 1)];
+      const share = { domain: "s", passMs: MINUTE };
+      const read = (at: number, force: boolean) =>
+        readSharedPassBatch(config, subs, base + at, { ...share, force }).pipe(
+          Effect.provide(fake.layer),
+        );
+      expect(batchChecks(yield* read(0, false))).toEqual(["pending"]);
+      rollup = "SUCCESS";
+      // 30 seconds later the cache still serves the pending answer ...
+      expect(batchChecks(yield* read(30_000, false))).toEqual(["pending"]);
+      expect(calls.length).toBe(1);
+      // ... but an event's read goes to the forge and sees the finished checks.
+      expect(batchChecks(yield* read(30_000, true))).toEqual(["pass"]);
+      expect(calls.length).toBe(2);
+      expect(batchChecks(yield* read(31_000, false))).toEqual(["pass"]);
+      expect(calls.length).toBe(2);
+    }),
   );
 
   it.effect("does not poll merged PRs after the poll that saw them merge", () =>

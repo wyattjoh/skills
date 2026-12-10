@@ -31,6 +31,13 @@ import {
   type Item,
 } from "./backlog-store/schema.ts";
 import { resolveConfig } from "./config.ts";
+import {
+  listenArgv,
+  listenStatusPath,
+  ListenSpawnService,
+  readListeningIds,
+  type ListenSpawn,
+} from "./pr-listen.ts";
 import { writeEnded } from "./fleet.ts";
 import {
   cliEnv,
@@ -1321,6 +1328,19 @@ const prData = (argv: readonly string[], remote: { comments: number }) =>
     }),
   );
 
+/** A batched answer whose check rollup is pending. */
+const pendingChecks = (argv: readonly string[]) => {
+  const read = JSON.parse(prData(argv, { comments: 0 }).stdout) as {
+    data: Record<string, { pullRequest?: Record<string, unknown> }>;
+  };
+  for (const value of Object.values(read.data))
+    if (value.pullRequest !== undefined)
+      value.pullRequest.commits = {
+        nodes: [{ commit: { statusCheckRollup: { state: "PENDING" } } }],
+      };
+  return ok(JSON.stringify(read));
+};
+
 describe("watch subscribed PRs", () => {
   it.live("reads three subscribed PRs in one batched request and leaves quiet ones for later", () =>
     Effect.gen(function* () {
@@ -1368,6 +1388,110 @@ describe("watch subscribed PRs", () => {
       const before = fake.calls.length;
       yield* arm();
       expect(fake.calls.slice(before).filter(({ argv }) => argv[0] === "gh")).toEqual([]);
+    }),
+  );
+
+  it.live(
+    "holds an event listener per PR: attach and events wake a fresh read, pacing is not relaxed on disk, and the stop removes it",
+    () =>
+      Effect.gen(function* () {
+        const { config, documentFile, stateFile } = yield* dueDomain();
+        const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+        backlog.prSubscriptions = [subscription(1)];
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        const fake = fakeProc((argv) => {
+          if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[0] === "gh" && argv[2] === "graphql") return pendingChecks(argv);
+          if (argv[0] === "gh" && argv[1] === "api") return ok("HTTP/1.1 200 OK\r\n\r\n[]");
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+        const spawned: { argv: readonly string[]; env: Record<string, string>; killed: boolean }[] =
+          [];
+        const statusPath = listenStatusPath(config.stateDir, "app");
+        const seenWhileRunning: string[][] = [];
+        const spawn: ListenSpawn = (argv, env, handlers) => {
+          const child = { argv, env, killed: false };
+          spawned.push(child);
+          setTimeout(() => handlers.onLine("stderr", "Listening for events."), 30);
+          setTimeout(() => {
+            seenWhileRunning.push(readListeningIds(statusPath, process.pid));
+            handlers.onLine("stdout", '{"type":"com.github.pull_request.head.changed.v1"}');
+          }, 200);
+          return { kill: () => (child.killed = true) };
+        };
+        yield* withProc(
+          watch(config, {
+            domain: "app",
+            intervalMs: 5,
+            forgeIntervalMs: 60_000,
+            maxMs: 600_000,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            today: () => "2026-11-12",
+            follow: true,
+            emit: () => undefined,
+          }),
+          fake.layer,
+        ).pipe(Effect.provideService(ListenSpawnService, spawn), Effect.timeoutOption(700));
+        const graphql = fake.calls.filter(({ argv }) => argv[2] === "graphql").length;
+        // The first read, one for the attach and one for the event, each past the 60s cache.
+        expect(graphql).toBe(3);
+        expect(spawned.map((child) => child.argv)).toEqual([
+          listenArgv("https://github.com/o/r/pull/1"),
+        ]);
+        expect(typeof spawned[0]!.env.PATH).toBe("string");
+        expect(seenWhileRunning).toEqual([[subscription(1).id]]);
+        // The listener is stopped and its status removed when the loop is interrupted.
+        expect(spawned[0]!.killed).toBe(true);
+        expect(existsSync(statusPath)).toBe(false);
+        // Pending checks keep the interval pacing on disk; the relaxation is applied when due.
+        const cursor = Object.values<{ polledAt: number; nextAt: number }>(
+          JSON.parse(readFileSync(stateFile, "utf8")).prCursors,
+        )[0]!;
+        const delay = cursor.nextAt - cursor.polledAt;
+        expect(delay >= 54_000 && delay <= 66_000).toBe(true);
+      }),
+  );
+
+  it.live("a one-shot watcher that returns stops its listeners and removes their status", () =>
+    Effect.gen(function* () {
+      const { config, documentFile } = yield* dueDomain();
+      const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+      backlog.prSubscriptions = [subscription(1)];
+      writeFileSync(documentFile, JSON.stringify(backlog));
+      const fake = fakeProc((argv) => {
+        if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+        if (argv[0] === "gh" && argv[2] === "graphql") return prData(argv, { comments: 0 });
+        if (argv[0] === "gh" && argv[1] === "api") return ok("HTTP/1.1 200 OK\r\n\r\n[]");
+        throw new Error(`unexpected command: ${argv.join(" ")}`);
+      });
+      const killed: boolean[] = [];
+      const statusPath = listenStatusPath(config.stateDir, "app");
+      const attached: boolean[] = [];
+      const spawn: ListenSpawn = (_argv, _env, handlers) => {
+        const index = killed.push(false) - 1;
+        handlers.onLine("stderr", "Listening for events.");
+        attached.push(existsSync(statusPath));
+        return { kill: () => (killed[index] = true) };
+      };
+      yield* withProc(
+        watch(config, {
+          domain: "app",
+          intervalMs: 5,
+          forgeIntervalMs: 60_000,
+          maxMs: 300,
+          owner: undefined,
+          replace: false,
+          deliver: false,
+          today: () => "2026-11-12",
+          follow: false,
+          emit: () => undefined,
+        }),
+        fake.layer,
+      ).pipe(Effect.provideService(ListenSpawnService, spawn));
+      expect(killed).toEqual([true]);
+      expect(existsSync(statusPath)).toBe(false);
     }),
   );
 

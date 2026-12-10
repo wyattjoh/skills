@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { pollDelayMs, prWatchState } from "./pr-batch.ts";
+import { pollDueAt, prWatchState } from "./pr-batch.ts";
 import {
   clearListenStatus,
   createPrListener,
@@ -208,18 +208,107 @@ describe("createPrListener", () => {
     expect(s.children.length).toBe(2);
   });
 
-  it("disables listening on a 403 or preview-not-enabled message", () => {
+  it("disables listening on the preview refusal text, but not on a bare 403 or the word preview", () => {
+    const s = setup();
+    s.listener.sync([target(1)]);
+    s.children[0]!.handlers.onLine("stderr", "HTTP 403: Resource not accessible (preview)");
+    s.children[0]!.handlers.onExit(1);
+    expect(s.listener.status().mode).toBe("polling");
+    s.advance(5_000);
+    s.listener.sync([target(1)]);
+    const refusal = "event subscriptions are in preview and not enabled for this account";
+    s.children[1]!.handlers.onLine("stderr", "gh: " + refusal);
+    s.children[1]!.handlers.onExit(1);
+    expect(s.listener.status().mode).toBe("disabled");
+    expect(s.listener.takeNotice()).toBe(
+      "pr listen disabled for this run (gh: " + refusal + "); PRs are polled",
+    );
+  });
+
+  it("disables listening on exit 127 and on an old gh that does not know the command", () => {
+    const missing = setup();
+    missing.listener.sync([target(1)]);
+    missing.children[0]!.handlers.onExit(127);
+    expect(missing.listener.status().mode).toBe("disabled");
+    const old = setup();
+    old.listener.sync([target(1)]);
+    old.children[0]!.handlers.onLine("stderr", 'unknown command "event" for "gh"');
+    old.children[0]!.handlers.onExit(1);
+    expect(old.listener.takeNotice()).toBe(
+      'pr listen disabled for this run (gh event listen is unavailable: unknown command "event" for "gh"); PRs are polled',
+    );
+  });
+
+  it("takes a PR off the listener when the stream drops and publishes it, until it attaches again", () => {
+    const s = setup();
+    s.listener.sync([target(1)]);
+    const { handlers } = s.children[0]!;
+    handlers.onLine("stderr", "Listening for events.");
+    s.listener.takeDue();
+    for (const line of [
+      "Event stream ended (EOF), reconnecting.",
+      "Event stream closed, reconnecting.",
+      "Event stream failed, reconnecting: read tcp: reset",
+    ]) {
+      handlers.onLine("stderr", "Listening for events.");
+      expect(s.listener.healthy("s1")).toBe(true);
+      handlers.onLine("stderr", line);
+      expect(s.listener.healthy("s1")).toBe(false);
+    }
+    expect(s.published.at(-1)).toEqual({ mode: "polling", listening: [], pid: process.pid });
+    expect(s.listener.takeDue()).toEqual(["s1"]);
+    handlers.onLine("stderr", "Listening for events.");
+    expect(s.listener.healthy("s1")).toBe(true);
+  });
+
+  it("recognises the attach line on stderr only", () => {
+    const s = setup();
+    s.listener.sync([target(1)]);
+    s.children[0]!.handlers.onLine("stdout", "Listening for events.");
+    expect(s.listener.healthy("s1")).toBe(false);
+    expect(s.listener.takeDue()).toEqual(["s1"]);
+  });
+
+  it("backs off an attach-then-drop cycle and forgives only a listener that stayed attached", () => {
+    const s = setup();
+    const attach = (index: number) =>
+      s.children[index]!.handlers.onLine("stderr", "Listening for events.");
+    s.listener.sync([target(1)]);
+    attach(0);
+    s.children[0]!.handlers.onExit(1);
+    s.advance(5_000);
+    s.listener.sync([target(1)]);
+    attach(1);
+    s.children[1]!.handlers.onExit(1);
+    s.advance(5_000);
+    s.listener.sync([target(1)]);
+    expect(s.children.length).toBe(2);
+    s.advance(5_000);
+    s.listener.sync([target(1)]);
+    expect(s.children.length).toBe(3);
+    attach(2);
+    s.advance(60_000);
+    s.children[2]!.handlers.onExit(1);
+    s.advance(5_000);
+    s.listener.sync([target(1)]);
+    expect(s.children.length).toBe(4);
+  });
+
+  it("leaves a PR whose subscription was rejected to poll for an hour", () => {
     const s = setup();
     s.listener.sync([target(1)]);
     s.children[0]!.handlers.onLine(
       "stderr",
-      "HTTP 403: not_enabled (https://api.github.com/event-subscriptions)",
+      "the request was rejected, or the subscription limit may have been reached",
     );
     s.children[0]!.handlers.onExit(1);
-    expect(s.listener.status().mode).toBe("disabled");
-    expect(s.listener.takeNotice()).toBe(
-      "pr listen disabled for this run (HTTP 403: not_enabled (https://api.github.com/event-subscriptions)); PRs are polled",
-    );
+    s.advance(59 * 60_000);
+    s.listener.sync([target(1)]);
+    expect(s.children.length).toBe(1);
+    s.advance(2 * 60_000);
+    s.listener.sync([target(1)]);
+    expect(s.children.length).toBe(2);
+    expect(s.listener.status().mode).toBe("polling");
   });
 
   it("starts nothing when opted out or when no spawn is provided", () => {
@@ -252,38 +341,42 @@ describe("createPrListener", () => {
 });
 
 describe("pending checks while listening", () => {
-  const pending = { status: { state: "open", checks: "pending" }, error: undefined, quiet: 0 };
+  const polledAt = 1_000_000;
+  const pending = {
+    status: { checks: "pending" },
+    error: undefined,
+    polledAt,
+    nextAt: polledAt + 60_000,
+  };
+  const listening = { id: "s1", baseMs: 60_000 };
 
-  it("polls at the interval without a listener and at the quiet cap with one", () => {
-    const plain = pollDelayMs(pending, 60_000, "s1");
-    const live = pollDelayMs(pending, 60_000, "s1", true);
-    expect([
-      plain >= 54_000 && plain <= 66_000,
-      live >= 13.5 * 60_000 && live <= 16.5 * 60_000,
-    ]).toEqual([true, true]);
+  it("is due at the interval without a listener and after the quiet cap with one", () => {
+    expect(pollDueAt(pending, false)).toBe(polledAt + 60_000);
+    const live = pollDueAt(pending, false, listening) - polledAt;
+    expect(live >= 13.5 * 60_000 && live <= 16.5 * 60_000).toBe(true);
   });
 
-  it("still polls a failing PR at the interval, and never a merged one", () => {
-    const failing = pollDelayMs({ ...pending, error: "outage" }, 60_000, "s1", true);
-    expect(failing >= 54_000 && failing <= 66_000).toBe(true);
-    expect(
-      pollDelayMs(
-        { ...pending, status: { state: "merged", checks: "pending" } },
-        60_000,
-        "s1",
-        true,
-      ),
-    ).toBe(Number.POSITIVE_INFINITY);
+  it("never stores the relaxation: the cursor's own nextAt stays the interval", () => {
+    pollDueAt(pending, false, listening);
+    expect(pending.nextAt).toBe(polledAt + 60_000);
+  });
+
+  it("keeps the interval for a failing PR and for checks that are not pending", () => {
+    expect(pollDueAt({ ...pending, error: "outage" }, false, listening)).toBe(polledAt + 60_000);
+    expect(pollDueAt({ ...pending, status: { checks: "pass" } }, false, listening)).toBe(
+      polledAt + 60_000,
+    );
   });
 
   it("reports listening as the pace reason, after outage and idle", () => {
     const cursor = { status: { state: "open", checks: "pending" }, nextAt: 5, polledAt: 1 };
-    expect(prWatchState(cursor, undefined, false, true).paceReason).toBe("listening");
-    expect(prWatchState(cursor, undefined, false, false).paceReason).toBe("pending checks");
-    expect(prWatchState({ ...cursor, error: "x" }, undefined, false, true).paceReason).toBe(
+    const live = { id: "s1" };
+    expect(prWatchState(cursor, undefined, false, live).paceReason).toBe("listening");
+    expect(prWatchState(cursor, undefined, false).paceReason).toBe("pending checks");
+    expect(prWatchState({ ...cursor, error: "x" }, undefined, false, live).paceReason).toBe(
       "outage",
     );
-    expect(prWatchState(cursor, undefined, true, true).paceReason).toBe("idle item (hourly)");
+    expect(prWatchState(cursor, undefined, true, live).paceReason).toBe("idle item (hourly)");
   });
 });
 
@@ -328,17 +421,19 @@ describe("listener status file", () => {
     const dir = mkdtempSync(join(tmpdir(), "coordinate-listen-"));
     try {
       const path = join(dir, "d.listen.json");
-      expect(readListeningIds(path)).toEqual([]);
+      expect(readListeningIds(path, process.pid)).toEqual([]);
       writeListenStatus(path, { mode: "listening", listening: ["s1", "s2"], pid: process.pid });
-      expect(readListeningIds(path)).toEqual(["s1", "s2"]);
+      expect(readListeningIds(path, process.pid)).toEqual(["s1", "s2"]);
+      expect(readListeningIds(path, process.pid + 1)).toEqual([]);
+      expect(readListeningIds(path, undefined)).toEqual([]);
       writeFileSync(
         path,
         JSON.stringify({ mode: "listening", listening: ["s1"], pid: 2 ** 22 + 12345 }),
       );
-      expect(readListeningIds(path)).toEqual([]);
+      expect(readListeningIds(path, process.pid)).toEqual([]);
       writeListenStatus(path, { mode: "listening", listening: ["s1"], pid: process.pid });
       clearListenStatus(path);
-      expect(readListeningIds(path)).toEqual([]);
+      expect(readListeningIds(path, process.pid)).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

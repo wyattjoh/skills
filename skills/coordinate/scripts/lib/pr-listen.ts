@@ -15,8 +15,21 @@ export const LISTEN_EVENT_TYPES = [
 
 /** `gh` prints this to stderr each time the event stream is (re)attached. */
 const ATTACHED = /listening for events/i;
-/** What a refusal of the preview looks like: the account is not enrolled, or the token cannot use it. */
-const REFUSED = /\b403\b|not[ _]enabled|preview|enrol/i;
+/** What gh prints when the account is not enrolled in the preview. */
+const REFUSED = /event subscriptions are in preview and not enabled for this account/i;
+/** Output of a gh that predates `gh event listen` (or lacks a flag), or no gh at all. */
+const UNSUPPORTED =
+  /unknown (command|flag|shorthand flag)|executable file not found|command not found/i;
+/** The stream dropped and gh is reconnecting by itself: the attach line follows when it is back. */
+const DETACHED = /event stream (ended|closed|failed)[^\n]*reconnecting/i;
+/** gh could not create the subscription: the request was rejected or the account's limit is reached. */
+const LIMITED = /request rejected|subscription limit/i;
+/** A listener that stayed attached this long was healthy: a later drop restarts its backoff. */
+const STABLE_MS = 60_000;
+/** How long a PR whose subscription was rejected is left to poll before listening is tried again. */
+const LIMITED_RETRY_MS = 60 * 60_000;
+/** The exit code a spawn failure reports (the shell convention for command not found). */
+const EXIT_UNSTARTED = 127;
 /** The exit code `gh` uses for an authentication failure. */
 const EXIT_AUTH = 4;
 
@@ -91,7 +104,14 @@ const pump = async (
 export const realListenSpawn: ListenSpawn = (argv, env, handlers) => {
   let child: ReturnType<typeof Bun.spawn>;
   try {
-    child = Bun.spawn([...argv], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    child = Bun.spawn([...argv], {
+      env,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      // Its own process group, so a stop reaches gh's descendants too, as Proc's does.
+      detached: process.platform !== "win32",
+    });
   } catch (cause) {
     queueMicrotask(() => {
       handlers.onLine("stderr", cause instanceof Error ? cause.message : String(cause));
@@ -107,7 +127,8 @@ export const realListenSpawn: ListenSpawn = (argv, env, handlers) => {
   return {
     kill: () => {
       try {
-        child.kill();
+        if (process.platform === "win32") child.kill();
+        else process.kill(-child.pid, "SIGTERM");
       } catch {
         // Already gone.
       }
@@ -168,6 +189,8 @@ type Entry = {
   failures: number;
   retryAt: number;
   stderr: string[];
+  /** When the listener last attached, while it is attached. */
+  attachedAt: number | undefined;
 };
 
 /** What {@link createPrListener} needs. */
@@ -260,14 +283,21 @@ export const createPrListener = (options: ListenerOptions) => {
         if (ended || entries.get(id) !== entry) return;
         const text = line.trim();
         if (text === "") return;
+        if (stream === "stdout") return markDue(id);
         if (ATTACHED.test(text)) {
           entry.connected = true;
-          entry.failures = 0;
+          entry.attachedAt = options.now();
           markDue(id);
           publish();
           return;
         }
-        if (stream === "stdout") return markDue(id);
+        if (DETACHED.test(text)) {
+          entry.connected = false;
+          entry.attachedAt = undefined;
+          markDue(id);
+          publish();
+          return;
+        }
         entry.stderr = [...entry.stderr, text].slice(-5);
       },
       onExit: (code) => {
@@ -276,19 +306,31 @@ export const createPrListener = (options: ListenerOptions) => {
         if (entries.get(id) !== entry) return;
         entry.child = undefined;
         entry.connected = false;
+        const now = options.now();
+        const stable = entry.attachedAt !== undefined && now - entry.attachedAt >= STABLE_MS;
+        entry.attachedAt = undefined;
         const tail = entry.stderr.join(" ");
-        if (code === EXIT_AUTH || REFUSED.test(tail)) {
-          disable(
-            code === EXIT_AUTH
-              ? "gh event listen: authentication failed (exit 4)"
-              : tail.slice(0, 200),
-          );
+        const refusal =
+          code === EXIT_AUTH
+            ? "gh event listen: authentication failed (exit 4)"
+            : REFUSED.test(tail)
+              ? tail.slice(0, 200)
+              : code === EXIT_UNSTARTED || UNSUPPORTED.test(tail)
+                ? "gh event listen is unavailable: " + (tail.slice(0, 160) || "gh did not start")
+                : undefined;
+        if (refusal !== undefined) {
+          disable(refusal);
           publish();
           return;
         }
-        entry.failures += 1;
-        entry.retryAt =
-          options.now() + Math.min(RESTART_BASE_MS * 2 ** (entry.failures - 1), RESTART_MAX_MS);
+        if (LIMITED.test(tail)) {
+          entry.retryAt = now + LIMITED_RETRY_MS;
+          markDue(id);
+          publish();
+          return;
+        }
+        entry.failures = (stable ? 0 : entry.failures) + 1;
+        entry.retryAt = now + Math.min(RESTART_BASE_MS * 2 ** (entry.failures - 1), RESTART_MAX_MS);
         markDue(id);
         publish();
       },
@@ -327,6 +369,7 @@ export const createPrListener = (options: ListenerOptions) => {
           failures: 0,
           retryAt: Number.NEGATIVE_INFINITY,
           stderr: [],
+          attachedAt: undefined,
         });
       const now = options.now();
       for (const [id, entry] of entries)
@@ -392,15 +435,17 @@ const alive = (pid: number): boolean => {
 };
 
 /**
- * The subscription ids a live watcher holds a healthy listener for. A missing, unreadable or dead
- * watcher's file reads as none. Read-only: no lock is taken.
+ * The subscription ids a live watcher holds a healthy listener for. A missing or unreadable file,
+ * a dead writer, and a writer that is not the domain's watcher (its lock holder) read as none.
+ * Read-only: no lock is taken.
  * @param path The status file.
+ * @param holder The pid holding the domain's watcher lock, when there is one.
  * @returns The ids.
  */
-export const readListeningIds = (path: string): string[] => {
+export const readListeningIds = (path: string, holder: number | undefined): string[] => {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<ListenStatus>;
-    if (typeof parsed.pid !== "number" || !alive(parsed.pid)) return [];
+    if (typeof parsed.pid !== "number" || parsed.pid !== holder || !alive(parsed.pid)) return [];
     return Array.isArray(parsed.listening)
       ? parsed.listening.filter((id): id is string => typeof id === "string")
       : [];

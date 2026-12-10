@@ -1515,8 +1515,6 @@ export type PollPass = {
   now: number;
   /** The configured forge interval: the fastest a PR is polled. */
   forgeIntervalMs: number;
-  /** Whether a healthy event listener holds this PR, so pending checks need no fast poll. */
-  listening?: boolean;
 };
 
 /**
@@ -1528,7 +1526,7 @@ const nextPollAt = (
   pass: PollPass,
   id: string,
 ): number | undefined => {
-  const delay = pollDelayMs(cursor, pass.forgeIntervalMs, id, pass.listening ?? false);
+  const delay = pollDelayMs(cursor, pass.forgeIntervalMs, id);
   return Number.isFinite(delay) ? pass.now + delay : undefined;
 };
 
@@ -1861,6 +1859,9 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
   };
   process.once("SIGTERM", onSignal);
   process.once("SIGINT", onSignal);
+  process.once("SIGHUP", onSignal);
+  // Whatever ends the process, no gh listener outlives it.
+  process.once("exit", stopListening);
 
   return yield* Effect.gen(function* () {
     const path = statePath(config.stateDir, options.domain);
@@ -1941,6 +1942,10 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     let forgePausedUntil = Number.NEGATIVE_INFINITY;
     // The current pass's one shared batched read, memoized across the jobs that use it.
     let passBatch: { ids: Set<string>; effect: Effect.Effect<PassBatch, never, Proc> } | undefined;
+    // PRs an event or reconnect marked due: their read bypasses every cached batch.
+    const eventDue = new Set<string>();
+    // PRs whose last poll was event-driven: their next poll keeps the interval pacing.
+    const afterEvent = new Set<string>();
     let finishing: string[] | undefined;
     let knownSubscriptions = new Set<string>();
     let pendingSubscriptions = new Set<string>();
@@ -2486,6 +2491,12 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           clock(),
           (host) => config.forges[host] === "github",
         );
+        // Pending checks of a PR a healthy listener holds wait the quiet cap, except for the poll
+        // after an event: the rollup can lag the event by seconds, so that one stays at the interval.
+        const relaxed = (id: string) =>
+          listener.healthy(id) && !afterEvent.has(id)
+            ? { id, baseMs: options.forgeIntervalMs }
+            : undefined;
         const conflict = "duplicate subscription identity; remove the duplicate before polling";
         const conflicted = new Set<string>();
         for (const subscription of subscriptions) {
@@ -2501,7 +2512,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
                   snapshot.prCursors[id]?.status ?? baseline.status,
                   snapshot.prCursors[id]?.error,
                 ) &&
-                pollDueAt(snapshot.prCursors[id], staleIds.has(id)) <= clock()) ||
+                pollDueAt(snapshot.prCursors[id], staleIds.has(id), relaxed(id)) <= clock()) ||
                 snapshot.prCursors[id]?.error === conflict)
             )
               pendingSubscriptions.add(id);
@@ -2521,9 +2532,12 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         }
         // Events and reconnects mark a PR due; the normal batch read below fetches it.
         listener.sync(listenTargets(subscriptions, snapshot.prCursors, staleIds));
-        for (const id of listener.takeDue())
-          if (active.has(id) && !conflicted.has(id) && finishing === undefined)
-            pendingSubscriptions.add(id);
+        if (finishing === undefined)
+          for (const id of listener.takeDue())
+            if (active.has(id) && !conflicted.has(id)) {
+              pendingSubscriptions.add(id);
+              eventDue.add(id);
+            }
         const listenNotice = listener.takeNotice();
         if (listenNotice !== undefined) console.error(listenNotice);
         knownSubscriptions = active;
@@ -2554,7 +2568,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
                 snapshot.prCursors[id]?.status ?? baseline.status,
                 snapshot.prCursors[id]?.error,
               ) &&
-              pollDueAt(snapshot.prCursors[id], staleIds.has(id)) <= clock()
+              pollDueAt(snapshot.prCursors[id], staleIds.has(id), relaxed(id)) <= clock()
             )
               pendingSubscriptions.add(id);
           passBatch = undefined;
@@ -2573,12 +2587,16 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         ];
         if (
           ordered.length > 0 &&
-          (passBatch === undefined || !waiting.every(({ id }) => passBatch?.ids.has(id)))
+          (passBatch === undefined ||
+            !waiting.every(({ id }) => passBatch?.ids.has(id)) ||
+            waiting.some(({ id }) => eventDue.has(id)))
         ) {
+          const fresh = waiting.some(({ id }) => eventDue.has(id));
           const effect = yield* Effect.cached(
             readSharedPassBatch(config, waiting, clock(), {
               domain: options.domain,
               passMs: options.forgeIntervalMs,
+              force: fresh,
             }).pipe(
               Effect.tap((read) =>
                 Effect.sync(() => {
@@ -2594,6 +2612,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           if (stopping || (!options.follow && clock() - started >= options.maxMs)) break;
           const id = subscription.id;
           pendingSubscriptions.delete(id);
+          if (eventDue.delete(id)) afterEvent.add(id);
+          else afterEvent.delete(id);
           snapshot.prRotation = id;
           const before = snapshot.prCursors[id];
           const fiber = yield* Effect.forkChild(
@@ -2606,7 +2626,6 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
                 batch: passBatch?.effect,
                 now: clock(),
                 forgeIntervalMs: options.forgeIntervalMs,
-                listening: listener.healthy(id),
               },
             ).pipe(
               Effect.exit,
@@ -3164,6 +3183,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       Effect.gen(function* () {
         process.removeListener("SIGTERM", onSignal);
         process.removeListener("SIGINT", onSignal);
+        process.removeListener("SIGHUP", onSignal);
+        process.removeListener("exit", stopListening);
         unfollow();
         stopListening();
         yield* Fiber.interruptAll(prJobs.values());

@@ -425,6 +425,9 @@ const hash = (id: string): number => {
   return h;
 };
 
+/** A fixed per-subscription factor of 0.9 to 1.1, spreading polls apart. */
+const jitterOf = (id: string): number => 1 + ((hash(id) % 21) - 10) / 100;
+
 /** How often every PR's lists are re-read in full whatever its fingerprint says. */
 const FULL_REFRESH_MS = 6 * 60 * 60_000;
 /** The slowest a quiet open PR is polled, unless the configured interval is slower. */
@@ -446,17 +449,38 @@ export const STALE_POLL_MS = 60 * 60_000;
  * linking it is stale, no sooner than an hour after its last poll. Staleness is read now rather
  * than stored in `nextAt`, so an item update puts normal pacing back on the next pass.
  * @param cursor The subscription's cursor, when it has one.
+ * While a healthy event listener holds the subscription (`listening`), pending checks wait the
+ * quiet cap after the last poll rather than the interval: a completed check suite arrives as an
+ * event. That too is read now and never stored, so a watcher without a listener, including the
+ * next one after a restart, paces by the interval.
+ * @param cursor The subscription's cursor, when it has one.
  * @param stale Whether the subscription is stale ({@link staleSubscriptionIds}).
+ * @param listening The subscription's id and the forge interval, when a healthy listener holds it.
  * @returns Epoch milliseconds, negative infinity when due at once.
  */
 export const pollDueAt = (
-  cursor: { nextAt?: number | undefined; polledAt?: number | undefined } | undefined,
+  cursor:
+    | {
+        nextAt?: number | undefined;
+        polledAt?: number | undefined;
+        error?: string | null | undefined;
+        status?: { checks?: string } | undefined;
+      }
+    | undefined,
   stale: boolean,
+  listening?: { id: string; baseMs: number },
 ): number =>
   Math.max(
     cursor?.nextAt ?? Number.NEGATIVE_INFINITY,
     stale && cursor?.polledAt !== undefined
       ? cursor.polledAt + STALE_POLL_MS
+      : Number.NEGATIVE_INFINITY,
+    listening !== undefined &&
+      cursor?.polledAt !== undefined &&
+      (cursor.error ?? undefined) === undefined &&
+      cursor.status?.checks === "pending"
+      ? cursor.polledAt +
+          Math.round(Math.max(listening.baseMs, QUIET_MAX_MS) * jitterOf(listening.id))
       : Number.NEGATIVE_INFINITY,
   );
 
@@ -493,14 +517,14 @@ const iso = (ms: number): string | undefined =>
  * @param cursor The subscription's cursor, when the watcher has one.
  * @param baseline The status captured at subscribe time, used while there is no cursor.
  * @param stale Whether every open item linking it is stale ({@link staleSubscriptionIds}).
- * @param listening Whether a live watcher holds a healthy event listener for it.
+ * @param listening The subscription's id when a live watcher holds a healthy event listener for it.
  * @returns The watch state.
  */
 export const prWatchState = (
   cursor: WatchCursor | undefined,
   baseline: { state?: string } | undefined,
   stale: boolean,
-  listening = false,
+  listening?: { id: string },
 ): PrWatchState => {
   const error = cursor?.error ?? undefined;
   const state = cursor?.status?.state ?? baseline?.state ?? "open";
@@ -509,7 +533,11 @@ export const prWatchState = (
   const lastField = last === undefined ? {} : { lastCheckedAt: last };
   if (dormant({ state }, error)) return { ...lastField, paceReason: `not polled: ${state}` };
   if (cursor === undefined) return { paceReason: "not yet checked" };
-  const due = pollDueAt(cursor, stale);
+  const due = pollDueAt(
+    cursor,
+    stale,
+    listening === undefined ? undefined : { id: listening.id, baseMs: 0 },
+  );
   const next = iso(due);
   const nextField = next === undefined ? {} : { nextCheckAt: next };
   const capped = stale && cursor.polledAt !== undefined && due === cursor.polledAt + STALE_POLL_MS;
@@ -518,7 +546,7 @@ export const prWatchState = (
       ? "outage"
       : capped
         ? "idle item (hourly)"
-        : listening
+        : listening !== undefined
           ? "listening"
           : cursor.status?.checks === "pending"
             ? "pending checks"
@@ -533,12 +561,10 @@ export const prWatchState = (
  * configured interval; an open PR with nothing new doubles its delay every three quiet polls, up
  * to fifteen minutes (or the interval, when that is slower); a merged or closed PR is never
  * polled again (infinity). A fixed per-subscription jitter of up to 10 percent spreads polls
- * apart. While a healthy event listener holds the PR, pending checks do not poll at the interval:
- * a check suite's completion arrives as an event, so they take the quiet cap instead.
+ * apart.
  * @param cursor What the last poll found.
  * @param baseMs The configured forge interval.
  * @param id Subscription id.
- * @param listening Whether a healthy event listener holds the PR.
  * @returns Milliseconds, or infinity.
  */
 export const pollDelayMs = (
@@ -549,15 +575,13 @@ export const pollDelayMs = (
   },
   baseMs: number,
   id: string,
-  listening = false,
 ): number => {
   const jitter = 1 + ((hash(id) % 21) - 10) / 100;
   const quiet = cursor.quiet ?? 0;
-  const cap = Math.max(baseMs, QUIET_MAX_MS);
-  if (cursor.error !== undefined || (cursor.status.checks === "pending" && !listening))
+  if (cursor.error !== undefined || cursor.status.checks === "pending")
     return Math.round(baseMs * jitter);
   if (cursor.status.state !== "open") return Number.POSITIVE_INFINITY;
-  if (listening && cursor.status.checks === "pending") return Math.round(cap * jitter);
+  const cap = Math.max(baseMs, QUIET_MAX_MS);
   const delay = quiet < 3 ? baseMs : Math.min(baseMs * 2 ** Math.floor(quiet / 3), cap);
   return Math.min(Math.round(delay * jitter), quiet < 3 ? Number.POSITIVE_INFINITY : cap);
 };

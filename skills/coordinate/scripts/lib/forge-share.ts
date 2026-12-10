@@ -288,6 +288,8 @@ export type ShareOptions = {
   passMs: number;
   /** How long to wait for another watcher's batch; defaults to `SHARE_LOCK_WAIT_MS`. */
   lockWaitMs?: number | undefined;
+  /** Read afresh, ignoring cached entries however young: an event says the cached answer is old. */
+  force?: boolean | undefined;
 };
 
 /**
@@ -330,7 +332,9 @@ export const readSharedPassBatch = Effect.fn("readSharedPassBatch")(function* (
         merged.pauseUntil = Math.max(merged.pauseUntil ?? 0, part.pauseUntil);
     };
     const cached = () =>
-      Effect.promise(async () => covering(await readCache(path), refs, now, share.passMs));
+      Effect.promise(async () =>
+        covering(await readCache(path), refs, now, share.force === true ? 0 : share.passMs),
+      );
     const fresh = yield* cached();
     if (fresh !== undefined) {
       use(fresh);
