@@ -637,6 +637,30 @@ eachBackend("coordinate CLI verify verdicts and resume counts", () => {
       }),
   );
 
+  it.effect("reports a corrupt session file per row and keeps status working", () =>
+    Effect.gen(function* () {
+      const { state, worktree, run } = yield* setup("coordinate-status-corrupt-");
+      seedEnded(state, ENDED(worktree));
+      writeState(state, keys.session("s-1"), { session: "s-1", resumes: "many", verdict: null });
+      const parsed = JSON.parse((yield* run(["status", "--domain", "app", "--json"])).stdout);
+      expect(
+        parsed.ended.map(
+          (entry: { name: string; resumes: number; verdict: unknown; error: string }) => [
+            entry.name,
+            entry.resumes,
+            entry.verdict,
+            /^session unreadable: .*s-1/.test(entry.error),
+          ],
+        ),
+      ).toEqual([["fix-a", 0, null, true]]);
+      const text = yield* run(["status", "--domain", "app"]);
+      expect([
+        text.exit,
+        /ended 2026-11-20 · no branch · session unreadable: .*s-1/.test(text.stdout),
+      ]).toEqual([0, true]);
+    }),
+  );
+
   it.effect("names another machine beside an ended remote delegate, never this one", () =>
     Effect.gen(function* () {
       const { state, worktree, run } = yield* setup("coordinate-status-machine-");

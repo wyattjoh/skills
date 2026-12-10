@@ -124,7 +124,8 @@ export const domainRepos = Effect.fn("domainRepos")(function* (config: Config, d
  * @param state Session state.
  * @returns Text such as " · problem: why · resumed 2x".
  */
-const sessionNote = (state: SessionState): string => {
+const sessionNote = ({ state, unreadable }: SessionRead): string => {
+  if (unreadable !== undefined) return ` · session unreadable: ${unreadable}`;
   const verdict =
     state.verdict === null
       ? ""
@@ -133,6 +134,31 @@ const sessionNote = (state: SessionState): string => {
         : ` · problem: ${state.verdict.reason ?? ""}`;
   return `${verdict}${state.resumes > 0 ? ` · resumed ${state.resumes}x` : ""}`;
 };
+
+type SessionRead =
+  | { readonly state: SessionState; readonly unreadable: undefined }
+  | { readonly state: SessionState; readonly unreadable: string };
+
+/**
+ * A session's state for a status row. A corrupt session file must not fail status for the whole
+ * domain, so it reads as defaults and carries the unreadable path; write paths still fail hard.
+ * @param stateDir State dir.
+ * @param session Session id.
+ * @returns The state, and the file's path when it could not be read.
+ */
+const readSessionRow = (stateDir: string, session: string) =>
+  readSession(stateDir, session).pipe(
+    Effect.map((state): SessionRead => ({ state, unreadable: undefined })),
+    Effect.catchTag("BacklogError", (error) =>
+      Effect.succeed<SessionRead>({
+        state: { session, resumes: 0, verdict: null },
+        unreadable: error.path,
+      }),
+    ),
+  );
+
+const unreadableError = (read: SessionRead) =>
+  read.unreadable === undefined ? {} : { error: `session unreadable: ${read.unreadable}` };
 
 /**
  * The domain's live and ended delegates as JSON, each with its session's verify verdict and resume
@@ -151,7 +177,8 @@ export const domainStatusValue = Effect.fn("domainStatusValue")(function* (
   yield* requireBacklog(config, domain);
   const delegates = [];
   for (const delegate of yield* members(domain, yield* refSessions(config, domain))) {
-    const state = yield* readSession(config.stateDir, delegate.session);
+    const read = yield* readSessionRow(config.stateDir, delegate.session);
+    const state = read.state;
     delegates.push({
       name: delegate.name,
       address: delegate.address,
@@ -163,6 +190,7 @@ export const domainStatusValue = Effect.fn("domainStatusValue")(function* (
       branch: delegate.labels[L.branch] ?? null,
       verdict: state.verdict,
       resumes: state.resumes,
+      ...unreadableError(read),
     });
   }
   const ended = [];
@@ -172,7 +200,8 @@ export const domainStatusValue = Effect.fn("domainStatusValue")(function* (
   if (!includeEnded) return { domain, delegates, endedCount: records.length };
   const remoteRecord = yield* endedMachines(records);
   for (const { record } of records) {
-    const state = yield* readSession(config.stateDir, record.session);
+    const read = yield* readSessionRow(config.stateDir, record.session);
+    const state = read.state;
     ended.push({
       name: record.name,
       session: record.session,
@@ -183,6 +212,7 @@ export const domainStatusValue = Effect.fn("domainStatusValue")(function* (
       ended_at: record.ended_at,
       verdict: state.verdict,
       resumes: state.resumes,
+      ...unreadableError(read),
     });
   }
   return { domain, delegates, ended };
@@ -355,7 +385,7 @@ export const domainStatus = Effect.fn("domainStatus")(function* (
               landed: undefined,
             }),
           };
-    const note = sessionNote(yield* readSession(config.stateDir, delegate.session));
+    const note = sessionNote(yield* readSessionRow(config.stateDir, delegate.session));
     lines.push(
       `  ${delegate.name}${badge(machine)} ${delegate.address} ${delegate.status ?? "no status"} ${age(delegate.statusMs, nowMs)}${delegate.byLabel ? "" : " (by item ref)"} · ${info.text}${note} · next: ${info.next}`,
     );
@@ -373,7 +403,7 @@ export const domainStatus = Effect.fn("domainStatus")(function* (
       machine !== undefined || existsSync(record.cwd)
         ? ""
         : " · folder gone (coordinate sweep prune-ended)";
-    const note = sessionNote(yield* readSession(config.stateDir, record.session));
+    const note = sessionNote(yield* readSessionRow(config.stateDir, record.session));
     lines.push(
       `  ${record.name}${badge(machine)} ended ${record.ended_at.slice(0, 10)} · ${info.text}${note}${gone} · resume: coordinate resume ${record.name}`,
     );
