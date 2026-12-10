@@ -41,6 +41,7 @@ import { envProvider, terminalId } from "./lib/cli-runtime.ts";
 import { HerdrDocs } from "./lib/herdr-docs.ts";
 import { Proc } from "./lib/proc.ts";
 import { useStateBackend } from "./lib/state.ts";
+import { COORDINATE_VERSION } from "./lib/version.ts";
 import { citedPage } from "./lib/wiki.ts";
 
 // Every tool's domain is optional and defaults as the matching CLI command does: the calling
@@ -310,7 +311,7 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
   const runJsonLines = (
     operation: (config: Config) => Effect.Effect<readonly string[], unknown, Proc | HerdrDocs>,
   ): Promise<JsonObject> => run(runtime, operation).then(parseJsonObject);
-  const server = new McpServer({ name: "coordinate", version: "0.2.0" });
+  const server = new McpServer({ name: "coordinate", version: COORDINATE_VERSION });
   const read = { readOnlyHint: true, openWorldHint: false };
   const write = { readOnlyHint: false, openWorldHint: false };
 

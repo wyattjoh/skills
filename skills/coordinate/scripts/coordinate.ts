@@ -60,6 +60,7 @@ import { filedUnder, recordKindFromId, retroOf } from "./lib/backlog-store/ops.t
 import { answerDialog, answerDialogHerdr } from "./lib/answer-dialog.ts";
 import { absolutePath, loadConfig, MissingFolder, type Config } from "./lib/config.ts";
 import { useStateBackend } from "./lib/state.ts";
+import { COORDINATE_VERSION } from "./lib/version.ts";
 import { isOffline, StoreConflict } from "./lib/state-store.ts";
 import {
   DELEGATE_HARNESSES,
@@ -3514,7 +3515,7 @@ const cliLayer = (args: readonly string[]) =>
       ChildProcessSpawner.ChildProcessSpawner,
       ChildProcessSpawner.make(() => Effect.die("CLI child processes are unavailable")),
     ),
-    CliConfig.layer({ builtIns: [GlobalFlag.Help] }),
+    CliConfig.layer({ builtIns: [GlobalFlag.Help, GlobalFlag.Version] }),
   );
 
 /**
@@ -3523,7 +3524,9 @@ const cliLayer = (args: readonly string[]) =>
  * @returns The CLI effect, including its structured help events.
  */
 export const runCoordinateCli = (args: readonly string[]) =>
-  Command.run(program, { version: "0.0.0" }).pipe(Effect.provide(cliLayer(normalizeArgs(args))));
+  Command.run(program, { version: COORDINATE_VERSION }).pipe(
+    Effect.provide(cliLayer(normalizeArgs(args))),
+  );
 
 /**
  * Run the CLI with an explicit argv to its exit code: success is exit 0, every other ending a

@@ -11,6 +11,7 @@ import { cli, stubDocs, stubProc } from "./lib/cli-fixture.ts";
 import { envProvider } from "./lib/cli-runtime.ts";
 import { cliEnv, removeAfterAll, tempDir, writeState } from "./lib/fixture.ts";
 import { keys } from "./lib/state-store.ts";
+import manifest from "../package.json" with { type: "json" };
 import { createCoordinateMcpServer, type McpRuntime } from "./mcp-server.ts";
 
 const DOMAIN = "mcp-spike";
@@ -123,6 +124,18 @@ describe("coordinate MCP server", () => {
       expect(result.isError).toBe(true);
       return (result.content as Array<{ text: string }>)[0]?.text ?? "";
     });
+
+  it.effect("reports the skill package version from the server and the CLI", () =>
+    Effect.gen(function* () {
+      expect(manifest.version).toBe("1.0.0");
+      expect(connected().getServerVersion()?.version).toBe(manifest.version);
+      const { exit, stdout } = yield* cli(["--version"], sandbox.env);
+      expect({ exit, stdout: stdout.trim() }).toEqual({
+        exit: 0,
+        stdout: `coordinate v${manifest.version}`,
+      });
+    }),
+  );
 
   it.effect("refuses a domain with a path separator and creates no file", () =>
     Effect.gen(function* () {
