@@ -757,7 +757,7 @@ const ANSWERED_REDELIVERY_MS = 10 * 60_000;
  * Answers awaiting coordinator pickup: every user answer not relayed by the coordinator, on an item
  * or a finding, fires once when first read, whatever status its record has moved to since. The
  * latest one on an item still `answered` also redelivers every ten minutes until the status moves
- * on. Coordinator-authored answers are ignored. A first read still fires the answers items hold as
+ * on or the coordinator records any later decision on the item (it has picked the answer up). Coordinator-authored answers are ignored. A first read still fires the answers items hold as
  * `answered` so an arm cannot lose them, and seeds the rest silently; so does a state file from a
  * watcher that only recorded answers seen on `answered` items (`complete` false), so upgrading
  * never replays history.
@@ -772,13 +772,16 @@ const answeredEvents = (
   const itemAnswers = backlog.items.flatMap((item) =>
     keyedAnswers(
       item.id,
-      item.decided.flatMap(({ text, at, source, relayed }) =>
-        isAnswer(text) && source !== "coordinator" ? [{ text, at, relayed }] : [],
+      item.decided.flatMap(({ text, at, source, relayed }, index) =>
+        isAnswer(text) && source !== "coordinator"
+          ? [{ text, at, relayed, recorded: index < item.decided.length - 1 }]
+          : [],
       ),
-    ).map(({ key, text, relayed }) => ({
+    ).map(({ key, text, relayed, recorded }) => ({
       key,
       item: item.id,
-      answeredStatus: item.status === "answered",
+      // The coordinator wrote a decision after the answer, so it has picked the answer up.
+      answeredStatus: item.status === "answered" && !recorded,
       relayed,
       event: watchEvent("answered", { item: item.id }, "", { title: item.title, answer: text }),
     })),

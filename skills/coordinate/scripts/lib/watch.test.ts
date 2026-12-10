@@ -2931,6 +2931,24 @@ describe("watch answered events", () => {
       }),
   );
 
+  it.live("does not redeliver once the coordinator records a decision after the answer", () =>
+    Effect.gen(function* () {
+      const { config, arm, documentFile } = yield* dueDomain();
+      yield* withProc(itemUpdate(config, "app", ask("Which login provider?")));
+      yield* withProc(
+        itemUpdate(config, "app", update("i1", { answer: "B", answerSource: "user" })),
+      );
+      const answerTime = Date.UTC(2026, 10, 10, 0, 0);
+      expect(yield* arm("2026-11-10", answerTime)).toEqual([
+        '<event kind="answered" item="i1"><title>Fix login</title><answer>Re "Which login provider?": B</answer></event>',
+      ]);
+      yield* withProc(itemUpdate(config, "app", update("i1", { decided: ["Going with B"] })));
+      expect(JSON.parse(readFileSync(documentFile, "utf8")).items[0].status).toBe("answered");
+      expect(yield* arm("2026-11-10", answerTime + 10 * 60_000)).toEqual(alive);
+      expect(yield* arm("2026-11-10", answerTime + 20 * 60_000)).toEqual(alive);
+    }),
+  );
+
   it.live("skips a relayed user answer and stops retries of the older panel answer", () =>
     Effect.gen(function* () {
       const { config, arm, documentFile, stateFile } = yield* dueDomain();
