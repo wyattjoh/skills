@@ -757,7 +757,8 @@ const ANSWERED_REDELIVERY_MS = 10 * 60_000;
  * Answers awaiting coordinator pickup: every user answer not relayed by the coordinator, on an item
  * or a finding, fires once when first read, whatever status its record has moved to since. The
  * latest one on an item still `answered` also redelivers every ten minutes until the status moves
- * on or the coordinator records any later decision on the item (it has picked the answer up). Coordinator-authored answers are ignored. A first read still fires the answers items hold as
+ * on or the coordinator records any later decision on the item (it has picked the answer up).
+ * Coordinator-authored answers are ignored. A first read still fires the answers items hold as
  * `answered` so an arm cannot lose them, and seeds the rest silently; so does a state file from a
  * watcher that only recorded answers seen on `answered` items (`complete` false), so upgrading
  * never replays history.
