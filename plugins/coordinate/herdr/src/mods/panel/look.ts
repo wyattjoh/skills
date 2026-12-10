@@ -42,6 +42,17 @@ export const STATUS_TONES: Readonly<Record<ItemStatus, string>> = {
 export const STARTING_TONE = "working";
 
 /**
+ * A linked pull request badge's tone by the PR's state, GitHub-like: open green, merged purple
+ * (the palette's magenta, which in-review also uses), closed red. A PR with no known state stays
+ * muted.
+ */
+export const PR_STATE_TONES = {
+  open: "ansi2",
+  merged: "ansi5",
+  closed: "ansi1",
+} as const;
+
+/**
  * The Queued group's header tone: the terminal palette's cyan, which no item status uses.
  */
 export const QUEUED_TONE = "ansi6";

@@ -82,6 +82,7 @@ import {
   FINDING_TITLE_MAX_LINES,
   HOUSE_ICON,
   PENCIL_ICON,
+  PR_STATE_TONES,
   PROMOTED_TONE,
   QUEUED_TONE,
   STARTING_TONE,
@@ -118,6 +119,7 @@ import {
   idLinkTarget,
   isWebUrl,
   itemPrLinks,
+  type PrStatus,
   promotedItemId,
   rankedOptions,
   tildePath,
@@ -201,6 +203,9 @@ export type PanelModel = {
   // The domain wiki's pages in index order, for the Wiki row and page; the open page, while the
   // list still has it, with its Markdown body once read; and what opens a page.
   wiki: WikiPage[];
+  // The shown domain's PR subscriptions' latest known status by lowercased ref; empty until read
+  // and after a failed read, which leaves each PR badge muted.
+  prStatuses: ReadonlyMap<string, PrStatus>;
   wikiPage: { page: WikiPage; body: string | undefined } | undefined;
   openWikiPage: (name: string, cx: Context) => void;
   // The active list page, or undefined while the domain's main list is shown.
@@ -617,7 +622,7 @@ const prBadge = (t: Theme, item: Item, link: PrLink): Element =>
     label: link.label,
     caption: link.ref,
     icon: HERDR_ICONS.gitBranch,
-    tone: t.muted,
+    tone: link.state === undefined ? t.muted : role(t, PR_STATE_TONES[link.state]),
   })
     .cursor_pointer()
     .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
@@ -693,7 +698,7 @@ const statusGroup = (
           : group.status === "blocked"
             ? blockedNote(t, item, model.blockers(item))
             : undefined,
-        model.doc.kind === "loaded" ? itemPrLinks(model.doc.backlog, item) : [],
+        model.doc.kind === "loaded" ? itemPrLinks(model.doc.backlog, item, model.prStatuses) : [],
       );
     }),
     rowHeight: ROW.compact,

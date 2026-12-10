@@ -62,6 +62,8 @@ import {
   inlineMarkdown,
   isWebUrl,
   itemPrLinks,
+  prListCommand,
+  prListOutput,
   prUrl,
   linkIds,
   linkProse,
@@ -1713,6 +1715,48 @@ test("prUrl derives a github.com or Forgejo URL, and ignores a non-web subscript
     "https://github.com/a/b/pull/7",
     "https://git.example.net/me/repo/pulls/12",
     undefined,
+  ]);
+});
+
+test("itemPrLinks adds a PR's known state and prefers its fresh web URL", () => {
+  const backlog = emptyBacklog("alpha", null);
+  const item = {
+    ...addItem(backlog, { title: "x", now: "2026-11-23T00:00:00.000Z" }).value,
+    prs: ["github.com/a/b#7", "github.com/a/b#8", "github.com/a/b#9"],
+  };
+  const statuses = new Map([
+    ["github.com/a/b#7", { state: "merged" as const, url: "https://github.com/a/b/pull/7?m=1" }],
+    ["github.com/a/b#8", { state: "closed" as const, url: "not a url" }],
+  ]);
+  expect(itemPrLinks(backlog, item, statuses)).toEqual([
+    {
+      ref: "github.com/a/b#7",
+      label: "#7",
+      url: "https://github.com/a/b/pull/7?m=1",
+      state: "merged",
+    },
+    { ref: "github.com/a/b#8", label: "#8", url: "https://github.com/a/b/pull/8", state: "closed" },
+    { ref: "github.com/a/b#9", label: "#9", url: "https://github.com/a/b/pull/9" },
+  ]);
+});
+
+test("prListOutput keeps each subscription's state by lowercased ref, and rejects invalid output", () => {
+  expect(
+    prListOutput(
+      JSON.stringify([
+        { pr: "GitHub.com/A/B#7", status: { state: "open", url: "https://x.test/1" } },
+        { pr: "h/o/r#1", status: { state: "weird", url: "https://x.test/1" } },
+        { pr: "h/o/r#2" },
+      ]),
+    ),
+  ).toEqual(new Map([["github.com/a/b#7", { state: "open", url: "https://x.test/1" }]]));
+  expect([prListOutput("nope"), prListOutput("{}")]).toEqual([undefined, undefined]);
+  expect(prListCommand("/Users/test", "alpha").args.slice(-5)).toEqual([
+    "pr",
+    "list",
+    "--domain",
+    "alpha",
+    "--json",
   ]);
 });
 

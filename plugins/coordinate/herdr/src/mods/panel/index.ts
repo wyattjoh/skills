@@ -81,6 +81,9 @@ import {
   promotedItemId,
   wikiShowCommand,
   wikiShowOutput,
+  prListCommand,
+  prListOutput,
+  type PrStatus,
   wikiListCommand,
   wikiListOutput,
   outboxOutput,
@@ -402,6 +405,10 @@ export default class Panel extends View {
   // Each domain's wiki pages, read with the queue and outbox, and the body of each page opened,
   // keyed by domain and name, read when it opens; a failed read leaves no body.
   wikis = new Map<string, WikiPage[]>();
+  // Each domain's PR subscriptions' latest known status by lowercased ref, read through
+  // `pr list --json` after each load; a failed or invalid read leaves the domain with none.
+  prStatuses = new Map<string, Map<string, PrStatus>>();
+  prStatusGeneration = 0;
   wikiBodies = new Map<string, string>();
   watchDataGeneration = 0;
   fileReadGeneration = 0;
@@ -881,6 +888,7 @@ export default class Panel extends View {
         this.dirtyDocs.clear();
         this.queues.clear();
         this.outboxes.clear();
+        this.prStatuses.clear();
         this.attention = emptyAttentionSummary();
         this.wikis.clear();
         this.wikiBodies.clear();
@@ -926,6 +934,7 @@ export default class Panel extends View {
       task.notify();
       this.loadPanelSnapshot(stateDir, domain, task, refresh);
       if (read.document.kind !== "loaded") return;
+      this.loadPrStatuses(domain, task);
       if (read.ended !== undefined) this.ended = mergeEnded(this.ended, read.ended);
       else this.lookUpEnded(stateDir, missingSessions(read.document.backlog, terminals()), task);
       this.loadBlockerDomains(stateDir, read.document.backlog, refresh, task);
@@ -1038,6 +1047,21 @@ export default class Panel extends View {
         this.wikis.set(domain, snapshot?.wiki ?? []);
       }
       if (domain === undefined || this.target() === domain) task.notify();
+    });
+  }
+
+  // PR states are watcher-owned: only the CLI reads them, never the watch JSON.
+  loadPrStatuses(domain: string, cx: Context) {
+    const generation = ++this.prStatusGeneration;
+    const stateDir = this.stateDir;
+    cx.spawn(async (task) => {
+      const [statuses] = await this.readCli(prListCommand(home(), domain), (text) => {
+        const parsed = prListOutput(text);
+        return parsed === undefined ? undefined : [parsed];
+      });
+      if (generation !== this.prStatusGeneration || this.stateDir !== stateDir) return;
+      this.prStatuses.set(domain, statuses ?? new Map());
+      task.notify();
     });
   }
 
@@ -3460,6 +3484,7 @@ export default class Panel extends View {
       queued: this.queuedFor(domain),
       outbox: domain === undefined ? [] : (this.outboxes.get(domain) ?? []),
       wiki: domain === undefined ? [] : (this.wikis.get(domain) ?? []),
+      prStatuses: (domain === undefined ? undefined : this.prStatuses.get(domain)) ?? new Map(),
       wikiPage,
       openWikiPage: (name, cx) => {
         if (domain !== undefined) this.go({ kind: "wiki-page", domain, name }, cx);

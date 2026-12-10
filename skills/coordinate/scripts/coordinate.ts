@@ -134,7 +134,7 @@ import { renameCoordinatorTab } from "./lib/tab-title.ts";
 import { listBacklogs } from "./lib/backlog-list.ts";
 import { updateWaitingIndicatorBestEffort } from "./lib/waiting-indicator.ts";
 import { readFleetAttention } from "./lib/attention.ts";
-import { showOutbox, watch, WATCH_ROLES } from "./lib/watch.ts";
+import { latestPrStatuses, showOutbox, watch, WATCH_ROLES } from "./lib/watch.ts";
 import { showCapacityQueue } from "./lib/capacity-queue.ts";
 import { createWatchViewWriter, stopWatcher, watcherInfoLine } from "./lib/watch-terminal.ts";
 import type { WatchView } from "./lib/watch-terminal.ts";
@@ -3400,12 +3400,18 @@ const prListCommand = Command.make(
   "list",
   {
     domain: optionalStringFlag("domain", "domain (default: this coordinator's label)"),
-    json: booleanFlag("json", "print subscriptions as JSON"),
+    json: booleanFlag(
+      "json",
+      "print subscriptions as JSON, each with its latest known status (the watcher's, else the baseline's)",
+    ),
   },
   (options) =>
     execute((config) =>
       Effect.flatMap(resolveDomain(Option.getOrUndefined(options.domain)), (domain) =>
-        prList(config, domain, options.json),
+        Effect.flatMap(
+          options.json ? latestPrStatuses(config, domain) : Effect.succeed({}),
+          (latest) => prList(config, domain, options.json, latest),
+        ),
       ),
     ),
 ).pipe(Command.withDescription("list explicit PR subscriptions"));

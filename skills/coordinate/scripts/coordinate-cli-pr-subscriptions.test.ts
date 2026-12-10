@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FAKE_CORE, Proc } from "./lib/proc.ts";
 import { cli, stubProc, stubProcWith } from "./lib/cli-fixture.ts";
@@ -83,6 +83,8 @@ eachBackend("PR subscriptions", () => {
             id: expect.stringMatching(/^[0-9a-f-]{36}$/),
             pr: "github.com/a/b#7",
             baseline: { status, ids: ["review:5"] },
+            status,
+            statusSource: "baseline",
           },
         ]);
         fail = true;
@@ -114,6 +116,25 @@ eachBackend("PR subscriptions", () => {
         const second = JSON.parse((yield* run(["pr", "list", "--json", "--domain", "web"])).stdout);
         expect(second[0].id === first[0].id).toBe(false);
         expect(second[0].baseline).toEqual(first[0].baseline);
+        expect(second[0].statusSource).toBe("baseline");
+        const merged = { ...status, state: "merged", url: "https://github.com/a/b/pull/7#m" };
+        mkdirSync(join(state, "watch"), { recursive: true });
+        writeFileSync(
+          join(state, "watch", "web.json"),
+          JSON.stringify({
+            prCursors: {
+              [second[0].id]: { pr: second[0].pr, status: merged, ids: [], error: null },
+            },
+          }),
+        );
+        const watched = JSON.parse(
+          (yield* run(["pr", "list", "--json", "--domain", "web"])).stdout,
+        );
+        expect([watched[0].status, watched[0].statusSource, watched[0].baseline]).toEqual([
+          merged,
+          "watch",
+          second[0].baseline,
+        ]);
         expect(
           (yield* run(["pr", "subscribe", "https://github.com/a/b/pull/7", "--domain", "web"]))
             .exit,
@@ -152,7 +173,7 @@ eachBackend("PR subscriptions", () => {
           .exit,
       ).toBe(0);
       expect(JSON.parse((yield* run(["pr", "list", "--json", "--domain", "app"])).stdout)).toEqual([
-        b,
+        { ...b, status, statusSource: "baseline" },
       ]);
     }),
   );

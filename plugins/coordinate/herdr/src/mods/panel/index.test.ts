@@ -192,6 +192,7 @@ const watchReadKey = (args: string[]): string | undefined => {
   if (args.includes("queue") && args.includes("show")) return `queue:${domain}`;
   if (args.includes("watch") && args.includes("outbox")) return `outbox:${domain}`;
   if (args.includes("wiki") && args.includes("list")) return `wiki:${domain}`;
+  if (args.includes("pr") && args.includes("list")) return `prs:${domain}`;
   if (args.includes("wiki") && args.includes("show")) return `wiki-show:${domain}:${args.at(-1)}`;
   if (args.includes("backlog") && args.includes("list"))
     return `list:${args.includes("--domain") ? domain : "*"}`;
@@ -214,7 +215,7 @@ const hostExec = (command: string, args: string[]) => {
 const watchAwareExec = (command: string, args: string[] = []) => {
   const key = watchReadKey(args);
   if (key === undefined) return hostExec(command, args);
-  watchReads.push(args);
+  if (!key.startsWith("prs:")) watchReads.push(args);
   const [kind, domain, name] = key.split(":");
   const stored = watchData.get(key);
   const failure = watchFailures.get(key);
@@ -268,11 +269,13 @@ const watchAwareExec = (command: string, args: string[] = []) => {
       stderr: "",
     };
   const empty = JSON.stringify(
-    kind === "queue"
-      ? { domain, entries: [] }
-      : kind === "wiki"
-        ? { domain, path: `${STATE}/wiki/${domain}`, lastLint: null, pages: [], invalid: [] }
-        : { domain, events: [] },
+    kind === "prs"
+      ? []
+      : kind === "queue"
+        ? { domain, entries: [] }
+        : kind === "wiki"
+          ? { domain, path: `${STATE}/wiki/${domain}`, lastLint: null, pages: [], invalid: [] }
+          : { domain, events: [] },
   );
   return { code: 0, stdout: stored ?? empty, stderr: "" };
 };
@@ -7879,6 +7882,56 @@ test("badges each linked pull request on an item row and opens it without openin
   const cx = Object.assign(ctx.cx, { stop_propagation: () => (stopped += 1) });
   press(root, "pr-i1-github.com/a/b#9", cx);
   expect([opened, stopped]).toEqual([["https://github.com/a/b/pull/9"], 1]);
+});
+
+test("tones each PR badge by the PR's state, and mutes it on a failed read", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  watchData.set(
+    "prs:alpha",
+    JSON.stringify([
+      { pr: "github.com/a/b#7", status: { state: "merged", url: "https://x.test/p" } },
+      { pr: "github.com/a/b#9", status: { state: "closed", url: "https://x.test/p" } },
+    ]),
+  );
+  const { ctx, render } = await mount();
+  const opened: string[] = [];
+  Object.assign(ctx.cx, { open_url: (url: string) => opened.push(url) });
+  const color = (id: string) =>
+    (get(render(), id).nodes[0] as { styles: Record<string, unknown> }).styles.text_color;
+  expect([color("pr-i1-github.com/a/b#7"), color("pr-i1-github.com/a/b#9")]).toEqual([
+    "#f97316",
+    "#ef4444",
+  ]);
+  press(render(), "pr-i1-github.com/a/b#7", Object.assign(ctx.cx, { stop_propagation: () => {} }));
+  expect(opened).toEqual(["https://x.test/p"]);
+});
+
+test("tones an open PR badge green", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  watchData.set(
+    "prs:alpha",
+    JSON.stringify([
+      { pr: "github.com/a/b#7", status: { state: "open", url: "https://x.test/p" } },
+    ]),
+  );
+  const { render } = await mount();
+  expect(
+    (get(render(), "pr-i1-github.com/a/b#7").nodes[0] as { styles: Record<string, unknown> }).styles
+      .text_color,
+  ).toBe("#22c55e");
+});
+
+test("keeps the muted PR badge when the PR read fails", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  watchFailures.set("prs:alpha", { code: 1, stderr: "boom" });
+  const { render } = await mount();
+  expect(
+    (get(render(), "pr-i1-github.com/a/b#7").nodes[0] as { styles: Record<string, unknown> }).styles
+      .text_color,
+  ).toBe("#a3a3a3");
 });
 
 // The renderer's herdr mock reports /Users/test as the home folder.

@@ -2805,7 +2805,15 @@ export type PrLink = {
   label: string;
   /** The web page the badge opens. */
   url: string;
+  /** The PR's latest known state, when `pr list --json` reported one. */
+  state?: PrState;
 };
+
+/** A pull request's state as the forge reports it. */
+export type PrState = "open" | "merged" | "closed";
+
+/** The latest known status of one subscribed PR, as `coordinate pr list --json` reports it. */
+export type PrStatus = { state: PrState; url: string };
 
 const PR_REF = /^([^/\s]+)\/([^/\s]+)\/([^/\s#]+)#(\d+)$/;
 
@@ -2834,12 +2842,58 @@ export const prUrl = (backlog: Backlog, ref: string): string | undefined => {
  * @param item The item.
  * @returns The links; empty for an item with none, and a ref of another shape is skipped.
  */
-export const itemPrLinks = (backlog: Backlog, item: Item): PrLink[] =>
+export const itemPrLinks = (
+  backlog: Backlog,
+  item: Item,
+  statuses: ReadonlyMap<string, PrStatus> = new Map(),
+): PrLink[] =>
   (item.prs ?? []).flatMap((ref) => {
-    const url = prUrl(backlog, ref);
+    const status = statuses.get(ref.toLowerCase());
+    const url = status !== undefined && isWebUrl(status.url) ? status.url : prUrl(backlog, ref);
     if (url === undefined) return [];
-    return [{ ref, label: `#${ref.slice(ref.lastIndexOf("#") + 1)}`, url }];
+    return [
+      {
+        ref,
+        label: `#${ref.slice(ref.lastIndexOf("#") + 1)}`,
+        url,
+        ...(status === undefined ? {} : { state: status.state }),
+      },
+    ];
   });
+
+/**
+ * Build the read of a domain's PR subscriptions, with their latest known status, through the
+ * Coordinate CLI.
+ * @param home The user's home directory.
+ * @param domain The domain shown.
+ * @returns The program and its arguments for exec.
+ */
+export const prListCommand = (home: string, domain: string) =>
+  panelCli(home, ["pr", "list", "--domain", domain, "--json"]);
+
+/**
+ * Parse the JSON printed by `coordinate pr list --json`.
+ * @param text The CLI's stdout.
+ * @returns Each subscription's latest status by lowercased ref, or undefined when the output is
+ * invalid. An entry with no usable status is left out.
+ */
+export const prListOutput = (text: string): Map<string, PrStatus> | undefined => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(parsed)) return undefined;
+  const statuses = new Map<string, PrStatus>();
+  for (const entry of parsed) {
+    if (!isRecord(entry) || typeof entry.pr !== "string" || !isRecord(entry.status)) continue;
+    const { state, url } = entry.status;
+    if (state !== "open" && state !== "merged" && state !== "closed") continue;
+    statuses.set(entry.pr.toLowerCase(), { state, url: typeof url === "string" ? url : "" });
+  }
+  return statuses;
+};
 
 /**
  * Each retro status's name on the Retros page.

@@ -1063,6 +1063,28 @@ const readState = (path: string) =>
   });
 
 /**
+ * The latest status the watcher saw for each PR subscription, by subscription id. Read-only: no
+ * lock is taken, and a missing or unreadable state file, or a cursor with no usable status, adds
+ * nothing.
+ * @param config Coordinate config.
+ * @param domain Domain name.
+ * @returns The seen status by subscription id.
+ */
+export const latestPrStatuses = Effect.fn("latestPrStatuses")(function* (
+  config: Config,
+  domain: string,
+) {
+  yield* checkDomainName(domain);
+  const state = yield* readState(statePath(config.stateDir, domain));
+  const seen: Record<string, SeenPr> = {};
+  for (const [id, cursor] of Object.entries(state?.prCursors ?? {})) {
+    const status = cursor?.status;
+    if (typeof status?.state === "string" && typeof status.url === "string") seen[id] = status;
+  }
+  return seen;
+});
+
+/**
  * Show the events the watcher has queued but not yet delivered to the coordinator. Read-only: no
  * lock is taken and nothing is written, so a missing or unreadable state file shows no events.
  * @param config Coordinate config.

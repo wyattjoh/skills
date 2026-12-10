@@ -524,17 +524,29 @@ export const prUnsubscribe = Effect.fn("prUnsubscribe")(function* (
  * @param config Config.
  * @param domain Domain.
  * @param asJson Whether to output JSON.
+ * @param latest The watcher's latest seen status by subscription id; JSON adds each entry's
+ * `status` from it, else from the entry's baseline, with `statusSource` naming which.
  * @returns Lines to print.
  */
 export const prList = Effect.fn("prList")(function* (
   config: Config,
   domain: string,
   asJson: boolean,
+  latest: Readonly<Record<string, PrSubscription["baseline"]["status"]>> = {},
 ) {
   const { backlog } = yield* readDocument(config, domain);
   const subscriptions = backlog.prSubscriptions ?? [];
   return asJson
-    ? json(subscriptions)
+    ? json(
+        subscriptions.map((entry) => {
+          const seen = latest[entry.id];
+          return {
+            ...entry,
+            status: seen ?? entry.baseline.status,
+            statusSource: seen === undefined ? "baseline" : "watch",
+          };
+        }),
+      )
     : subscriptions.length === 0
       ? ["(none)"]
       : subscriptions.map((entry) => entry.pr);
