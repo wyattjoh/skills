@@ -681,6 +681,10 @@ const lintDueEvents = (
   };
 };
 
+/** Keep the fired keys (`<record id> ...`) whose record is still in the backlog. */
+const pruneFired = (fired: readonly string[], recordIds: ReadonlySet<string>) =>
+  fired.filter((key) => recordIds.has(key.split(" ", 1)[0] ?? ""));
+
 /**
  * Due events for open items due on or before `today`, oldest first, skipping keys already fired.
  * The key is the item id plus its date, so a title edit never re-fires and a new date fires once.
@@ -1611,7 +1615,7 @@ export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
         const cursor: PrCursor = {
           pr,
           status,
-          ids: [...seen],
+          ids: boundCursorIds([...seen]),
           error: undefined,
           fingerprint,
           // A batch-fed poll that read no lists starts the safety net clock the first time only.
@@ -1701,6 +1705,12 @@ export type WatchOptions = {
    */
   render?: (view: WatchView) => void;
 };
+
+// The newest activity ids a PR cursor keeps; older ones fall out so a busy PR cannot grow the state.
+const MAX_PR_CURSOR_IDS = 2000;
+
+/** The newest activity ids a PR cursor keeps, in the order they were seen. */
+export const boundCursorIds = (ids: readonly string[]) => ids.slice(-MAX_PR_CURSOR_IDS);
 
 // Failed lease renewals (one try a minute) before the watcher warns, well inside the lease TTL.
 const LEASE_RENEW_WARN_AFTER = 2;
@@ -1792,22 +1802,21 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     // A write that fails (disk full, a directory briefly unwritable) is retried by the next tick's
     // write of the in-memory state; it never ends the watcher. True when the write landed.
     let writeFailures = 0;
+    // Whether the file on disk lags the in-memory state (never written, or a write failed).
+    let unsaved = true;
     const commit = (next: WatchState) =>
       writeState(path, next).pipe(
         Effect.as(true),
-        Effect.catchTag("StateWriteFailed", () =>
-          Effect.sync(() => {
-            writeFailures += 1;
-            return false;
-          }),
-        ),
+        Effect.catchTag("StateWriteFailed", () => Effect.succeed(false)),
         Effect.tap((written) =>
           Effect.sync(() => {
-            if (written) writeFailures = 0;
+            writeFailures = written ? 0 : writeFailures + 1;
+            unsaved = !written;
           }),
         ),
       );
     const saved = yield* readState(path);
+    unsaved = saved === undefined;
     let state: WatchState = saved ?? emptyState();
     if (state.staged !== undefined) {
       state = { ...state, ...state.staged, staged: undefined };
@@ -2600,6 +2609,17 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         const discussed = discussionEvents(document.value.backlog, snapshot.discussed);
         lines.push(...discussed.events);
         snapshot.discussed = discussed.fired;
+        // Fired keys of records no longer in the backlog (archived or removed) are dropped, so the
+        // state stays bounded; a record that comes back from the archive fires its events again.
+        const recordIds = new Set([
+          ...document.value.backlog.items.map(({ id }) => id),
+          ...document.value.backlog.findings.map(({ id }) => id),
+        ]);
+        snapshot.due = pruneFired(snapshot.due, recordIds);
+        snapshot.answered =
+          snapshot.answered === null ? null : pruneFired(snapshot.answered, recordIds);
+        snapshot.discussed =
+          snapshot.discussed === null ? null : pruneFired(snapshot.discussed, recordIds);
         const startRequests = startEvents(document.value.backlog.items, snapshot.started);
         lines.push(...startRequests.events);
         snapshot.started = startRequests.fired;
@@ -2915,12 +2935,24 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       };
       // The outbox and staged snapshot are one atomic write. Recovery commits the staged snapshot
       // before another poll, so a crash cannot regenerate and enqueue the same snapshot transition.
-      const stagedWritten = yield* commit(staged);
-      if (!stagedWritten) {
+      const committed: WatchState = {
+        ...staged,
+        ...snapshot,
+        staged: undefined,
+        outboxIntents: [],
+      };
+      // A tick that found nothing new and changed nothing leaves the file as it is.
+      const unchanged =
+        !unsaved && events.length === 0 && JSON.stringify(committed) === JSON.stringify(state);
+      const stagedWritten = unchanged || (yield* commit(staged));
+      if (unchanged) {
+        state = committed;
+        fleet = nextFleet;
+      } else if (!stagedWritten) {
         // Nothing advanced: the next tick regenerates this tick's events from the same state.
         first = wasFirst;
       } else {
-        state = { ...staged, ...snapshot, staged: undefined, outboxIntents: [] };
+        state = committed;
         yield* commit(state);
         fleet = nextFleet;
       }

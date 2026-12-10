@@ -1,5 +1,13 @@
 import { afterAll, describe, expect, it } from "@effect/vitest";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
 import { Effect, Layer, Cause, Exit, Fiber } from "effect";
@@ -42,6 +50,7 @@ import { enqueueCapacityWait } from "./capacity-queue.ts";
 import { DEFAULT_DELEGATE_ROLES, setHarnessPolicy } from "./harness-policy.ts";
 import {
   capacityWakeEvents,
+  boundCursorIds,
   cliScriptHash,
   delegateEvents,
   dialogKind,
@@ -108,6 +117,19 @@ describe("cliScriptHash", () => {
     writeFileSync(join(scripts, "lib", "watch.ts"), "export const value = 2\n");
     const changed = cliScriptHash(entry);
     expect(new Set([initial, changed]).size).toBe(2);
+  });
+});
+
+describe("boundCursorIds", () => {
+  it("keeps the newest two thousand ids in order", () => {
+    const ids = Array.from({ length: 2005 }, (_, index) => `comment:${index}`);
+    const bounded = boundCursorIds(ids);
+    expect([bounded.length, bounded[0], bounded.at(-1)]).toEqual([
+      2000,
+      "comment:5",
+      "comment:2004",
+    ]);
+    expect(boundCursorIds(["comment:1"])).toEqual(["comment:1"]);
   });
 });
 
@@ -2427,6 +2449,43 @@ describe("watch due events", () => {
     }),
   );
 
+  it.live("prunes fired keys of removed records and fires a record that returns again", () =>
+    Effect.gen(function* () {
+      const { config, arm, stateFile } = yield* dueDomain();
+      const event = '<event kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>';
+      expect(yield* arm("2026-11-12")).toEqual([event]);
+      const fired = JSON.parse(readFileSync(stateFile, "utf8"));
+      writeFileSync(
+        stateFile,
+        JSON.stringify({
+          ...fired,
+          due: [...fired.due, "i4 2026-11-01"],
+          answered: ["i4 2026-11-01 #1 Re: B"],
+          discussed: ["i4 2026-11-01 #1 Discuss x"],
+        }),
+      );
+      expect(yield* arm("2026-11-12")).toEqual(alive);
+      const pruned = JSON.parse(readFileSync(stateFile, "utf8"));
+      expect([pruned.due, pruned.answered, pruned.discussed]).toEqual([["i1 2026-11-12"], [], []]);
+      yield* withProc(itemAdd(config, "app", { title: "Back", json: false, now: NOW }));
+      yield* withProc(itemUpdate(config, "app", update("i4", { due: "2026-11-01" })));
+      expect(yield* arm("2026-11-12")).toEqual([
+        '<event kind="due" item="i4" due="2026-11-01"><title>Back</title></event>',
+      ]);
+    }),
+  );
+
+  it.live("writes no state on a tick that found nothing new", () =>
+    Effect.gen(function* () {
+      const { arm, stateFile } = yield* dueDomain();
+      yield* arm("2026-11-12");
+      const before = statSync(stateFile);
+      expect(yield* arm("2026-11-12")).toEqual(alive);
+      const after = statSync(stateFile);
+      expect([after.ino, after.mtimeMs]).toEqual([before.ino, before.mtimeMs]);
+    }),
+  );
+
   it.live("re-arms on a state file written by the Markdown watcher", () =>
     Effect.gen(function* () {
       const { arm, stateFile } = yield* dueDomain();
@@ -2442,7 +2501,7 @@ describe("watch due events", () => {
         delegates: {},
         prs: {},
         prCursors: {},
-        due: ["2026-11-01 **Fix** due: 2026-11-01", "i1 2026-11-12"],
+        due: ["i1 2026-11-12"],
         answered: [],
         discussed: [],
         started: [],
