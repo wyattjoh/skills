@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { tempDir } from "./fixture.ts";
 import { fakeProc, ok } from "./proc.ts";
-import { acquireLock, lockPath, releaseLock } from "./watch-lock.ts";
+import { acquireLock, lockPath, releaseLock, replaceStale } from "./watch-lock.ts";
 
 const watcherProc = fakeProc(() => ok("bun coordinate.ts watch"));
 const acquire = (state: string, pid: number) =>
@@ -50,6 +50,26 @@ describe("watcher lock atomicity", () => {
       expect(results.filter((result) => result.ok).length).toBe(1);
       const winner = results.findIndex((result) => result.ok);
       expect(readFileSync(lockPath(state, "app"), "utf8")).toBe(`${pids[winner]}\n`);
+    }),
+  );
+
+  it.live("leaves the lock alone while another recoverer holds the recovery lock", () =>
+    Effect.gen(function* () {
+      const state = tempDir();
+      seed(state, "999999\n");
+      mkdirSync(`${lockPath(state, "app")}.recover`);
+      yield* Effect.promise(() => replaceStale(lockPath(state, "app"), 999999));
+      expect(readFileSync(lockPath(state, "app"), "utf8")).toBe("999999\n");
+    }),
+  );
+
+  it.live("leaves a lock another holder took after it was judged stale", () =>
+    Effect.gen(function* () {
+      const state = tempDir();
+      seed(state, `${process.pid}\n`);
+      yield* Effect.promise(() => replaceStale(lockPath(state, "app"), 999999));
+      expect(readFileSync(lockPath(state, "app"), "utf8")).toBe(`${process.pid}\n`);
+      expect(existsSync(`${lockPath(state, "app")}.recover`)).toBe(false);
     }),
   );
 

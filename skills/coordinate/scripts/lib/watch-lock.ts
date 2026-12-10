@@ -1,6 +1,6 @@
 import { readFileSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { link, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { Refused } from "./fleet.ts";
@@ -161,29 +161,41 @@ const createLock = async (path: string, pid: number): Promise<boolean> => {
   }
 };
 
-// Move the lock judged stale aside, then confirm what moved is what was judged. A different holder
-// took the lock in between: put it back (or drop it when a third has since taken the path).
-const replaceStale = async (path: string, judged: number | undefined): Promise<void> => {
-  const aside = `${path}.stale-${randomUUID()}`;
+// A recovery lock older than this belongs to a recoverer that died; it is cleared.
+const RECOVERY_STALE_MS = 10_000;
+
+// Remove the lock a caller judged (stale, or its own to release). Judging and removing happen under
+// a short mkdir recovery lock, and the pid is re-read inside it, so the lock path is never moved
+// aside or left empty while judging, and a lock another holder took since is left alone. A busy
+// recovery lock means another recoverer is at work: this call yields and the caller re-checks.
+export const replaceStale = async (path: string, judged: number | undefined): Promise<void> => {
+  const recovery = `${path}.recover`;
   try {
-    await rename(path, aside);
+    await mkdir(recovery);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw error;
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    const age = await ageMs(recovery);
+    if (age !== undefined && age >= RECOVERY_STALE_MS)
+      await rm(recovery, { recursive: true, force: true });
+    return;
   }
-  const moved = await readPid(aside);
-  if (moved !== judged) {
-    await link(aside, path).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EEXIST") throw error;
-    });
+  try {
+    if ((await readPid(path)) !== judged) return;
+    if (judged === undefined) {
+      const age = await ageMs(path);
+      if (age !== undefined && age < OWNERLESS_MS) return;
+    }
+    await rm(path, { force: true });
+  } finally {
+    await rm(recovery, { recursive: true, force: true });
   }
-  await rm(aside, { force: true });
 };
 
 /**
  * Take the domain's watcher lock. The lock is created with its pid already written, and a stale
- * one (dead pid, a pid that is not a watcher, or an ownerless file past a short grace) is renamed
- * aside and re-verified, so two watchers can never both acquire it.
+ * one (dead pid, a pid that is not a watcher, or an ownerless file past a short grace) is removed
+ * under a short recovery lock that re-reads the pid first, so the lock path is never empty while
+ * judging and two watchers can never both acquire it.
  * @param stateDir State dir.
  * @param domain Domain.
  * @param pid This process.
@@ -210,8 +222,8 @@ export const acquireLock = Effect.fn("acquireLock")(function* (
 });
 
 /**
- * Release the lock if this process holds it. The lock is moved aside before its pid is confirmed,
- * so a lock another watcher took in between is put back, never removed.
+ * Release the lock if this process holds it. The pid is re-read under the recovery lock, so a lock
+ * another watcher took in between is never removed.
  * @param stateDir State dir.
  * @param domain Domain.
  * @param pid This process.
