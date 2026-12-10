@@ -1932,6 +1932,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     let fleet: FleetSnapshot | undefined;
     let fleetLeases: FleetSnapshot = new Map();
     const fleetDomains = new Map<string, string>();
+    // Addresses whose lookup succeeded (a terminal that is gone counts); a failed one is retried.
     const fleetLooked = new Set<string>();
     let fleetMachine: string | undefined;
     let lastLeaseRead = Number.NEGATIVE_INFINITY;
@@ -2807,6 +2808,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         const current = Option.map(labelled, (listed) =>
           joinFleet(listed, fleetLeases, fleetExclude),
         );
+        let lookupFailed = false;
         if (Option.isSome(current) && leaseFailures === 0) {
           const liveDomains = new Set<string>([options.domain]);
           for (const [key] of current.value)
@@ -2815,19 +2817,23 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               const address = key.slice(2);
               let domain = fleetDomains.get(address);
               if (domain === undefined && !fleetLooked.has(address)) {
-                fleetLooked.add(address);
-                const terminal = yield* hc
-                  .get(address)
-                  .pipe(Effect.catch(() => Effect.succeed(undefined)));
-                domain = terminal?.labels[L.domain];
-                if (domain !== undefined) fleetDomains.set(address, domain);
-                const tab = terminal?.labels["herdr.tab"];
-                if (tab !== undefined) fleetTabs.set(address, tab);
+                const looked = yield* hc.get(address).pipe(Effect.result);
+                if (Result.isFailure(looked)) lookupFailed = true;
+                else {
+                  fleetLooked.add(address);
+                  domain = looked.success?.labels[L.domain];
+                  if (domain !== undefined) fleetDomains.set(address, domain);
+                  const tab = looked.success?.labels["herdr.tab"];
+                  if (tab !== undefined) fleetTabs.set(address, tab);
+                }
               }
               if (domain !== undefined) liveDomains.add(domain);
             }
           const store = stateStore(config.stateDir);
-          const domains = yield* store.list("backlog").pipe(Effect.option);
+          // A coordinator whose terminal could not be read may be live: report nothing this tick.
+          const domains = lookupFailed
+            ? Option.none<string[]>()
+            : yield* store.list("backlog").pipe(Effect.option);
           if (Option.isSome(domains)) {
             const backlogs = new Map<string, { id: string; status: string }[]>();
             for (const domain of domains.value) {
@@ -2855,15 +2861,16 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
             const address = key.slice(2);
             if (!key.startsWith("t:") || fleetDomains.has(address) || fleetLooked.has(address))
               continue;
+            const looked = yield* hc.get(address).pipe(Effect.result);
+            if (Result.isFailure(looked)) continue;
             fleetLooked.add(address);
-            const terminal = yield* hc
-              .get(address)
-              .pipe(Effect.catch(() => Effect.succeed(undefined)));
-            const domain = terminal?.labels[L.domain];
+            const domain = looked.success?.labels[L.domain];
             if (domain !== undefined) fleetDomains.set(address, domain);
-            const tab = terminal?.labels["herdr.tab"];
+            const tab = looked.success?.labels["herdr.tab"];
             if (tab !== undefined) fleetTabs.set(address, tab);
           }
+          for (const address of fleetLooked)
+            if (!current.value.has(`t:${address}`)) fleetLooked.delete(address);
           // The silent baseline also takes each domain's digest, so a first settle that changed
           // nothing stays silent too.
           if (fleet === undefined)

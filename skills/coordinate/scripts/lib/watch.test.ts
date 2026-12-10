@@ -5077,6 +5077,73 @@ describe("watch --role manager", () => {
       }),
   );
 
+  it.live("retries a failed terminal lookup and reports no unattended domain meanwhile", () =>
+    Effect.gen(function* () {
+      const config = yield* managerDomain();
+      const app = emptyBacklog("app", null);
+      const item = {
+        id: "i1",
+        title: "Ship it",
+        status: "answered",
+        touches: [],
+        decided: [],
+        ask: null,
+        answered: [],
+        due: null,
+        delegates: [],
+        createdAt: "2026-11-24T00:00:00.000Z",
+        closedAt: null,
+        outcome: null,
+      };
+      writeFileSync(
+        join(config.stateDir, "backlogs", "app.json"),
+        JSON.stringify({ ...app, items: [item], nextId: 2 }),
+      );
+      let t3Gets = 0;
+      const fake = fleetHc([[{ address: "t3", status: "working" }]], 4, (argv) => {
+        if (argv[1] !== "get" || argv[2] !== "t3") return undefined;
+        t3Gets += 1;
+        return t3Gets === 1
+          ? { exitCode: 1, stdout: "", stderr: "herdr-core unreachable" }
+          : undefined;
+      });
+      const emitted: string[] = [];
+      expect(yield* withProc(watch(config, options(emitted)), fake.layer)).toEqual([]);
+      expect(emitted.map(eventText)).toEqual([
+        "owner gone: t9 no longer runs; nothing will read these events",
+      ]);
+      expect(t3Gets).toBeGreaterThanOrEqual(2);
+    }),
+  );
+
+  it.live("looks an address up again after it left the fleet", () =>
+    Effect.gen(function* () {
+      const config = yield* managerDomain();
+      let t6Gets = 0;
+      const fake = fleetHc(
+        [
+          [
+            { address: "t4", status: "working" },
+            { address: "t6", status: "working" },
+          ],
+          [{ address: "t4", status: "working" }],
+          [
+            { address: "t4", status: "working" },
+            { address: "t6", status: "working" },
+          ],
+        ],
+        4,
+        (argv) => {
+          if (argv[1] !== "get" || argv[2] !== "t6") return undefined;
+          t6Gets += 1;
+          return ok(JSON.stringify({ address: "t6", state: "live", labels: {} }));
+        },
+      );
+      expect(yield* withProc(watch(config, options([])), fake.layer)).toEqual([]);
+      expect(t6Gets).toBe(2);
+    }),
+  );
+
   it.live(
     "takes a silent baseline, then delivers settled, arrived, state and departed events, never its owner",
     () =>
