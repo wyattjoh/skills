@@ -1,5 +1,6 @@
 import { readFileSync, rmSync } from "node:fs";
-import { mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { link, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { Refused } from "./fleet.ts";
@@ -134,13 +135,59 @@ export const verifiedWatcherPid = (stateDir: string, domain: string) => {
   });
 };
 
+// A lock file with no readable pid is either being written by another process or left by one that
+// died mid-write; it is only recoverable once it is older than this.
+const OWNERLESS_MS = 5_000;
+
+const ageMs = (path: string): Promise<number | undefined> =>
+  stat(path).then(
+    (info) => Date.now() - info.mtimeMs,
+    () => undefined,
+  );
+
+// Create the lock with its pid already inside: write a temp file, then link() it to the lock path,
+// which fails with EEXIST when the lock exists, so no reader ever sees an empty lock.
+const createLock = async (path: string, pid: number): Promise<boolean> => {
+  const temp = `${path}.${pid}.${randomUUID()}.tmp`;
+  await writeFile(temp, `${pid}\n`, { flag: "wx" });
+  try {
+    await link(temp, path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    return false;
+  } finally {
+    await rm(temp, { force: true });
+  }
+};
+
+// Move the lock judged stale aside, then confirm what moved is what was judged. A different holder
+// took the lock in between: put it back (or drop it when a third has since taken the path).
+const replaceStale = async (path: string, judged: number | undefined): Promise<void> => {
+  const aside = `${path}.stale-${randomUUID()}`;
+  try {
+    await rename(path, aside);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  const moved = await readPid(aside);
+  if (moved !== judged) {
+    await link(aside, path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+  }
+  await rm(aside, { force: true });
+};
+
 /**
- * Take the domain's watcher lock with O_EXCL. A stale file (dead pid, or a pid that is not a watcher) is
- * replaced once.
+ * Take the domain's watcher lock. The lock is created with its pid already written, and a stale
+ * one (dead pid, a pid that is not a watcher, or an ownerless file past a short grace) is renamed
+ * aside and re-verified, so two watchers can never both acquire it.
  * @param stateDir State dir.
  * @param domain Domain.
  * @param pid This process.
- * @returns `{ ok: true }`, or the pid already holding it.
+ * @returns `{ ok: true }`, or the pid already holding it (undefined when its owner is not yet readable).
  */
 export const acquireLock = Effect.fn("acquireLock")(function* (
   stateDir: string,
@@ -149,29 +196,22 @@ export const acquireLock = Effect.fn("acquireLock")(function* (
 ) {
   const path = lockPath(stateDir, domain);
   yield* Effect.promise(() => mkdir(join(stateDir, "watch"), { recursive: true }));
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const taken = yield* Effect.promise(async () => {
-      try {
-        const handle = await open(path, "wx");
-        await handle.writeFile(`${pid}\n`);
-        await handle.close();
-        return true;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        return false;
-      }
-    });
-    if (taken) return { ok: true as const };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (yield* Effect.promise(() => createLock(path, pid))) return { ok: true as const };
     const holder = yield* Effect.promise(() => readPid(path));
-    if (holder !== undefined && holder !== pid && pidAlive(holder) && (yield* isWatcherPid(holder)))
+    if (holder === undefined) {
+      const age = yield* Effect.promise(() => ageMs(path));
+      if (age !== undefined && age < OWNERLESS_MS) return { ok: false as const, holder };
+    } else if (holder !== pid && pidAlive(holder) && (yield* isWatcherPid(holder)))
       return { ok: false as const, holder };
-    yield* Effect.promise(() => rm(path, { force: true }));
+    yield* Effect.promise(() => replaceStale(path, holder));
   }
   return { ok: false as const, holder: undefined };
 });
 
 /**
- * Release the lock if this process holds it.
+ * Release the lock if this process holds it. The lock is moved aside before its pid is confirmed,
+ * so a lock another watcher took in between is put back, never removed.
  * @param stateDir State dir.
  * @param domain Domain.
  * @param pid This process.
@@ -183,7 +223,8 @@ export const releaseLock = Effect.fn("releaseLock")(function* (
 ) {
   const path = lockPath(stateDir, domain);
   yield* Effect.promise(async () => {
-    if ((await readPid(path)) === pid) await rm(path, { force: true });
+    if ((await readPid(path)) !== pid) return;
+    await replaceStale(path, pid);
   });
 });
 
