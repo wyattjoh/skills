@@ -1748,6 +1748,9 @@ const MAX_PR_CURSOR_IDS = 2000;
 /** The newest activity ids a PR cursor keeps, in the order they were seen. */
 export const boundCursorIds = (ids: readonly string[]) => ids.slice(-MAX_PR_CURSOR_IDS);
 
+// Consecutive failed state writes before the watcher says so, once, through a path needing no state.
+const WRITE_FAILURE_NOTICE_AFTER = 3;
+
 // Failed lease renewals (one try a minute) before the watcher warns, well inside the lease TTL.
 const LEASE_RENEW_WARN_AFTER = 2;
 
@@ -1838,16 +1841,24 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     // A write that fails (disk full, a directory briefly unwritable) is retried by the next tick's
     // write of the in-memory state; it never ends the watcher. True when the write landed.
     let writeFailures = 0;
+    // The notice for the write failure that crossed the threshold, until the tick has told someone.
+    let writeNotice: string | undefined;
     // Whether the file on disk lags the in-memory state (never written, or a write failed).
     let unsaved = true;
+    let lastWriteError = "";
     const commit = (next: WatchState) =>
       writeState(path, next).pipe(
         Effect.as(true),
-        Effect.catchTag("StateWriteFailed", () => Effect.succeed(false)),
+        Effect.catchTag("StateWriteFailed", (failure) => {
+          lastWriteError = failure.message;
+          return Effect.succeed(false);
+        }),
         Effect.tap((written) =>
           Effect.sync(() => {
             writeFailures = written ? 0 : writeFailures + 1;
             unsaved = !written;
+            if (writeFailures === WRITE_FAILURE_NOTICE_AFTER)
+              writeNotice = `state write failed ${writeFailures} times: ${lastWriteError} (${path}); events are held until a write succeeds`;
           }),
         ),
       );
@@ -2999,6 +3010,13 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         state = committed;
         yield* commit(state);
         fleet = nextFleet;
+      }
+      // The notice needs no state: it goes out through the emit channel, or the delivery status.
+      if (writeNotice !== undefined) {
+        const notice = writeNotice;
+        writeNotice = undefined;
+        lastDelivery = notice;
+        if (options.follow) yield* Effect.promise(async () => options.emit(notice));
       }
       // The user's edits leave the document only once their events are committed to the outbox. A
       // failed clear retries next tick; the fired keys keep the events from queuing twice.

@@ -3858,6 +3858,56 @@ describe("watch --follow", () => {
     }),
   );
 
+  it.live("says so once after three consecutive failed state writes, and resets on success", () =>
+    Effect.gen(function* () {
+      const { config, stateFile } = yield* dueDomain();
+      const { cliPath } = staleFixture();
+      const watchDir = join(config.stateDir, "watch");
+      const fake = fakeProc((argv) => (argv[1] === "ls" ? ok('{"terminals":[]}') : ok("")));
+      const emitted: string[] = [];
+      let todays = 0;
+      let sleeps = 0;
+      try {
+        yield* withProc(
+          watch(config, {
+            domain: "app",
+            intervalMs: 5,
+            forgeIntervalMs: 60_000,
+            maxMs: 0,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            today: () => {
+              todays += 1;
+              if (todays === 1) chmodSync(watchDir, 0o500);
+              return "2026-11-12";
+            },
+            follow: true,
+            cliPath,
+            sleep: () =>
+              Effect.sync(() => {
+                sleeps += 1;
+                if (sleeps === 5) chmodSync(watchDir, 0o700);
+                if (sleeps === 6) writeFileSync(cliPath, "export const changed = true\n");
+              }),
+            emit: (line) => {
+              emitted.push(eventText(line));
+            },
+          }),
+          fake.layer,
+        );
+      } finally {
+        chmodSync(watchDir, 0o700);
+      }
+      const notices = emitted.filter((line) => line.startsWith("state write failed"));
+      expect(notices.length).toBe(1);
+      expect(notices[0]?.startsWith("state write failed 3 times: ")).toBe(true);
+      expect(notices[0]?.includes(`(${stateFile})`)).toBe(true);
+      expect(emitted.filter((line) => line.startsWith("<event")).length).toBe(1);
+      expect(JSON.parse(readFileSync(stateFile, "utf8")).due).toEqual(["i1 2026-11-12"]);
+    }),
+  );
+
   it.live("clears a stale marker left by an earlier watcher when it takes the lock", () =>
     Effect.gen(function* () {
       const { config } = yield* dueDomain();
