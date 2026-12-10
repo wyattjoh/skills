@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Console, Effect, Exit, Fiber, Option, Result } from "effect";
+import { Console, Effect, Exit, Fiber, Option, Result, Schema } from "effect";
 import { editsClear, findingAdd, readDocument } from "./backlog-doc.ts";
 import {
   blockerDomains,
@@ -1167,34 +1167,45 @@ export const readUnreachableMachines = Effect.fn("readUnreachableMachines")(func
   ].toSorted();
 });
 
+/** The watch state file could not be written; the loop retries on its next tick. */
+export class StateWriteFailed extends Schema.TaggedError<StateWriteFailed>()("StateWriteFailed", {
+  message: Schema.String,
+}) {}
+
 const writeState = (path: string, state: WatchState) =>
-  Effect.promise(async () => {
-    const directory = dirname(path);
-    await mkdir(directory, { recursive: true });
-    const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-    let created = false;
-    let renamed = false;
-    try {
-      const file = await open(temporary, "wx", 0o600);
-      created = true;
-      try {
-        await file.writeFile(`${JSON.stringify(state, null, 1)}\n`);
-        await file.sync();
-      } finally {
-        await file.close();
-      }
-      await rename(temporary, path);
-      renamed = true;
-      const parent = await open(directory, "r");
-      try {
-        await parent.sync();
-      } finally {
-        await parent.close();
-      }
-    } finally {
-      if (created && !renamed) await unlink(temporary).catch(() => undefined);
-    }
+  Effect.tryPromise({
+    try: () => writeStateFile(path, state),
+    catch: (error) =>
+      new StateWriteFailed({ message: error instanceof Error ? error.message : String(error) }),
   });
+
+const writeStateFile = async (path: string, state: WatchState) => {
+  const directory = dirname(path);
+  await mkdir(directory, { recursive: true });
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  let created = false;
+  let renamed = false;
+  try {
+    const file = await open(temporary, "wx", 0o600);
+    created = true;
+    try {
+      await file.writeFile(`${JSON.stringify(state, null, 1)}\n`);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await rename(temporary, path);
+    renamed = true;
+    const parent = await open(directory, "r");
+    try {
+      await parent.sync();
+    } finally {
+      await parent.close();
+    }
+  } finally {
+    if (created && !renamed) await unlink(temporary).catch(() => undefined);
+  }
+};
 
 /**
  * Carry a remote delegate through its machine's outage: a machine that is not connected lists none
@@ -1775,11 +1786,29 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
 
   return yield* Effect.gen(function* () {
     const path = statePath(config.stateDir, options.domain);
+    // A write that fails (disk full, a directory briefly unwritable) is retried by the next tick's
+    // write of the in-memory state; it never ends the watcher. True when the write landed.
+    let writeFailures = 0;
+    const commit = (next: WatchState) =>
+      writeState(path, next).pipe(
+        Effect.as(true),
+        Effect.catchTag("StateWriteFailed", () =>
+          Effect.sync(() => {
+            writeFailures += 1;
+            return false;
+          }),
+        ),
+        Effect.tap((written) =>
+          Effect.sync(() => {
+            if (written) writeFailures = 0;
+          }),
+        ),
+      );
     const saved = yield* readState(path);
     let state: WatchState = saved ?? emptyState();
     if (state.staged !== undefined) {
       state = { ...state, ...state.staged, staged: undefined };
-      yield* writeState(path, state);
+      yield* commit(state);
     }
     const clock = options.now ?? Date.now;
     const sleep = options.sleep ?? ((ms: number) => Effect.sleep(ms));
@@ -1995,7 +2024,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               if (delivered.has(event.id))
                 appendLog(event, `sent to ${options.owner}`, completedAt);
             state = { ...state, outbox: state.outbox.filter((event) => !delivered.has(event.id)) };
-            yield* writeState(path, state);
+            yield* commit(state);
           } else {
             lastSendFailure = completed.result.failure;
             failedThisTick = true;
@@ -2017,7 +2046,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               };
             const delivered = new Set(pending.map((event) => event.id));
             state = { ...state, outbox: state.outbox.filter((event) => !delivered.has(event.id)) };
-            yield* writeState(path, state);
+            yield* commit(state);
             return { sent: true, failure: undefined };
           }
           sendInFlight = true;
@@ -2043,7 +2072,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
             await options.emit(renderEvent(event));
           });
           state = { ...state, outbox: state.outbox.filter((pending) => pending.id !== event.id) };
-          yield* writeState(path, state);
+          yield* commit(state);
         }
         return { sent: true, failure: undefined };
       });
@@ -2063,7 +2092,12 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     for (;;) {
       if (stopping) return [];
       const currentCliHash = cliScriptHash(cliPath);
-      if (installedCliHash !== undefined && currentCliHash !== installedCliHash) {
+      // An undeterminable hash (a script mid-write, an unreadable file) is unknown, not changed.
+      if (
+        installedCliHash !== undefined &&
+        currentCliHash !== undefined &&
+        currentCliHash !== installedCliHash
+      ) {
         const notice =
           "watcher stale: installed coordinate CLI changed; run coordinate watch --arm to restart it";
         // Marked before the notice, so watch --arm never reports a watcher that lingers as running.
@@ -2285,7 +2319,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           recordIntent: (intent) =>
             Effect.gen(function* () {
               state = { ...state, outboxIntents: [...state.outboxIntents, intent] };
-              yield* writeState(path, state);
+              yield* commit(state);
             }),
         });
         snapshot.remoteOutboxes = drained.cursors;
@@ -2819,6 +2853,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           nextFleet = current.value;
         }
       }
+      const wasFirst = first;
       first = false;
       homeFailures = homeDown === undefined ? 0 : homeFailures + 1;
       homeMessage = homeDown?.message ?? "";
@@ -2851,13 +2886,18 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       };
       // The outbox and staged snapshot are one atomic write. Recovery commits the staged snapshot
       // before another poll, so a crash cannot regenerate and enqueue the same snapshot transition.
-      yield* writeState(path, staged);
-      state = { ...staged, ...snapshot, staged: undefined, outboxIntents: [] };
-      yield* writeState(path, state);
-      fleet = nextFleet;
+      const stagedWritten = yield* commit(staged);
+      if (!stagedWritten) {
+        // Nothing advanced: the next tick regenerates this tick's events from the same state.
+        first = wasFirst;
+      } else {
+        state = { ...staged, ...snapshot, staged: undefined, outboxIntents: [] };
+        yield* commit(state);
+        fleet = nextFleet;
+      }
       // The user's edits leave the document only once their events are committed to the outbox. A
       // failed clear retries next tick; the fired keys keep the events from queuing twice.
-      if (Option.isSome(document) && snapshot.edited.length > 0)
+      if (stagedWritten && Option.isSome(document) && snapshot.edited.length > 0)
         yield* editsClear(
           config,
           options.domain,
@@ -2865,7 +2905,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         ).pipe(Effect.ignore);
       // Markers follow the committed events: a crash before them re-samples the session later,
       // duplicating a retro rather than losing one.
-      for (const mark of marks) yield* markSettled(config.stateDir, mark.session, mark.retro);
+      if (stagedWritten)
+        for (const mark of marks) yield* markSettled(config.stateDir, mark.session, mark.retro);
 
       const items = Option.isSome(document) ? document.value.backlog.items : [];
       lastTick = clock();

@@ -81,6 +81,16 @@ const ev = (
   fields: WatchEventData["fields"] = {},
 ): WatchEventData => ({ kind, attrs, fields, text });
 
+const staleFixture = () => {
+  const root = tempDir("coordinate-stale-cli-");
+  made.push(root);
+  writeFileSync(join(root, "package.json"), '{"name":"fixture"}\n');
+  mkdirSync(join(root, "scripts"));
+  const cliPath = join(root, "scripts", "coordinate.ts");
+  writeFileSync(cliPath, "export {}\n");
+  return { root, cliPath };
+};
+
 describe("cliScriptHash", () => {
   it("hashes runtime modules under the CLI directory but skips tests", () => {
     const root = tempDir("coordinate-cli-hash-");
@@ -3586,6 +3596,98 @@ describe("watch --follow", () => {
         marker: `${process.pid}\n`,
       });
       expect(existsSync(lockPath(config.stateDir, "app"))).toBe(false);
+    }),
+  );
+
+  it.live(
+    "treats a CLI hash it cannot compute for one tick as unknown, then still exits stale",
+    () =>
+      Effect.gen(function* () {
+        const { config } = yield* dueDomain();
+        const { root, cliPath } = staleFixture();
+        const fake = fakeProc((argv) => (argv[1] === "ls" ? ok('{"terminals":[]}') : ok("")));
+        const emitted: string[] = [];
+        let sleeps = 0;
+        yield* withProc(
+          watch(config, {
+            domain: "app",
+            intervalMs: 5,
+            forgeIntervalMs: 60_000,
+            maxMs: 0,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            today: () => "2026-11-10",
+            follow: true,
+            cliPath,
+            sleep: () =>
+              Effect.sync(() => {
+                sleeps += 1;
+                if (sleeps === 1) rmSync(join(root, "package.json"));
+                if (sleeps === 2) writeFileSync(join(root, "package.json"), '{"name":"fixture"}\n');
+                if (sleeps === 3) writeFileSync(cliPath, "export const changed = true\n");
+              }),
+            emit: (line) => {
+              emitted.push(eventText(line));
+            },
+          }),
+          fake.layer,
+        );
+        expect([sleeps, emitted.at(-1)]).toEqual([
+          3,
+          "watcher stale: installed coordinate CLI changed; run coordinate watch --arm to restart it",
+        ]);
+        expect(emitted.filter((line) => line.startsWith("watcher stale")).length).toBe(1);
+      }),
+  );
+
+  it.live("keeps watching through a failed state write and writes on the next tick", () =>
+    Effect.gen(function* () {
+      const { config, stateFile } = yield* dueDomain();
+      const { cliPath } = staleFixture();
+      const watchDir = join(config.stateDir, "watch");
+      const fake = fakeProc((argv) => (argv[1] === "ls" ? ok('{"terminals":[]}') : ok("")));
+      const emitted: string[] = [];
+      let todays = 0;
+      let sleeps = 0;
+      try {
+        yield* withProc(
+          watch(config, {
+            domain: "app",
+            intervalMs: 5,
+            forgeIntervalMs: 60_000,
+            maxMs: 0,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            // The first tick reads the date before it writes state: block that write.
+            today: () => {
+              todays += 1;
+              if (todays === 1) chmodSync(watchDir, 0o500);
+              return "2026-11-12";
+            },
+            follow: true,
+            cliPath,
+            sleep: () =>
+              Effect.sync(() => {
+                sleeps += 1;
+                if (sleeps === 1) chmodSync(watchDir, 0o700);
+                if (sleeps === 2) writeFileSync(cliPath, "export const changed = true\n");
+              }),
+            emit: (line) => {
+              emitted.push(eventText(line));
+            },
+          }),
+          fake.layer,
+        );
+      } finally {
+        chmodSync(watchDir, 0o700);
+      }
+      expect(emitted).toEqual([
+        '<event kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>',
+        "watcher stale: installed coordinate CLI changed; run coordinate watch --arm to restart it",
+      ]);
+      expect(JSON.parse(readFileSync(stateFile, "utf8")).due).toEqual(["i1 2026-11-12"]);
     }),
   );
 
