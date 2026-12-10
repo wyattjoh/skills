@@ -330,9 +330,6 @@ export default class Panel extends View {
   // Answered asks shown in full, by domain, item and index; they start compact while the panel
   // lives.
   expandedAsks = new Set<string>();
-  // The temporary reference chip look (1 to 10) and whether its picker menu is open.
-  chipVariant = 1;
-  chipMenuOpen = false;
   // The backlogs folder being watched, and the pending watch on it.
   watched: string | undefined;
   watch: FolderWatch | undefined;
@@ -3373,7 +3370,6 @@ export default class Panel extends View {
       },
       resolve: (token) =>
         resolveRef({ domain, backlog, statuses, other: (name) => this.loadedBacklog(name) }, token),
-      variant: this.chipVariant,
     };
   }
 
@@ -3464,19 +3460,6 @@ export default class Panel extends View {
       domain,
       home: home(),
       links: this.idLinks(domain, doc),
-      chips: {
-        variant: this.chipVariant,
-        open: this.chipMenuOpen,
-        setOpen: (open, cx) => {
-          this.chipMenuOpen = open;
-          cx.notify();
-        },
-        choose: (variant, cx) => {
-          this.chipVariant = variant;
-          this.chipMenuOpen = false;
-          cx.notify();
-        },
-      },
       doc,
       listing: this.listing,
       domainOrder: this.domainOrder,

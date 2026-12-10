@@ -277,7 +277,7 @@ export const resolveRef = (src: RefSources, token: string): RefInfo | undefined 
   };
 };
 
-/** How a ref in Markdown prose reads and is tinted. */
+/** How a ref in Markdown prose reads. */
 export type ProseStyle = {
   /** A mark before the text: none, a status dot, or the kind's glyph. */
   glyph: "none" | "dot" | "kind";
@@ -285,12 +285,7 @@ export type ProseStyle = {
   id: boolean;
   /** The most title characters; 0 shows none. */
   max: number;
-  /** The status tint behind the text (two hex digits of alpha); undefined paints none. */
-  alpha: string | undefined;
 };
-
-/** A prose ref's range in the rewritten Markdown, UTF-16 offsets, and its status color. */
-export type RefRange = { start: number; end: number; tone: string };
 
 const escapeMarkdown = (text: string): string => text.replace(/[!-/:-@[-`{-~]/g, "\\$&");
 
@@ -311,22 +306,19 @@ const LINK = /\[((?:\\.|[^\]\\])*)\]\(([^)\s]+)\)|(?<![(<[`\w/])(https?:\/\/[^\s
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
 /**
- * Give each ref in Markdown prose its short title and a range to tint. An id link takes the
- * variant's link text; a bare or linked forge pull or issue URL takes it too when bare, and is
- * tinted either way. Fenced code, inline code and other text are left as they were.
+ * Give each ref in Markdown prose its short title as link text: an id link, and a bare forge pull
+ * or issue URL, which becomes a link. Fenced code, inline code and other text are left as they were.
  * @param markdown The prose, after ids were linked.
  * @param resolve Resolves a ref's text.
- * @param style The variant's prose style.
- * @returns The Markdown to render and the ranges to tint.
+ * @param style How the link text reads.
+ * @returns The Markdown to render.
  */
 export const decorateRefs = (
   markdown: string,
   resolve: (token: string) => RefInfo | undefined,
   style: ProseStyle,
-): { markdown: string; ranges: RefRange[] } => {
-  if (!markdown.includes("coordinate-panel:") && !/https?:\/\//.test(markdown))
-    return { markdown, ranges: [] };
-  const ranges: RefRange[] = [];
+): string => {
+  if (!markdown.includes("coordinate-panel:") && !/https?:\/\//.test(markdown)) return markdown;
   let out = "";
   let fence: string | undefined;
   const lines = markdown.split("\n");
@@ -363,12 +355,10 @@ export const decorateRefs = (
       const rewrite = bare !== undefined || plain === target;
       const text = rewrite
         ? `[${proseLabel(info, style)}](${bare === undefined ? url : token})`
-        : match[0].slice(0, match[0].length);
-      const start = out.length;
+        : match[0];
       out += text + trail;
-      ranges.push({ start, end: start + text.length, tone: info.tone });
     }
     out += line.slice(last);
   });
-  return { markdown: out, ranges };
+  return out;
 };

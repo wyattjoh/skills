@@ -2,9 +2,7 @@
 import { div, svg } from "gpui-kit";
 import type { Color, Context, Element, FocusHandle, MouseButtonEvent } from "gpui-kit";
 import { Input, InputState, TextView, h_flex, v_flex } from "gpui-base";
-import { theme as hostTheme } from "herdr";
-import { chipPicker, refChip, variantOf } from "./ref-chips.ts";
-import type { ChipPickerModel } from "./ref-chips.ts";
+import { PROSE_STYLE, refChip } from "./ref-chips.ts";
 import { decorateRefs } from "./refs.ts";
 import type { RefInfo } from "./refs.ts";
 import { answerInputElement } from "./textarea.ts";
@@ -46,7 +44,6 @@ import {
   panelFooter,
   panelFrame,
   role,
-  tint,
   rowNote,
   staticRow,
   titleRow,
@@ -174,7 +171,6 @@ export type IdLinks = {
   open: (id: string, cx: Context) => void;
   // What a ref's text names, for its chip, hover card and tinted prose, and the chip look chosen.
   resolve: (token: string) => RefInfo | undefined;
-  variant: number;
 };
 
 export type PanelModel = {
@@ -185,8 +181,6 @@ export type PanelModel = {
   home: string;
   // The ids prose links to, and what a clicked one opens.
   links: IdLinks;
-  // The temporary chip-style picker in the toolbar.
-  chips: ChipPickerModel;
   doc: DocumentState;
   listing: ListingState;
   domainOrder: DomainOrder;
@@ -485,7 +479,6 @@ const toolbar = (t: Theme, model: PanelModel): Element => {
     .border_color(t.border)
     .child(div().font_semibold().child("Backlog"))
     .child(div().flex_1())
-    .child(chipPicker(t, model.chips))
     .children(currentDomain(t, model))
     .children(
       openCoordinator === undefined
@@ -553,22 +546,15 @@ const linkedProse = (value: Prose | null, links: IdLinks): Prose | null =>
 
 // Native Markdown whose links open in the panel: an id link opens its record, a web link the
 // system browser, and anything else nothing.
-// Each ref in it takes the chip variant's short title and status tint.
-const linkedMarkdown = (id: string, markdown: string, links: IdLinks) => {
-  const style = variantOf(links.variant).prose;
-  const decorated = decorateRefs(markdown, links.resolve, style);
-  const t = hostTheme() as Theme;
-  let view = TextView.markdown(id, decorated.markdown).on_link_click((url, cx) => {
-    const target = idLinkTarget(url);
-    if (target !== undefined) links.open(target, cx);
-    else if (isWebUrl(url)) cx.open_url(url);
-  });
-  const { alpha } = style;
-  if (alpha === undefined) return view;
-  for (const range of decorated.ranges)
-    view = view.highlight_range(range.start, range.end, tint(role(t, range.tone), alpha) as Color);
-  return view;
-};
+// Each ref in it takes the chip's short label (glyph, id, short title) as its link text.
+const linkedMarkdown = (id: string, markdown: string, links: IdLinks) =>
+  TextView.markdown(id, decorateRefs(markdown, links.resolve, PROSE_STYLE)).on_link_click(
+    (url, cx) => {
+      const target = idLinkTarget(url);
+      if (target !== undefined) links.open(target, cx);
+      else if (isWebUrl(url)) cx.open_url(url);
+    },
+  );
 
 // A detail row gives the focus text the card's inner padding, like every other card row.
 const focusHeader = (t: Theme, links: IdLinks, focus: Prose | null): Element =>

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { decorateRefs, forgeUrlRef, proseLabel, resolveRef, shorten } from "./refs.ts";
 import type { ProseStyle, RefInfo } from "./refs.ts";
 
-const style: ProseStyle = { glyph: "dot", id: true, max: 12, alpha: "26" };
+const style: ProseStyle = { glyph: "dot", id: true, max: 12 };
 const info = (short: string, title: string, tone = "ansi2"): RefInfo => ({
   kind: "item",
   ref: short,
@@ -43,26 +43,23 @@ const resolveFirst = (token: string) => (token === "i1" ? info("i1", "First item
 const resolveForge = (token: string) =>
   forgeUrlRef(token) === undefined ? undefined : { ...info("a/b#7", ""), tone: "ansi5" };
 
-test("decorateRefs rewrites an id link and ranges it, leaving fenced code alone", () => {
+test("decorateRefs rewrites an id link, leaving fenced code alone", () => {
   const source = "See [i1](coordinate-panel:i1) now\n```\n[i1](coordinate-panel:i1)\n```";
-  const result = decorateRefs(source, resolveFirst, style);
   const link = "[● i1 First item](coordinate-panel:i1)";
-  expect(result.markdown).toBe(`See ${link} now\n\`\`\`\n[i1](coordinate-panel:i1)\n\`\`\``);
-  expect(result.ranges.map((r) => [result.markdown.slice(r.start, r.end), r.tone])).toEqual([
-    [link, "ansi2"],
-  ]);
+  expect(decorateRefs(source, resolveFirst, style)).toBe(
+    `See ${link} now\n\`\`\`\n[i1](coordinate-panel:i1)\n\`\`\``,
+  );
 });
 
-test("decorateRefs turns a bare forge URL into a tinted link and leaves other URLs", () => {
+test("decorateRefs turns a bare forge URL into a link and leaves other URLs", () => {
   const result = decorateRefs(
     "Fixed in https://github.com/a/b/pull/7. See https://example.com/x",
     resolveForge,
     style,
   );
-  expect(result.markdown).toBe(
+  expect(result).toBe(
     "Fixed in [● a\\/b\\#7](https://github.com/a/b/pull/7). See https://example.com/x",
   );
-  expect(result.ranges.map((r) => r.tone)).toEqual(["ansi5"]);
 });
 
 test("resolveRef reads an item, a finding and a pull request from the sources", () => {
