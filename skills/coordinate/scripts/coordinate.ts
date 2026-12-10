@@ -60,7 +60,7 @@ import { filedUnder, recordKindFromId, retroOf } from "./lib/backlog-store/ops.t
 import { answerDialog, answerDialogHerdr } from "./lib/answer-dialog.ts";
 import { absolutePath, loadConfig, MissingFolder, type Config } from "./lib/config.ts";
 import { useStateBackend } from "./lib/state.ts";
-import { StoreConflict } from "./lib/state-store.ts";
+import { isOffline, StoreConflict } from "./lib/state-store.ts";
 import {
   DELEGATE_HARNESSES,
   resetHarnessPolicy,
@@ -143,6 +143,7 @@ import {
   context,
   pruneBranches,
   pruneEnded,
+  type RemoteCheckout,
   remoteCheckouts,
   remoteTarget,
   removeMany,
@@ -3176,21 +3177,36 @@ const reposFor = (paths: readonly string[], domain: string | undefined, config: 
 
 /**
  * The checkouts on other machines the domain's Boundary records for these repos (all of them when
- * repos is undefined), or none when the domain or its backlog cannot be read.
+ * repos is undefined). No resolvable domain means none. An unreachable state home fails like any
+ * other offline read; a backlog that cannot be read otherwise gives none and a warning line.
  * @param config Config.
  * @param domain `--domain`, else this coordinator's label.
  * @param repos Main checkouts here.
- * @returns Remote checkouts.
+ * @returns Remote checkouts, and the warning when they were skipped.
  */
+type FoundRemotes = { remotes: readonly RemoteCheckout[]; warning: string | undefined };
+const noRemotes = (warning?: string): Effect.Effect<FoundRemotes> =>
+  Effect.succeed({ remotes: [], warning });
+
 const domainRemotes = (
   config: Config,
   domain: string | undefined,
   repos: readonly string[] | undefined,
-) =>
-  resolveDomain(domain).pipe(
-    Effect.flatMap((resolved) => remoteCheckouts(config, resolved, repos)),
-    Effect.catch(() => Effect.succeed([])),
+) => {
+  return resolveDomain(domain).pipe(
+    Effect.flatMap((resolved) =>
+      remoteCheckouts(config, resolved, repos).pipe(
+        Effect.map((remotes): FoundRemotes => ({ remotes, warning: undefined })),
+        Effect.catch((error) =>
+          isOffline(error)
+            ? Effect.fail(error)
+            : noRemotes(`warning: remote checkouts skipped: ${error.message}`),
+        ),
+      ),
+    ),
+    Effect.catch((error) => (isOffline(error) ? Effect.fail(error) : noRemotes())),
   );
+};
 
 const sweepReportCommand = Command.make(
   "report",
@@ -3208,12 +3224,14 @@ const sweepReportCommand = Command.make(
       Effect.gen(function* () {
         const domain = Option.getOrUndefined(options.domain);
         const found = yield* reposFor(options.repos, domain, config);
+        const { remotes, warning } = yield* domainRemotes(config, domain, found);
+        if (warning !== undefined) yield* Console.error(warning);
         return renderRows(
           yield* report(
             config,
             found,
             { bases: options.base, keep: options.keep, sizes: options.sizes, nowMs: Date.now() },
-            yield* domainRemotes(config, domain, found),
+            remotes,
           ),
         );
       }),
@@ -3257,7 +3275,9 @@ const sweepRemoveCommand = Command.make(
         const allSafeRepos = options.allSafe ? yield* reposFor(options.repo, domain, config) : [];
         for (const repo of allSafeRepos) if (!repos.includes(repo)) repos.push(repo);
         const remoteTargets = targets.flatMap((path) => remoteTarget(path) ?? []);
-        const remotes = (yield* domainRemotes(config, domain, undefined)).filter(
+        const recorded = yield* domainRemotes(config, domain, undefined);
+        if (recorded.warning !== undefined) yield* Console.error(recorded.warning);
+        const remotes = recorded.remotes.filter(
           (remote) =>
             allSafeRepos.includes(remote.repo) ||
             remoteTargets.some(
