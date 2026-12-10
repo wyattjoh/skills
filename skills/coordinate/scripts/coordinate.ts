@@ -551,6 +551,7 @@ const switchOptions = new Set([
   "--no-space",
   "--now",
   "--over-budget",
+  "--trust-setup",
   "--queue-if-full",
   "--retry-queued",
   "--replace",
@@ -834,6 +835,10 @@ const delegateCommand = Command.make(
       "over-budget",
       "start even when this machine's per-machine delegate budget is reached",
     ),
+    trustSetup: booleanFlag(
+      "trust-setup",
+      "with --repo: run the worktree's setup commands even when .claude/coordinate.json differs from the main checkout's",
+    ),
     queueIfFull: booleanFlag(
       "queue-if-full",
       "retain only item, machine and enqueue order when the budget is full",
@@ -908,6 +913,7 @@ const delegateCommand = Command.make(
         retro: Option.getOrUndefined(options.retro),
         retroReason: Option.getOrUndefined(options.retroReason) as RetroReason | undefined,
         overBudget: options.overBudget,
+        trustSetup: options.trustSetup,
         queueIfFull: options.queueIfFull,
         retryQueued: options.retryQueued,
         machine: Option.getOrUndefined(options.machine),

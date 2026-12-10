@@ -132,10 +132,13 @@ export const parseSetup = (text: string): { commands: string[] } | { problem: st
  * Run the worktree's declared setup commands in order, each in the worktree with its own timeout
  * and its output appended to `.scratch/setup.log`. No declaration runs nothing. A malformed
  * declaration, or a command that fails or times out, refuses the launch, naming the command and
- * the log; the worktree stays.
+ * the log; the worktree stays. The commands run only when the worktree's declaration equals the
+ * main checkout's (a branch can carry a declaration the user never reviewed); otherwise the launch
+ * is refused unless the caller passed the opt-in.
  * @param host Where the worktree is: `localSetupHost` or `remoteSetupHost`.
  * @param worktree The new worktree's absolute path there.
  * @param where Suffix naming the machine in messages (" on <machine>"), or "" for this one.
+ * @param trust The main checkout there, and whether the caller accepted a declaration that differs from it.
  * @param timeoutMs Budget per command.
  * @returns Lines to print.
  */
@@ -143,11 +146,19 @@ export const runWorktreeSetup = Effect.fn("runWorktreeSetup")(function* (
   host: SetupHost,
   worktree: string,
   where: string,
+  trust: { checkout: string; accept: boolean },
   timeoutMs: number = SETUP_TIMEOUT_MS,
 ) {
   const text = yield* host.read(`${worktree}/${SETUP_FILE}`);
   if (text === undefined) return [];
   const declaration = `${worktree}/${SETUP_FILE}${where}`;
+  if (!trust.accept) {
+    const reviewed = yield* host.read(`${trust.checkout}/${SETUP_FILE}`);
+    if (reviewed !== text)
+      return yield* new Refused({
+        message: `${declaration} differs from the main checkout's ${trust.checkout}/${SETUP_FILE}, so its setup commands were not run; review the file, then pass --trust-setup to run them. The worktree ${worktree} stays and no harness was started`,
+      });
+  }
   const parsed = parseSetup(text);
   if ("problem" in parsed)
     return yield* new Refused({

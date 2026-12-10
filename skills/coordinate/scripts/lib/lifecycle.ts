@@ -293,6 +293,11 @@ export type DelegateOptions = {
    */
   retroReason?: RetroReason | undefined;
   overBudget: boolean;
+  /**
+   * `--trust-setup`: run the worktree's setup commands even when its declaration differs from the
+   * main checkout's.
+   */
+  trustSetup?: boolean;
   queueIfFull: boolean;
   retryQueued: boolean;
   /**
@@ -1381,6 +1386,7 @@ export const delegate = Effect.fn("delegate")(function* (
           away === undefined ? localSetupHost(local) : remoteSetupHost(away.machine, local),
           cwd,
           away === undefined ? "" : ` on ${away.machine}`,
+          { checkout: checkout ?? "", accept: options.trustSetup === true },
         )),
       );
     }

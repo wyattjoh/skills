@@ -37,12 +37,15 @@ const worktree = (declaration: unknown): string => {
 const provided = <A, E>(effect: Effect.Effect<A, E, Proc>) =>
   effect.pipe(Effect.provideService(Proc, fakeHerdr));
 
-const run = (host: SetupHost, dir: string, where = "", timeoutMs?: number) =>
-  provided(runWorktreeSetup(host, dir, where, timeoutMs));
+// The main checkout holds the same declaration unless a test passes another trust.
+const same = (dir: string) => ({ checkout: dir, accept: false });
 
-const refusal = (host: SetupHost, dir: string, where = "", timeoutMs?: number) =>
+const run = (host: SetupHost, dir: string, where = "", timeoutMs?: number, trust = same(dir)) =>
+  provided(runWorktreeSetup(host, dir, where, trust, timeoutMs));
+
+const refusal = (host: SetupHost, dir: string, where = "", timeoutMs?: number, trust = same(dir)) =>
   provided(
-    runWorktreeSetup(host, dir, where, timeoutMs).pipe(
+    runWorktreeSetup(host, dir, where, trust, timeoutMs).pipe(
       Effect.flip,
       Effect.map((error) => [error instanceof Refused, error.message]),
     ),
@@ -181,6 +184,53 @@ describe("runWorktreeSetup on this machine", () => {
         true,
         `${dir}/${SETUP_FILE} needs "worktreeSetup" as a list of command strings; the worktree ${dir} stays and no harness was started`,
       ]);
+    }),
+  );
+});
+
+describe("runWorktreeSetup trust", () => {
+  const here = localSetupHost(realProc(process.env));
+  const declared = { worktreeSetup: ["touch ran"] };
+
+  it.effect("refuses a declaration that differs from the main checkout's, naming the flag", () =>
+    Effect.gen(function* () {
+      const dir = worktree(declared);
+      const main = worktree({ worktreeSetup: ["true"] });
+      expect(yield* refusal(here, dir, "", undefined, { checkout: main, accept: false })).toEqual([
+        true,
+        `${dir}/${SETUP_FILE} differs from the main checkout's ${main}/${SETUP_FILE}, so its setup commands were not run; review the file, then pass --trust-setup to run them. The worktree ${dir} stays and no harness was started`,
+      ]);
+      expect(existsSync(join(dir, "ran"))).toBe(false);
+    }),
+  );
+
+  it.effect("refuses a declaration the main checkout lacks", () =>
+    Effect.gen(function* () {
+      const dir = worktree(declared);
+      const main = worktree(undefined);
+      const [refused] = yield* refusal(here, dir, "", undefined, { checkout: main, accept: false });
+      expect(refused).toBe(true);
+      expect(existsSync(join(dir, "ran"))).toBe(false);
+    }),
+  );
+
+  it.effect("runs a differing declaration when the caller accepted it", () =>
+    Effect.gen(function* () {
+      const dir = worktree(declared);
+      const main = worktree({ worktreeSetup: ["true"] });
+      expect(yield* run(here, dir, "", undefined, { checkout: main, accept: true })).toEqual([
+        `ran 1 worktree setup command from ${SETUP_FILE}, log ${dir}/.scratch/setup.log`,
+      ]);
+      expect(existsSync(join(dir, "ran"))).toBe(true);
+    }),
+  );
+
+  it.effect("runs an identical declaration without the opt-in", () =>
+    Effect.gen(function* () {
+      const dir = worktree(declared);
+      const main = worktree(declared);
+      yield* run(here, dir, "", undefined, { checkout: main, accept: false });
+      expect(existsSync(join(dir, "ran"))).toBe(true);
     }),
   );
 });

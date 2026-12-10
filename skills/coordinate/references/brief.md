@@ -115,4 +115,4 @@ A delegate started on another machine (see [remote.md](remote.md)) has no coordi
 
 ## Worktree setup
 
-A repo can commit `.claude/coordinate.json` with `{"worktreeSetup": ["<command>", ...]}`; a `--repo` launch runs it before the harness starts, logging to the worktree's `.scratch/setup.log`. On a failed setup the worktree and branch remain with no harness: fix the cause from the log, then remove both (after checking they hold nothing) before relaunching under the same name.
+A repo can commit `.claude/coordinate.json` with `{"worktreeSetup": ["<command>", ...]}`; a `--repo` launch runs it before the harness starts, logging to the worktree's `.scratch/setup.log`. The commands run only when the worktree's file is byte for byte the main checkout's (a branch can carry a declaration nobody reviewed); when it differs, the launch is refused, naming `--trust-setup`: review the file, then relaunch with `--trust-setup` to run it. On a failed setup the worktree and branch remain with no harness: fix the cause from the log, then remove both (after checking they hold nothing) before relaunching under the same name.
