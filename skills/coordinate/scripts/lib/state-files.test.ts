@@ -30,15 +30,15 @@ storeConformance("files", () =>
   }),
 );
 
-describe("files store", () => {
-  const written = (key: StateKey, value: unknown) =>
-    Effect.gen(function* () {
-      const stateDir = tempDir("coordinate-store-");
-      const store = filesStore(stateDir);
-      yield* Effect.flatMap(store.read(key), (current) => store.write(key, value, current.version));
-      return readFileSync(filesPath(stateDir, key), "utf8");
-    });
+const written = (key: StateKey, value: unknown) =>
+  Effect.gen(function* () {
+    const stateDir = tempDir("coordinate-store-");
+    const store = filesStore(stateDir);
+    yield* Effect.flatMap(store.read(key), (current) => store.write(key, value, current.version));
+    return readFileSync(filesPath(stateDir, key), "utf8");
+  });
 
+describe("files store", () => {
   it.effect("keeps each document's bytes on disk as they have always been", () =>
     Effect.gen(function* () {
       const value = { a: [1] };
@@ -86,14 +86,15 @@ describe("files store", () => {
   });
 });
 
+const corrupt = (key: StateKey) => {
+  const stateDir = tempDir("coordinate-store-");
+  const path = filesPath(stateDir, key);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, "{");
+  return { stateDir, path };
+};
+
 describe("files store over a corrupt file", () => {
-  const corrupt = (key: StateKey) => {
-    const stateDir = tempDir("coordinate-store-");
-    const path = filesPath(stateDir, key);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, "{");
-    return { stateDir, path };
-  };
   const record = {
     name: "fix-a",
     task: "fix a",

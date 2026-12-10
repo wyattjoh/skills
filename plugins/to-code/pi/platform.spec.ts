@@ -250,13 +250,14 @@ it.effect(
   }),
 );
 
+const runner: Runner = async () => ({ exitCode: 0, stdout: "", stderr: "" });
+
 it.effect(
   "verification commands time out as process groups and honor an already-aborted signal",
   withFixture(async (f) => {
     await expect(f.platform.checks(f.ticket, ["sleep 10"], 25)).rejects.toThrow("timed out");
     const controller = new AbortController();
     controller.abort();
-    const runner: Runner = async () => ({ exitCode: 0, stdout: "", stderr: "" });
     const aborted = nodeFleetPlatform(runner, f.contaminated, controller.signal);
     await expect(aborted.checks(f.ticket, ["sleep 10"], 1000)).rejects.toThrow("aborted");
   }),

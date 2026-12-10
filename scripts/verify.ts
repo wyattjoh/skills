@@ -2,22 +2,13 @@
 // `bun run verify`. Every step runs, even after a failure, and the script prints a
 // pass/fail table and exits non-zero when any step failed. Each step's output goes to
 // .scratch/verify/<step>.log.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 
 type Env = Record<string, string | undefined>;
 
 type Run = { exitCode: number; output: string };
-
-/**
- * Where a git command runs and with which environment. Verify inherits the caller's
- * environment so a hook's GIT_DIR still names the right repository; tests pass a
- * sanitized one.
- */
-export type GitContext = { cwd: string; env: Env };
-
-const LINT_EXTENSIONS = /\.(?:[cm]?[jt]sx?|vue|astro|svelte)$/;
 
 /**
  * Variables that tell git which repository to use. Child test suites never see them,
@@ -37,14 +28,6 @@ const GIT_LOCATION_KEYS = new Set([
 const withoutGitLocation = (env: Env): Env =>
   Object.fromEntries(Object.entries(env).filter(([key]) => !GIT_LOCATION_KEYS.has(key)));
 
-const runSync = (argv: string[], cwd: string, env: Env): Run => {
-  const result = Bun.spawnSync(argv, { cwd, env, stdout: "pipe", stderr: "pipe" });
-  return {
-    exitCode: result.exitCode,
-    output: result.stdout.toString() + result.stderr.toString(),
-  };
-};
-
 const runAsync = async (argv: string[], cwd: string, env: Env): Promise<Run> => {
   const child = Bun.spawn(argv, { cwd, env, stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, exitCode] = await Promise.all([
@@ -53,89 +36,6 @@ const runAsync = async (argv: string[], cwd: string, env: Env): Promise<Run> => 
     child.exited,
   ]);
   return { exitCode, output: stdout + stderr };
-};
-
-const git = (context: GitContext, args: string[]): Run =>
-  runSync(["git", ...args], context.cwd, context.env);
-
-const gitLines = (context: GitContext, args: string[]): string[] => {
-  const ran = git(context, args);
-  if (ran.exitCode !== 0) throw new Error(`git ${args.join(" ")} failed: ${ran.output.trim()}`);
-  return ran.output.split("\n").filter((line) => line !== "");
-};
-
-const resolves = (context: GitContext, ref: string): boolean =>
-  git(context, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).exitCode === 0;
-
-/**
- * The ref changed lines are measured from: VERIFY_BASE when it names a commit (CI sets
- * it to the PR base or the pushed range's start), else origin/main, else main.
- * @returns The ref, or null when none resolves.
- */
-export const resolveBase = (context: GitContext, override: string | undefined): string | null => {
-  const candidates = [override, "origin/main", "main"].filter(
-    (ref): ref is string => ref !== undefined && ref !== "" && !/^0+$/.test(ref),
-  );
-  return candidates.find((ref) => resolves(context, ref)) ?? null;
-};
-
-const untrackedFiles = (context: GitContext): string[] =>
-  gitLines(context, ["ls-files", "--others", "--exclude-standard"]);
-
-/**
- * Files changed since `base` that still exist: committed, uncommitted or untracked.
- */
-export const changedFiles = (context: GitContext, base: string): string[] => {
-  const names = ["diff", "--name-only", "--no-renames", "--diff-filter=d"];
-  const committed = gitLines(context, [...names, `${base}...HEAD`]);
-  const uncommitted = gitLines(context, [...names, "HEAD"]);
-  return [...new Set([...committed, ...uncommitted, ...untrackedFiles(context)])].toSorted();
-};
-
-export type Warning = { file: string; rule: string; message: string; line: number };
-
-type OxlintReport = {
-  diagnostics: {
-    filename: string;
-    code: string;
-    message: string;
-    severity: string;
-    labels?: { span: { line: number } }[];
-  }[];
-};
-
-/**
- * The warnings in oxlint's JSON report.
- */
-export const parseOxlintWarnings = (json: string): Warning[] =>
-  (JSON.parse(json) as OxlintReport).diagnostics
-    .filter((entry) => entry.severity === "warning")
-    .map((entry) => ({
-      file: entry.filename,
-      rule: entry.code,
-      message: entry.message,
-      line: entry.labels?.[0]?.span.line ?? 0,
-    }));
-
-const warningKey = (warning: Warning): string =>
-  JSON.stringify([warning.file, warning.rule, warning.message]);
-
-/**
- * The HEAD warnings beyond what the base had: for each file, rule and message, every
- * occurrence above the base's count is new. Line numbers are ignored, since edits
- * move them.
- */
-export const newWarnings = (base: Warning[], head: Warning[]): Warning[] => {
-  const remaining = new Map<string, number>();
-  for (const warning of base) {
-    remaining.set(warningKey(warning), (remaining.get(warningKey(warning)) ?? 0) + 1);
-  }
-  return head.filter((warning) => {
-    const left = remaining.get(warningKey(warning)) ?? 0;
-    if (left === 0) return true;
-    remaining.set(warningKey(warning), left - 1);
-    return false;
-  });
 };
 
 export type StepResult = {
@@ -163,8 +63,6 @@ export const formatTable = (results: StepResult[]): string => {
 const root = resolve(import.meta.dirname, "..");
 const herdrRoot = join(root, "plugins/coordinate/herdr");
 const toCodeRoot = join(root, "plugins/to-code");
-const bin = (name: string): string => join(root, "node_modules/.bin", name);
-const context: GitContext = { cwd: root, env: process.env };
 
 type Outcome = Omit<StepResult, "name" | "seconds">;
 type Step = { name: string; run: () => Promise<Outcome> };
@@ -175,61 +73,6 @@ const command =
     const ran = await runAsync(argv, cwd, env);
     return { ok: ran.exitCode === 0, output: ran.output };
   };
-
-const NO_BASE: Outcome = {
-  ok: false,
-  output: "No base ref: set VERIFY_BASE or fetch origin/main\n",
-};
-
-const oxlintWarnings = (files: string[], cwd: string, config: string): Warning[] => {
-  if (files.length === 0) return [];
-  const ignore = [
-    "--ignore-pattern",
-    ".claude/references/**",
-    "--ignore-pattern",
-    ".claude/worktrees/**",
-  ];
-  const ran = runSync(
-    [bin("oxlint"), "-c", config, ...ignore, "--format", "json", ...files],
-    cwd,
-    process.env,
-  );
-  return parseOxlintWarnings(ran.output.slice(ran.output.indexOf("{")));
-};
-
-/**
- * Lints the changed files at the merge base (copied into a temporary folder with the
- * repository's config) and as they stand, and fails on any warning the change adds.
- * Existing warnings stay allowed.
- */
-const lintWarningsStep: Step["run"] = async () => {
-  const base = resolveBase(context, process.env.VERIFY_BASE);
-  if (base === null) return NO_BASE;
-  const mergeBase = gitLines(context, ["merge-base", base, "HEAD"])[0] ?? base;
-  const files = changedFiles(context, base).filter((file) => LINT_EXTENSIONS.test(file));
-  const config = join(root, ".oxlintrc.json");
-  const head = oxlintWarnings(files, root, config);
-  const scratch = mkdtempSync(join(tmpdir(), "verify-lint-base-"));
-  try {
-    const scratchConfig = join(scratch, ".oxlintrc.json");
-    writeFileSync(scratchConfig, readFileSync(config));
-    const atBase = files.filter((file) => {
-      const shown = git(context, ["show", `${mergeBase}:${file}`]);
-      if (shown.exitCode !== 0) return false;
-      mkdirSync(dirname(join(scratch, file)), { recursive: true });
-      writeFileSync(join(scratch, file), shown.output);
-      return true;
-    });
-    const before = oxlintWarnings(atBase, scratch, scratchConfig);
-    const added = newWarnings(before, head);
-    const header = `Base: ${base} (${mergeBase.slice(0, 12)}), ${files.length} changed files, warnings ${before.length} -> ${head.length}\n`;
-    if (added.length === 0) return { ok: true, output: header };
-    const named = added.map((w) => `  ${w.file}:${w.line} ${w.rule}: ${w.message}`);
-    return { ok: false, output: `${header}New lint warnings:\n${named.join("\n")}\n` };
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
-};
 
 const hasHerdrDeclarations = (): boolean => {
   const home =
@@ -336,7 +179,6 @@ const main = async (): Promise<number> => {
   const quick: Step[] = [
     { name: "format:check", run: command(["bun", "run", "format:check"]) },
     { name: "lint", run: command(["bun", "run", "lint"]) },
-    { name: "lint new warnings", run: lintWarningsStep },
     { name: "knip", run: command(["bun", "run", "knip"]) },
     { name: "check", run: command(["bun", "run", "check"]) },
   ];

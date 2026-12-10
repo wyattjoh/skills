@@ -46,6 +46,24 @@ const connectionFetch: Fetch = async () => {
   throw new TypeError("offline");
 };
 
+const partialBatchFetch: Fetch = async (_input, init) => {
+  const body = String(init?.body);
+  return body.includes("bad") ? response({ answers: {} }) : response(goodAnswer(body));
+};
+
+const incompleteLegendFetch: Fetch = async () =>
+  response({
+    answers: {
+      score: {
+        type: "score",
+        score: 1,
+        confidence: 0.8,
+        legend: {},
+        probabilities: { "0": 0.2, "1": 0.8 },
+      },
+    },
+  });
+
 describe("judgeRows", () => {
   it("sends redacted state and annotates each primitive's uncertainty", async () => {
     const db = makeDb();
@@ -177,16 +195,12 @@ describe("judgeRows", () => {
 
   it("reports malformed answers as bad_answer and partial batches", async () => {
     const db = makeDb();
-    const fetch: Fetch = async (_input, init) => {
-      const body = String(init?.body);
-      return body.includes("bad") ? response({ answers: {} }) : response(goodAnswer(body));
-    };
 
     try {
       const result = await judgeRows([{ value: "good" }, { value: "bad" }], "steering", {
         db,
         apiKey: "test-key",
-        fetch,
+        fetch: partialBatchFetch,
         retry: { maxRetries: 0 },
         diagnostic,
       });
@@ -207,18 +221,6 @@ describe("judgeRows", () => {
 
   it("rejects score answers with an incomplete legend", async () => {
     const db = makeDb();
-    const fetch: Fetch = async () =>
-      response({
-        answers: {
-          score: {
-            type: "score",
-            score: 1,
-            confidence: 0.8,
-            legend: {},
-            probabilities: { "0": 0.2, "1": 0.8 },
-          },
-        },
-      });
 
     try {
       const result = await judgeRows(
@@ -233,7 +235,13 @@ describe("judgeRows", () => {
           },
           buildState: (row) => row,
         },
-        { db, apiKey: "test-key", fetch, retry: { maxRetries: 0 }, diagnostic },
+        {
+          db,
+          apiKey: "test-key",
+          fetch: incompleteLegendFetch,
+          retry: { maxRetries: 0 },
+          diagnostic,
+        },
       );
       expect(result.status).toBe("skipped");
       expect(result.reason).toBe("bad_answer");

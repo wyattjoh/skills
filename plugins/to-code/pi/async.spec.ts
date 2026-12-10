@@ -67,6 +67,10 @@ const fakePi = (flags: Record<string, string>, cwd: string, session: string) => 
   };
 };
 
+const runner = async (): Promise<never> => {
+  throw new Error("Unexpected Herdr completion poll");
+};
+
 const fixture = async (duringClaim: FleetPlatform["claimWorker"] | undefined = undefined) => {
   const repository = await realpath(await mkdtemp(join(tmpdir(), "to-code-adapter-")));
   cleanups.push(() => rm(repository, { recursive: true, force: true }));
@@ -76,9 +80,6 @@ const fixture = async (duringClaim: FleetPlatform["claimWorker"] | undefined = u
   let reviewer: ReturnType<typeof fakePi> | undefined;
   let reviewerAdapter: ReturnType<typeof createAsyncFleetAdapter> | undefined;
   let tabNumber = 1;
-  const runner = async (): Promise<never> => {
-    throw new Error("Unexpected Herdr completion poll");
-  };
   const platform: FleetPlatform = {
     workspaceExists: async () => true,
     scratchIgnored: async () => true,

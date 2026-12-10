@@ -71,17 +71,17 @@ edits. `version` is intentionally omitted so installs track the commit SHA. Run
 
 ## Available scripts
 
-| Command                | Description                                        |
-| ---------------------- | -------------------------------------------------- |
-| `bun run verify`       | The gate (pre-push and CI): see below              |
-| `bun run test`         | Run the vitest suite on Bun (`vitest.config.ts`)   |
-| `bun run check`        | Type-check skill TypeScript files (`tsc --noEmit`) |
-| `bun run lint`         | Lint with oxlint (config: `.oxlintrc.json`)        |
-| `bun run format`       | Format with oxfmt (config: `.oxfmtrc.json`)        |
-| `bun run format:check` | Verify formatting without writing                  |
-| `bun run knip`         | Find unused files, deps, and exports (`knip.json`) |
-| `just link`            | Symlink `agents/*.md` into `~/.claude/agents/`     |
-| `just unlink`          | Remove agent symlinks pointing at this checkout    |
+| Command                | Description                                            |
+| ---------------------- | ------------------------------------------------------ |
+| `bun run verify`       | The gate (pre-push and CI): see below                  |
+| `bun run test`         | Run the vitest suite on Bun (`vitest.config.ts`)       |
+| `bun run check`        | Type-check skill TypeScript files (`tsc --noEmit`)     |
+| `bun run lint`         | Lint with oxlint, any warning fails (`.oxlintrc.json`) |
+| `bun run format`       | Format with oxfmt (config: `.oxfmtrc.json`)            |
+| `bun run format:check` | Verify formatting without writing                      |
+| `bun run knip`         | Find unused files, deps, and exports (`knip.json`)     |
+| `just link`            | Symlink `agents/*.md` into `~/.claude/agents/`         |
+| `just unlink`          | Remove agent symlinks pointing at this checkout        |
 
 `bun run verify` (`scripts/verify.ts`) is the one gate: the pre-push hook and CI run it, and
 a passing run is what a commit or brief stop point means by "checks pass". It runs
@@ -89,8 +89,7 @@ a passing run is what a commit or brief stop point means by "checks pass". It ru
 install is well under a second, and it updates a stale `node_modules` after a dependency
 bump), then runs format:check, lint, knip, check, the vitest suite (`bun run test`), `just check` in
 `plugins/coordinate/herdr` and the to-code Claude mod suite (`claude plugin test .` in
-`plugins/to-code`), plus a diff check against `origin/main` (else `main`, or `VERIFY_BASE`): the changed files
-gain no oxlint warning. It runs every step, prints a pass/fail table and writes each step's log to
+`plugins/to-code`). It runs every step, prints a pass/fail table and writes each step's log to
 `.scratch/verify/`. CI has no Herdr, so there the Herdr step runs only its tests and
 render-sync, and the mod suite is skipped there (no Claude Code) and wherever `claude` is
 not on PATH.

@@ -1087,9 +1087,10 @@ test("builds the fleet attention, queue and outbox reads outside a Herdr termina
   ]);
 });
 
+const json = (value: unknown) => JSON.stringify(value);
+
 test("queueOutput accepts the CLI's queue JSON for the asked domain and rejects anything else", () => {
   const entry = { item: "i2", machine: "local", order: 1, position: 1 };
-  const json = (value: unknown) => JSON.stringify(value);
   expect(queueOutput(json({ domain: "alpha", entries: [entry] }), "alpha")).toEqual([entry]);
   expect(
     [
@@ -1127,7 +1128,6 @@ test("outboxOutput keeps each event's attrs, string and list fields, and text", 
     fields: { title: "Fix it", wiki: ["a", "b"] },
     text: "verify",
   };
-  const json = (value: unknown) => JSON.stringify(value);
   expect(outboxOutput(json({ domain: "alpha", events: [event] }), "alpha")).toEqual([event]);
   expect(
     [
@@ -1299,7 +1299,6 @@ test("wikiListOutput keeps each page's frontmatter, with a cover's repo or root 
     sources: ["item:i1"],
     supersedes: [],
   };
-  const json = (value: unknown) => JSON.stringify(value);
   const listing = (pages: unknown[]) =>
     json({ domain: "alpha", path: "/s/wiki/alpha", lastLint: null, pages, invalid: [] });
   expect(wikiListOutput(listing([meta]), "alpha")).toEqual([
@@ -1334,7 +1333,6 @@ test("wikiShowOutput returns the asked page's body and rejects anything else", (
     errors: [],
     body: "# A\n",
   };
-  const json = (value: unknown) => JSON.stringify(value);
   expect(wikiShowOutput(json(page), "alpha", "a")).toBe("# A\n");
   expect(
     [

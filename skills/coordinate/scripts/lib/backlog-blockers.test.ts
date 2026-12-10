@@ -203,10 +203,11 @@ const fired = (resolved: string[], dismissed?: string) => ({
       : "every item this one waited on has closed, but a blocker was dismissed rather than done: check the item still stands, then route it per the skill and policies",
 });
 
+const other = (backlog: Backlog | undefined) => (domain: string) =>
+  domain === "ops" ? backlog : undefined;
+
 describe("unblocked events", () => {
   const ops = three("ops");
-  const other = (backlog: Backlog | undefined) => (domain: string) =>
-    domain === "ops" ? backlog : undefined;
 
   it("seeds on the first read and fires once when the last blocker closes", () => {
     const app = blocked(three(), "i1", ["i2", "ops:i1"]);

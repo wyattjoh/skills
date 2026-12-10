@@ -24,6 +24,15 @@ export type ConformanceBackend = {
   rivals: () => [StateStore, StateStore];
 };
 
+const withBacklog = (make: () => Effect.Effect<ConformanceBackend>) =>
+  Effect.gen(function* () {
+    const backend = yield* make();
+    const key = keys.backlog("app");
+    const first = yield* backend.store.read(key);
+    yield* backend.store.write(key, { domain: "app", items: [] }, first.version);
+    return backend;
+  });
+
 /**
  * The behavior every state backend must share: versioned writes, conflict retry and refusal,
  * enumeration, and the capacity queue's claims. Run it once per backend with a factory that returns
@@ -278,20 +287,12 @@ export const storeConformance = (
       const NOW = Date.parse("2026-11-23T12:00:00.000Z");
       const here = { machine: "finbar", address: "t1" };
       const fakeRemote = { machine: "fake-remote", address: "t7" };
-      const withBacklog = () =>
-        Effect.gen(function* () {
-          const backend = yield* make();
-          const key = keys.backlog("app");
-          const first = yield* backend.store.read(key);
-          yield* backend.store.write(key, { domain: "app", items: [] }, first.version);
-          return backend;
-        });
 
       it.effect(
         "take writes the holder and an expiry three minutes out, keeping the document",
         () =>
           Effect.gen(function* () {
-            const { store } = yield* withBacklog();
+            const { store } = yield* withBacklog(make);
             const lease = yield* takeLease(store, "app", here, NOW);
             expect(lease).toEqual({
               machine: "finbar",
@@ -310,7 +311,7 @@ export const storeConformance = (
         "a live lease of another holder refuses a take, naming its machine and terminal",
         () =>
           Effect.gen(function* () {
-            const { store } = yield* withBacklog();
+            const { store } = yield* withBacklog(make);
             yield* takeLease(store, "app", fakeRemote, NOW);
             const refused = yield* Effect.all(
               [here, { machine: "finbar", address: "t7" }, { machine: "other", address: "t7" }].map(
@@ -336,7 +337,7 @@ export const storeConformance = (
 
       it.effect("the holder takes its own lease again, moving the expiry", () =>
         Effect.gen(function* () {
-          const { store } = yield* withBacklog();
+          const { store } = yield* withBacklog(make);
           yield* takeLease(store, "app", here, NOW);
           expect(yield* takeLease(store, "app", here, NOW + 30_000)).toEqual({
             machine: "finbar",
@@ -348,7 +349,7 @@ export const storeConformance = (
 
       it.effect("a lease not renewed for three minutes lets another holder take it", () =>
         Effect.gen(function* () {
-          const { store } = yield* withBacklog();
+          const { store } = yield* withBacklog(make);
           yield* takeLease(store, "app", fakeRemote, NOW);
           expect(yield* takeLease(store, "app", here, NOW + LEASE_TTL_MS)).toEqual({
             machine: "finbar",
@@ -360,7 +361,7 @@ export const storeConformance = (
 
       it.effect("renew moves the holder's expiry and leaves another holder's lease alone", () =>
         Effect.gen(function* () {
-          const { store } = yield* withBacklog();
+          const { store } = yield* withBacklog(make);
           yield* takeLease(store, "app", here, NOW);
           const renewed = yield* renewLease(store, "app", here, NOW + 60_000);
           const refused = yield* renewLease(store, "app", fakeRemote, NOW + 60_000);
@@ -379,7 +380,7 @@ export const storeConformance = (
 
       it.effect("a take may replace the exact lease its caller found abandoned, and no other", () =>
         Effect.gen(function* () {
-          const { store } = yield* withBacklog();
+          const { store } = yield* withBacklog(make);
           yield* takeLease(store, "app", { machine: "finbar", address: "t3" }, NOW);
           const found = {
             machine: "finbar",
@@ -401,7 +402,7 @@ export const storeConformance = (
 
       it.effect("renew takes no lease the document lacks, so only a start can create one", () =>
         Effect.gen(function* () {
-          const { store } = yield* withBacklog();
+          const { store } = yield* withBacklog(make);
           const before = yield* store.read(keys.backlog("app"));
           expect(yield* renewLease(store, "app", here, NOW)).toEqual({
             renewed: false,
@@ -413,7 +414,7 @@ export const storeConformance = (
 
       it.effect("renew never takes back a lease another holder took after it expired", () =>
         Effect.gen(function* () {
-          const { store } = yield* withBacklog();
+          const { store } = yield* withBacklog(make);
           yield* takeLease(store, "app", here, NOW);
           yield* takeLease(store, "app", fakeRemote, NOW + LEASE_TTL_MS);
           expect(yield* renewLease(store, "app", here, NOW + LEASE_TTL_MS + 1)).toEqual({
@@ -425,7 +426,7 @@ export const storeConformance = (
 
       it.effect("a lease another machine wrote behind this store's back refuses a take", () =>
         Effect.gen(function* () {
-          const { store, interfere } = yield* withBacklog();
+          const { store, interfere } = yield* withBacklog(make);
           const key = keys.backlog("app");
           yield* interfere(key, {
             domain: "app",

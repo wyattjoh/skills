@@ -281,6 +281,11 @@ const addCheckout = (
   options: { json: boolean; outsideTerminal: boolean } = { json: false, outsideTerminal: false },
 ) => withProc(checkoutAdd(cfg, "app", { path, machine, checkout, ...options }), machines());
 
+const refusal = (effect: Parameters<typeof failureIn>[0]) =>
+  Effect.gen(function* () {
+    return tagged(yield* failureIn(effect, machines()));
+  });
+
 describe("backlog boundary checkouts", () => {
   it.effect("records, shows and removes a checkout per machine on an owned path", () =>
     Effect.gen(function* () {
@@ -473,10 +478,6 @@ describe("backlog boundary checkouts", () => {
       const adjacent = dir();
       yield* add(cfg, owned);
       yield* add(cfg, adjacent, true);
-      const refusal = (effect: Parameters<typeof failureIn>[0]) =>
-        Effect.gen(function* () {
-          return tagged(yield* failureIn(effect, machines()));
-        });
       expect(
         yield* refusal(
           checkoutAdd(cfg, "app", {

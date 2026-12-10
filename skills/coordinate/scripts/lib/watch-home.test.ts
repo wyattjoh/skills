@@ -90,6 +90,8 @@ const machine = (self: string, cores: FakeDocCores, subscribe?: DocSubscriber) =
     return { config, view };
   });
 
+const unavailable: DocSubscriber = () => ({ ready: Promise.resolve(false), close: () => {} });
+
 /**
  * Two machines sharing the home homebase's documents: the watcher on `watcherOn`, and fake-remote or
  * homebase writing out of band. The domain has one item waiting on an answer.
@@ -273,7 +275,6 @@ describe("watch on the herdr-doc backend", () => {
 
   it.effect("on the home with subscriptions unavailable, polling alone fires the event", () =>
     Effect.gen(function* () {
-      const unavailable: DocSubscriber = () => ({ ready: Promise.resolve(false), close: () => {} });
       const { watcher, writer } = yield* twoMachines("homebase", unavailable);
       const slept: number[] = [];
       const sleep = (ms: number) =>

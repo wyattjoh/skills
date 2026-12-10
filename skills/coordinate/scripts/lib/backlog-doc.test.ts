@@ -1741,6 +1741,20 @@ describe("coordinator lease", () => {
   );
 });
 
+const invalidDoc = (fields: Record<string, unknown>) => ({
+  schemaVersion: 1,
+  domain: "app",
+  focus: null,
+  legacy: null,
+  boundary: { owned: [], adjacent: [] },
+  policies: [],
+  items: [],
+  findings: [],
+  nextId: 3,
+  nextPolicyId: 1,
+  ...fields,
+});
+
 describe("invalid documents", () => {
   const item = (fields: Record<string, unknown>) => ({
     id: "i1",
@@ -1756,46 +1770,33 @@ describe("invalid documents", () => {
     outcome: null,
     ...fields,
   });
-  const doc = (fields: Record<string, unknown>) => ({
-    schemaVersion: 1,
-    domain: "app",
-    focus: null,
-    legacy: null,
-    boundary: { owned: [], adjacent: [] },
-    policies: [],
-    items: [],
-    findings: [],
-    nextId: 3,
-    nextPolicyId: 1,
-    ...fields,
-  });
   it.effect.each([
     ["a non-object", [], "the document must be a JSON object"],
-    ["a missing list", doc({ items: undefined }), "items must be a list"],
-    ["a duplicate id", doc({ items: [item({}), item({})] }), "i1.id i1 is not unique"],
+    ["a missing list", invalidDoc({ items: undefined }), "items must be a list"],
+    ["a duplicate id", invalidDoc({ items: [item({}), item({})] }), "i1.id i1 is not unique"],
     [
       "an id not below nextId",
-      doc({ items: [item({ id: "i3" })] }),
+      invalidDoc({ items: [item({ id: "i3" })] }),
       "i3.id i3 is not below nextId 3",
     ],
     [
       "done without an outcome",
-      doc({ items: [item({ status: "done", closedAt: NOW })] }),
+      invalidDoc({ items: [item({ status: "done", closedAt: NOW })] }),
       "i1.outcome must be a non-empty string",
     ],
     [
       "delegated without a delegate",
-      doc({ items: [item({ status: "delegated" })] }),
+      invalidDoc({ items: [item({ status: "delegated" })] }),
       "i1 is delegated but has no delegate",
     ],
     [
       "waiting-user with no ask or decision",
-      doc({ items: [item({ status: "waiting-user" })] }),
+      invalidDoc({ items: [item({ status: "waiting-user" })] }),
       "i1 is waiting-user but has no ask and no decision",
     ],
     [
       "option details with the wrong length",
-      doc({
+      invalidDoc({
         items: [
           item({
             status: "waiting-user",
@@ -1814,7 +1815,7 @@ describe("invalid documents", () => {
     ],
     [
       "a rec outside its options",
-      doc({
+      invalidDoc({
         items: [
           item({
             status: "waiting-user",
@@ -1826,7 +1827,9 @@ describe("invalid documents", () => {
     ],
     [
       "an unknown decision source",
-      doc({ items: [item({ decided: [{ text: 'Re \\"q\\": a', at: NOW, source: "panel" }] })] }),
+      invalidDoc({
+        items: [item({ decided: [{ text: 'Re \\"q\\": a', at: NOW, source: "panel" }] })],
+      }),
       "i1.decided[0].source must be coordinator or user",
     ],
   ])("reports %s as could-not-check", ([_name, value, reason]) =>
@@ -1841,50 +1844,67 @@ describe("invalid documents", () => {
   );
 });
 
-describe("retention", () => {
-  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
-  const closedItem = (n: number, closedAt: string) => ({
-    id: `i${n}`,
-    title: `item ${n}`,
-    status: "done",
-    touches: [],
-    decided: [],
-    ask: null,
-    answered: [],
-    due: null,
-    delegates: [],
-    createdAt: NOW,
-    closedAt,
-    outcome: `shipped ${n}`,
-  });
-  const openItem = (n: number) => ({
-    ...closedItem(n, NOW),
-    status: "open",
-    closedAt: null,
-    outcome: null,
-  });
-  const seed = (path: string, items: unknown[], findings: unknown[], nextId: number) =>
-    writeFileSync(
-      path,
-      JSON.stringify({
-        schemaVersion: 1,
-        domain: "app",
-        focus: null,
-        legacy: null,
-        boundary: { owned: [], adjacent: [] },
-        policies: [],
-        items,
-        findings,
-        nextId,
-      }),
-    );
-  const archived = (path: string) =>
-    readFileSync(path.replace(/\.json$/, ".archive.jsonl"), "utf8")
-      .split("\n")
-      .filter((line) => line !== "")
-      .map((line) => JSON.parse(line));
-  const ids = (records: { id: string }[]) => records.map((record) => record.id);
+const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
 
+const closedItem = (n: number, closedAt: string) => ({
+  id: `i${n}`,
+  title: `item ${n}`,
+  status: "done",
+  touches: [],
+  decided: [],
+  ask: null,
+  answered: [],
+  due: null,
+  delegates: [],
+  createdAt: NOW,
+  closedAt,
+  outcome: `shipped ${n}`,
+});
+
+const seed = (path: string, items: unknown[], findings: unknown[], nextId: number) =>
+  writeFileSync(
+    path,
+    JSON.stringify({
+      schemaVersion: 1,
+      domain: "app",
+      focus: null,
+      legacy: null,
+      boundary: { owned: [], adjacent: [] },
+      policies: [],
+      items,
+      findings,
+      nextId,
+    }),
+  );
+
+const archived = (path: string) =>
+  readFileSync(path.replace(/\.json$/, ".archive.jsonl"), "utf8")
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line));
+
+const ids = (records: { id: string }[]) => records.map((record) => record.id);
+
+const closedFinding = (n: number, closedAt: string | null) => ({
+  id: `f${n}`,
+  kind: "issue",
+  title: `finding ${n}`,
+  detail: null,
+  path: null,
+  from: null,
+  status: closedAt === null ? "open" : "acted",
+  closedAt,
+  outcome: closedAt === null ? null : `fixed ${n}`,
+});
+
+const openItem = (n: number) => ({
+  ...closedItem(n, NOW),
+  status: "open",
+  closedAt: null,
+  outcome: null,
+});
+
+describe("retention", () => {
   it.effect("moves the oldest closed item to the archive when a 51st is closed", () =>
     Effect.gen(function* () {
       const { cfg, path } = yield* started();
@@ -1945,17 +1965,6 @@ describe("retention", () => {
     () =>
       Effect.gen(function* () {
         const { cfg, path } = yield* started();
-        const closedFinding = (n: number, closedAt: string | null) => ({
-          id: `f${n}`,
-          kind: "issue",
-          title: `finding ${n}`,
-          detail: null,
-          path: null,
-          from: null,
-          status: closedAt === null ? "open" : "acted",
-          closedAt,
-          outcome: closedAt === null ? null : `fixed ${n}`,
-        });
         const items = Array.from({ length: 25 }, (_, index) =>
           closedItem(index + 1, at(2 * index + 2)),
         );

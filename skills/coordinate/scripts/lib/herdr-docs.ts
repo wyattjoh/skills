@@ -203,6 +203,8 @@ export const subscriptionLine = (
   }
 };
 
+const ignoreSettle = (_accepted: boolean): void => {};
+
 /**
  * The real subscriber: its own long-lived `hc connect` process (a subscribed connection carries
  * only notifications), sending `events.subscribe` with the patterns and reading doc events until
@@ -215,7 +217,7 @@ export const subscriptionLine = (
 export const hcConnectSubscriber =
   (env: Record<string, string | undefined>): DocSubscriber =>
   (patterns, onChange) => {
-    let settle: (accepted: boolean) => void = () => {};
+    let settle: (accepted: boolean) => void = ignoreSettle;
     const ready = new Promise<boolean>((resolve) => {
       settle = resolve;
     });

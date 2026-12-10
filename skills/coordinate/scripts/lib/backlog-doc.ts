@@ -221,6 +221,11 @@ export const createDocument = Effect.fn("createDocument")(function* (
   );
 });
 
+const refused = <T>(reason: string): CommandStep<Outcome<T>> => ({
+  write: false,
+  value: { ok: false, reason },
+});
+
 /**
  * Seed the backlog of a coordinator about to start, in one write under the lock: create the
  * document when missing, add the folder to the owned Boundary when absent, and add each title as an
@@ -251,12 +256,8 @@ export const seedDocument = Effect.fn("seedDocument")(function* (
       const current = created
         ? emptyBacklog(domain, existsSync(markdown) ? markdown : null)
         : yield* decode(path, stored);
-      const refused = (reason: string): CommandStep<Outcome<Seeded>> => ({
-        write: false,
-        value: { ok: false, reason },
-      });
       const bounded = addBoundary(current, { path: input.owned, list: "owned" });
-      if (!bounded.ok) return refused(bounded.reason);
+      if (!bounded.ok) return refused<Seeded>(bounded.reason);
       const seeded = input.titles.reduce<OpResult<{ items: Item[]; present: Item[] }>>(
         (previous, title) => {
           if (!previous.ok) return previous;
@@ -279,7 +280,7 @@ export const seedDocument = Effect.fn("seedDocument")(function* (
         },
         { ok: true, backlog: bounded.backlog, value: { items: [], present: [] } },
       );
-      if (!seeded.ok) return refused(seeded.reason);
+      if (!seeded.ok) return refused<Seeded>(seeded.reason);
       const value: Outcome<Seeded> = {
         ok: true,
         value: { path, created, added: bounded.value.added, ...seeded.value },
@@ -287,7 +288,7 @@ export const seedDocument = Effect.fn("seedDocument")(function* (
       if (!created && !bounded.value.added && seeded.value.items.length === 0)
         return { write: false as const, value };
       const checked = validateBacklog(seeded.backlog);
-      if (!checked.ok) return refused(checked.errors.join("; "));
+      if (!checked.ok) return refused<Seeded>(checked.errors.join("; "));
       return { write: true as const, next: checked.backlog, value };
     }),
   );

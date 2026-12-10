@@ -1648,6 +1648,8 @@ export const cliScriptHash = (path: string | undefined): string | undefined => {
   }
 };
 
+const noop = (): void => {};
+
 /**
  * Watch one domain, durably queuing each event before committing its snapshot. Events are removed
  * only after stdout accepts them or Herdr confirms a send.
@@ -1679,7 +1681,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
   // A marker an earlier watcher left when it went stale no longer describes the lock holder.
   yield* clearStale(config.stateDir, options.domain);
   const release = releaseLock(config.stateDir, options.domain, pid);
-  let unfollow = () => {};
+  let unfollow: () => void = noop;
   const prJobs = new Map<string, Fiber.Fiber<void>>();
   const console = yield* Console.Console;
   const exitProcess = yield* ProcessExit;
@@ -2446,9 +2448,9 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         const discussed = discussionEvents(document.value.backlog, snapshot.discussed);
         lines.push(...discussed.events);
         snapshot.discussed = discussed.fired;
-        const started = startEvents(document.value.backlog.items, snapshot.started);
-        lines.push(...started.events);
-        snapshot.started = started.fired;
+        const startRequests = startEvents(document.value.backlog.items, snapshot.started);
+        lines.push(...startRequests.events);
+        snapshot.started = startRequests.fired;
         const others = new Map<string, Backlog>();
         for (const domain of blockerDomains(document.value.backlog)) {
           const read = yield* readDocument(config, domain).pipe(Effect.option);
@@ -2696,15 +2698,15 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
             }
             // Once the user has left a held coordinator's tab for 10 minutes, relay its open asks once.
             for (const [address, held] of fleetHeld) {
-              const state = current.value.get(`t:${address}`);
-              if (state !== undefined && userActive(address)) continue;
+              const heldState = current.value.get(`t:${address}`);
+              if (heldState !== undefined && userActive(address)) continue;
               fleetHeld.delete(address);
               const domain = held.attrs.domain;
-              if (state === undefined || domain === undefined) continue;
+              if (heldState === undefined || domain === undefined) continue;
               const before = fleetDigests.get(domain);
               const digest = yield* readDigest(config, domain);
               const asks = Object.entries(digest?.asks ?? {}).map(([id, ask]) => `${id}: ${ask}`);
-              if (asks.length === 0 && state !== "blocked") continue;
+              if (asks.length === 0 && heldState !== "blocked") continue;
               noteDigest(domain, digest);
               const delta = digest === undefined ? [] : digestDelta(before, digest);
               const message = yield* readLastMessage(address);
@@ -2714,7 +2716,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               lines.push(
                 watchEvent(
                   "fleet-relay",
-                  { ...about, state },
+                  { ...about, state: heldState },
                   "the user left its tab 10m ago; relay its open asks and any question it shows, once",
                   {
                     ...(message === "" ? {} : { "last-message": message }),

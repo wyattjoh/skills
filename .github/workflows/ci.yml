@@ -31,5 +31,3 @@ jobs:
       # with --frozen-lockfile, then runs every check; see scripts/verify.ts.
       - name: Verify
         run: bun run verify
-        env:
-          VERIFY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

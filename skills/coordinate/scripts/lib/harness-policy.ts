@@ -280,8 +280,8 @@ export const holdingHarnessPolicyLocks = <A, E, R>(
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const hasOnlyKeys = (value: Record<string, unknown>, keys: readonly string[]): boolean =>
-  Object.keys(value).every((key) => keys.includes(key));
+const hasOnlyKeys = (value: Record<string, unknown>, allowed: readonly string[]): boolean =>
+  Object.keys(value).every((key) => allowed.includes(key));
 
 const canonicalEnabled = (values: readonly DelegateHarness[]): DelegateHarness[] =>
   HARNESS_ORDER.filter((harness) => values.includes(harness));

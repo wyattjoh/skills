@@ -3124,6 +3124,7 @@ const boundaryCard = (
       if (edit.editing === key) return fieldEditorRows(t, edit, target);
       // An owned repo's checkouts on other machines, by machine name, beside its path.
       const checkouts = Object.entries(list === "owned" ? (boundary.checkouts?.[path] ?? {}) : {})
+        // oxlint-disable-next-line unicorn/no-array-sort -- sorts a fresh copy; Herdr's lib lacks ES2023.
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([machine, checkout]) =>
           rowNote(t, `${machine}: ${tildePath(checkout, home)}`).id(

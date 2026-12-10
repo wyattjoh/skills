@@ -1,137 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  changedFiles,
-  formatTable,
-  herdrPlan,
-  installPlan,
-  modPlan,
-  type GitContext,
-  newWarnings,
-  parseOxlintWarnings,
-  resolveBase,
-  type Warning,
-} from "../scripts/verify.ts";
-
-// Fixtures never inherit a hook's repository location (.claude/rules/testing.md).
-const GIT_ENV_KEYS = new Set([
-  "GIT_DIR",
-  "GIT_WORK_TREE",
-  "GIT_INDEX_FILE",
-  "GIT_COMMON_DIR",
-  "GIT_OBJECT_DIRECTORY",
-  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-  "GIT_CEILING_DIRECTORIES",
-]);
-
-const cleanEnv = (): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] =>
-        entry[1] !== undefined &&
-        !GIT_ENV_KEYS.has(entry[0]) &&
-        !entry[0].startsWith("GIT_CONFIG_"),
-    ),
-  );
-
-/**
- * Runs git in `cwd` with the sanitized environment, as fixture commits never reach the
- * caller's repository.
- */
-const spawnGit = (cwd: string, args: string[]): string => {
-  const ran = Bun.spawnSync(
-    [
-      "git",
-      "-c",
-      "commit.gpgsign=false",
-      "-c",
-      "user.name=t",
-      "-c",
-      "user.email=t@example.com",
-      "-C",
-      cwd,
-      ...args,
-    ],
-    { env: cleanEnv(), stdout: "pipe", stderr: "pipe" },
-  );
-  expect(ran.exitCode).toBe(0);
-  return ran.stdout.toString().trim();
-};
+import { formatTable, herdrPlan, installPlan, modPlan } from "../scripts/verify.ts";
 
 const roots: string[] = [];
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-const fixture = (): GitContext & { git: (...args: string[]) => void } => {
-  const cwd = mkdtempSync(join(tmpdir(), "verify-fixture-"));
-  roots.push(cwd);
-  const env = cleanEnv();
-  const git = (...args: string[]) => {
-    spawnGit(cwd, args);
-  };
-  git("init", "-q", "-b", "main");
-  writeFileSync(join(cwd, "kept.ts"), "export const a = 1;\n");
-  writeFileSync(join(cwd, "gone.ts"), "export const b = 2;\n");
-  git("add", ".");
-  git("commit", "-q", "-m", "base");
-  return { cwd, env, git };
-};
-
-const warning = (file: string, rule: string, line: number): Warning => ({
-  file,
-  rule,
-  message: `${rule} message`,
-  line,
-});
-
-describe("newWarnings", () => {
-  it("allows existing warnings that moved and names only the added ones", () => {
-    const base = [warning("a.ts", "no-shadow", 3), warning("a.ts", "no-shadow", 9)];
-    const head = [
-      warning("a.ts", "no-shadow", 5),
-      warning("a.ts", "no-shadow", 11),
-      warning("a.ts", "no-shadow", 20),
-      warning("b.ts", "eqeqeq", 1),
-    ];
-    expect(newWarnings(base, head)).toEqual([
-      warning("a.ts", "no-shadow", 20),
-      warning("b.ts", "eqeqeq", 1),
-    ]);
-  });
-
-  it("returns nothing when warnings only went away", () => {
-    expect(newWarnings([warning("a.ts", "no-shadow", 3)], [])).toEqual([]);
-  });
-});
-
-describe("parseOxlintWarnings", () => {
-  it("keeps warnings with their first label's line and drops errors", () => {
-    const report = JSON.stringify({
-      diagnostics: [
-        {
-          filename: "a.ts",
-          code: "eslint(no-shadow)",
-          message: "m",
-          severity: "warning",
-          labels: [{ span: { line: 4 } }],
-        },
-        {
-          filename: "a.ts",
-          code: "eslint(no-debugger)",
-          message: "e",
-          severity: "error",
-          labels: [],
-        },
-      ],
-    });
-    expect(parseOxlintWarnings(report)).toEqual([
-      { file: "a.ts", rule: "eslint(no-shadow)", message: "m", line: 4 },
-    ]);
-  });
 });
 
 describe("formatTable", () => {
@@ -150,45 +26,6 @@ describe("formatTable", () => {
         "install  skip  present",
       ].join("\n"),
     );
-  });
-});
-
-describe("git range", () => {
-  it("falls back from an unresolvable or all-zero override to main", () => {
-    const repo = fixture();
-    expect(resolveBase(repo, "0000000000000000000000000000000000000000")).toBe("main");
-    expect(resolveBase(repo, "no-such-ref")).toBe("main");
-    expect(resolveBase(repo, "HEAD")).toBe("HEAD");
-  });
-
-  it("lists committed, uncommitted and untracked changed files that still exist", () => {
-    const repo = fixture();
-    repo.git("checkout", "-q", "-b", "work");
-    writeFileSync(join(repo.cwd, "kept.ts"), "export const a = 1;\n// committed\n");
-    repo.git("rm", "-q", "gone.ts");
-    repo.git("commit", "-q", "-am", "work");
-    writeFileSync(join(repo.cwd, "kept.ts"), "export const a = 1;\n// committed\n// edited\n");
-    writeFileSync(join(repo.cwd, "new.md"), "fresh\n");
-
-    expect(changedFiles(repo, "main")).toEqual(["kept.ts", "new.md"]);
-  });
-});
-
-describe("git context", () => {
-  it("follows a hook's GIT_DIR to the repository it names, whatever the cwd", () => {
-    const repo = fixture();
-    repo.git("checkout", "-q", "-b", "work");
-    writeFileSync(join(repo.cwd, "kept.ts"), "export const a = 1;\n// hooked\n");
-    repo.git("commit", "-q", "-am", "work");
-    const elsewhere = mkdtempSync(join(tmpdir(), "verify-elsewhere-"));
-    roots.push(elsewhere);
-    const hooked: GitContext = {
-      cwd: elsewhere,
-      env: { ...repo.env, GIT_DIR: join(repo.cwd, ".git"), GIT_WORK_TREE: repo.cwd },
-    };
-
-    expect(resolveBase(hooked, undefined)).toBe("main");
-    expect(changedFiles(hooked, "main")).toEqual(["kept.ts"]);
   });
 });
 

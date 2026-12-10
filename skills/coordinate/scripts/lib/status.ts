@@ -243,9 +243,9 @@ export const domainStatus = Effect.fn("domainStatus")(function* (
     const machine = remoteRecord(record);
     if (machine === undefined || !record.repo) return record.repo ?? undefined;
     const names = [...new Set([machine, record.machine ?? machine])];
-    const owned = ownedPathOf(checkouts, names, record.repo);
-    if (owned === undefined) return record.repo;
-    return (existsSync(owned) ? yield* mainCheckout(owned) : undefined) ?? owned;
+    const ownedPath = ownedPathOf(checkouts, names, record.repo);
+    if (ownedPath === undefined) return record.repo;
+    return (existsSync(ownedPath) ? yield* mainCheckout(ownedPath) : undefined) ?? ownedPath;
   });
   const delegateRepos = new Map<Delegate, string | undefined>();
   for (const delegate of delegates)

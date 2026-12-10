@@ -266,24 +266,25 @@ const seenPr = (state: string, checks = "pass", review = "none") => ({
   url: "u",
 });
 
+const tracked = (status: Item["status"], ask: Item["ask"] = null, session = "s1"): Item => ({
+  id: "i1",
+  title: "Fix login",
+  status,
+  touches: [],
+  decided: [],
+  ask,
+  answered: [],
+  due: null,
+  delegates: [{ name: "fix-a", session, branch: null, worktree: null, brief: "", report: "" }],
+  createdAt: "2026-11-20T00:00:00.000Z",
+  closedAt: null,
+  outcome: null,
+});
+
 describe("idleEvents", () => {
   const start = 1_000_000;
   const delegates = { t1: { name: "fix-a", status: "idle", turn: 1 } };
   const details = { t1: { session: "s1", statusMs: start - 20 * 60_000 } };
-  const tracked = (status: Item["status"], ask: Item["ask"] = null, session = "s1"): Item => ({
-    id: "i1",
-    title: "Fix login",
-    status,
-    touches: [],
-    decided: [],
-    ask,
-    answered: [],
-    due: null,
-    delegates: [{ name: "fix-a", session, branch: null, worktree: null, brief: "", report: "" }],
-    createdAt: "2026-11-20T00:00:00.000Z",
-    closedAt: null,
-    outcome: null,
-  });
 
   it("fires immediately and backs off 15, 30, then 60 minutes per unchanged delegate", () => {
     const reminders: Record<string, IdleReminder> = {};
@@ -2456,6 +2457,19 @@ const wikiHc = (argv: readonly string[]): RunOutput => {
   throw new Error(`unexpected command: ${argv.join(" ")}`);
 };
 
+const lintOptions = (today: string, emit: (line: string) => void) => ({
+  domain: "app",
+  intervalMs: 5,
+  forgeIntervalMs: 60_000,
+  maxMs: 20,
+  owner: undefined,
+  replace: false,
+  deliver: false,
+  today: () => today,
+  follow: false,
+  emit,
+});
+
 const lintDomain = (withWiki = true) =>
   Effect.gen(function* () {
     const state = tempDir();
@@ -2463,18 +2477,6 @@ const lintDomain = (withWiki = true) =>
     const config = yield* resolveConfig({ state_dir: state, backlog_dir: join(state, "md") }, "/c");
     yield* withProc(createDocument(config, "app"));
     if (withWiki) mkdirSync(join(state, "wiki", "app", ".git"), { recursive: true });
-    const options = (today: string, emit: (line: string) => void) => ({
-      domain: "app",
-      intervalMs: 5,
-      forgeIntervalMs: 60_000,
-      maxMs: 20,
-      owner: undefined,
-      replace: false,
-      deliver: false,
-      today: () => today,
-      follow: false,
-      emit,
-    });
     const fake = fakeProc(wikiHc);
     const arm = (today: string) =>
       Effect.gen(function* () {
@@ -2482,7 +2484,7 @@ const lintDomain = (withWiki = true) =>
         const returned = yield* withProc(
           watch(
             config,
-            options(today, (line) => {
+            lintOptions(today, (line) => {
               emitted.push(line);
             }),
           ),
@@ -2490,7 +2492,14 @@ const lintDomain = (withWiki = true) =>
         );
         return [...returned, ...emitted.map(eventText)];
       });
-    return { config, state, arm, options, fake, stateFile: join(state, "watch", "app.json") };
+    return {
+      config,
+      state,
+      arm,
+      options: lintOptions,
+      fake,
+      stateFile: join(state, "watch", "app.json"),
+    };
   });
 
 const lintDue = (due: string, last: string) =>
@@ -3009,10 +3018,11 @@ describe("watch finding discussion history", () => {
   );
 });
 
+const startLine = (at: string) =>
+  `<event kind="start" item="i1"><title>Fix login</title><requested>${at}</requested>the user asked you to start this item: route it per the skill and policies</event>`;
+
 describe("watch start events", () => {
   const AT = "2026-11-10T09:00:00.000Z";
-  const startLine = (at: string) =>
-    `<event kind="start" item="i1"><title>Fix login</title><requested>${at}</requested>the user asked you to start this item: route it per the skill and policies</event>`;
 
   it.live(
     "fires one start event per request, keeps none fired after it clears, and fires a new one",
@@ -3599,7 +3609,7 @@ describe("watch --follow", () => {
 eachBackend("watch --follow (CLI)", () => {
   it.live("prints a line to stdout while the CLI keeps running", () =>
     Effect.gen(function* () {
-      const { config } = yield* dueDomain((made) => cliState(made));
+      const { config } = yield* dueDomain((dir) => cliState(dir));
       const state = config.stateDir;
       // The CLI reads the real clock: push i2's fixture date past any run so only i1 is due.
       yield* withProc(itemUpdate(config, "app", update("i2", { due: "2999-12-01" })));
@@ -4034,7 +4044,6 @@ describe("watch remote machines", () => {
           });
         const unreachable =
           '<event kind="machine-unreachable" machine="fake-remote">its delegates keep their last state until it reconnects</event>';
-        const alive = ["alive: no events in 0m; re-arm the watcher"];
         expect(yield* tick()).toEqual([
           unreachable,
           '<event kind="settled" delegate="fix-a" address="t2">read its REPORT.md, verify, then report</event>',
@@ -4178,6 +4187,12 @@ describe("watch remote machines", () => {
   );
 });
 
+const skippedLine = (line: number) =>
+  `<event kind="delegate-outbox-invalid" delegate="rem-a" address="fake-remote/t5" line="${line}"><error>a finding line needs detailMarkdown: ${FINDING_DETAIL_SHAPE}</error>skipped; ask the delegate to append a corrected line</event>`;
+
+const notify = (text: string) =>
+  `<event kind="notify" delegate="rem-a" address="fake-remote/t5">${text}</event>`;
+
 describe("watch remote outboxes", () => {
   const worktree = "/remote/app/.claude/worktrees/rem-a";
   const outboxFile = `${worktree}/.scratch/OUTBOX.jsonl`;
@@ -4292,9 +4307,6 @@ describe("watch remote outboxes", () => {
       },
     };
   };
-  const alive = ["alive: no events in 0m; re-arm the watcher"];
-  const notify = (text: string) =>
-    `<event kind="notify" delegate="rem-a" address="fake-remote/t5">${text}</event>`;
 
   it.live("applies a finding line's detailMarkdown and refuses one with detail beside it", () =>
     Effect.gen(function* () {
@@ -4352,9 +4364,7 @@ describe("watch remote outboxes", () => {
           JSON.stringify({ type: "finding", kind: "issue", title: "blank", detailMarkdown: " " }),
         ].join("\n")}\n`,
       );
-      const skipped = (line: number) =>
-        `<event kind="delegate-outbox-invalid" delegate="rem-a" address="fake-remote/t5" line="${line}"><error>a finding line needs detailMarkdown: ${FINDING_DETAIL_SHAPE}</error>skipped; ask the delegate to append a corrected line</event>`;
-      expect(yield* run.tick()).toEqual([skipped(1), skipped(2), skipped(3)]);
+      expect(yield* run.tick()).toEqual([skippedLine(1), skippedLine(2), skippedLine(3)]);
       expect(run.findings()).toEqual([]);
     }),
   );
@@ -4675,22 +4685,40 @@ describe("watch waiting indicator", () => {
   );
 });
 
+const managerDomain = () =>
+  Effect.gen(function* () {
+    const state = tempDir();
+    made.push(state);
+    const config = yield* resolveConfig(
+      { state_dir: state, backlog_dir: join(state, "backlogs") },
+      "/c",
+    );
+    mkdirSync(join(state, "backlogs"), { recursive: true });
+    writeFileSync(
+      join(state, "backlogs", "manager.json"),
+      JSON.stringify(emptyBacklog("manager", null)),
+    );
+    return config;
+  });
+
+const options = (emitted: string[], extra: Partial<Parameters<typeof watch>[1]> = {}) => ({
+  domain: "manager",
+  role: "manager" as const,
+  intervalMs: 1,
+  forgeIntervalMs: 60_000,
+  maxMs: 0,
+  owner: "t9",
+  replace: false,
+  deliver: false,
+  today: () => "2026-11-24",
+  follow: true,
+  emit: (line: string) => {
+    emitted.push(line);
+  },
+  ...extra,
+});
+
 describe("watch --role manager", () => {
-  const managerDomain = () =>
-    Effect.gen(function* () {
-      const state = tempDir();
-      made.push(state);
-      const config = yield* resolveConfig(
-        { state_dir: state, backlog_dir: join(state, "backlogs") },
-        "/c",
-      );
-      mkdirSync(join(state, "backlogs"), { recursive: true });
-      writeFileSync(
-        join(state, "backlogs", "manager.json"),
-        JSON.stringify(emptyBacklog("manager", null)),
-      );
-      return config;
-    });
   const domains: Record<string, string> = { t3: "app", t4: "web", t5: "ops" };
   // One tick per members listing; the coordinator listing, read after it, gives that tick's fleet.
   const fleetHc = (
@@ -4735,22 +4763,6 @@ describe("watch --role manager", () => {
       return ok("");
     });
   };
-  const options = (emitted: string[], extra: Partial<Parameters<typeof watch>[1]> = {}) => ({
-    domain: "manager",
-    role: "manager" as const,
-    intervalMs: 1,
-    forgeIntervalMs: 60_000,
-    maxMs: 0,
-    owner: "t9",
-    replace: false,
-    deliver: false,
-    today: () => "2026-11-24",
-    follow: true,
-    emit: (line: string) => {
-      emitted.push(line);
-    },
-    ...extra,
-  });
 
   it.live(
     "flags answered items in a domain without a live coordinator once per unattended state",

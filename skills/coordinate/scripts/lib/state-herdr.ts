@@ -162,6 +162,8 @@ const claimsOf = (value: unknown): Record<string, Claim> =>
 // The index and claims documents change by small idempotent edits, so a lost race just re-reads.
 const SMALL_EDIT_ATTEMPTS = 5;
 
+const isLocal = (key: StateKey) => key.kind === "session" || key.kind === "lint";
+
 /**
  * Shared state in the home Herdr core's document store: one document per domain backlog and
  * capacity queue, one for the harness policy, an index listing the domains (Herdr has no list), the
@@ -188,8 +190,6 @@ export const herdrStore = (options: HerdrStoreOptions): StateStore => {
       },
       { host, now: now(), foreignWithoutExpiry: false },
     );
-
-  const isLocal = (key: StateKey) => key.kind === "session" || key.kind === "lint";
 
   const addressOf = (key: StateKey): Address => {
     const address = documentAddress(prefix, key);
@@ -260,10 +260,10 @@ export const herdrStore = (options: HerdrStoreOptions): StateStore => {
     Effect.map(
       call(names.map((name) => ({ method: "doc.get" as const, params: { name } }))),
       (replies) =>
-        replies.map((reply, index): Doc | { error: string } => {
+        replies.map((reply, position): Doc | { error: string } => {
           if (!reply.ok) return { error: reply.message };
           const doc = reply.result as Doc;
-          note(names[index] ?? "", doc.version);
+          note(names[position] ?? "", doc.version);
           return doc;
         }),
     );
@@ -315,7 +315,7 @@ export const herdrStore = (options: HerdrStoreOptions): StateStore => {
       const remote = wanted.filter((key) => !isLocal(key) && refusal(key) === undefined);
       const names = [...new Set(remote.map((key) => addressOf(key).name))];
       const docs = yield* getDocs(names);
-      const byName = new Map(names.map((name, index) => [name, docs[index]] as const));
+      const byName = new Map(names.map((name, position) => [name, docs[position]] as const));
       const results: Array<Stored | StoreUnreadable> = [];
       for (const key of wanted) {
         if (isLocal(key)) {
@@ -546,7 +546,7 @@ export const herdrStore = (options: HerdrStoreOptions): StateStore => {
         const name = `${prefix}k.${domains[position] ?? ""}`;
         if ("error" in doc) return [at(name)];
         return Object.entries(claimsOf(doc.value))
-          .filter(([, held]) => isHeld(held))
+          .filter(([, heldClaim]) => isHeld(heldClaim))
           .map(([item]) => `${at(name)}#${item}`);
       }),
     );

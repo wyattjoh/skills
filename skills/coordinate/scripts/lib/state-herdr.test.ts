@@ -147,20 +147,22 @@ const claimsOf = (cores: FakeDocCores): Record<string, Record<string, unknown>> 
   (cores.docs.homebase?.["ct.k.app"]?.value as { claims?: Record<string, Record<string, unknown>> })
     ?.claims ?? {};
 
-describe("herdr-doc capacity claims across machines", () => {
-  const coordinator = (cores: FakeDocCores, host: string, clock: { now: number }) =>
-    herdrStore({
-      home: "homebase",
-      prefix: "ct.",
-      appendRemote: noRemote,
-      readRemote: noRemote,
-      transport: memoryDocTransport(cores),
-      self: Effect.succeed(host),
-      host,
-      now: () => clock.now,
-      stateDir: tempDir("coordinate-herdr-claim-"),
-    });
+const coordinator = (cores: FakeDocCores, host: string, clock: { now: number }) =>
+  herdrStore({
+    home: "homebase",
+    prefix: "ct.",
+    appendRemote: noRemote,
+    readRemote: noRemote,
+    transport: memoryDocTransport(cores),
+    self: Effect.succeed(host),
+    host,
+    now: () => clock.now,
+    stateDir: tempDir("coordinate-herdr-claim-"),
+  });
 
+const delivered = () => Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+describe("herdr-doc capacity claims across machines", () => {
   it.effect(
     "a claim held from another machine refuses until it expires, then another machine takes it",
     () =>
@@ -416,8 +418,6 @@ describe("herdr-doc follow", () => {
           }) ?? Effect.succeed(undefined)
         );
         // The fake delivers events after a zero-delay timer, as herdr-core sends them after the reply.
-        const delivered = () =>
-          Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)));
         yield* put(away, keys.backlog("app"), { domain: "app" });
         yield* put(away, keys.backlog("web"), { domain: "web" });
         yield* put(away, keys.policy(), { revision: 1 });
@@ -471,8 +471,6 @@ describe("herdr-doc follow", () => {
             notices += 1;
           }) ?? Effect.succeed(undefined)
         );
-        const delivered = () =>
-          Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)));
         const now = Date.parse("2026-11-23T12:00:00.000Z");
         const here = { machine: "homebase", address: "t3" };
         yield* takeLease(home, "app", here, now);
@@ -617,6 +615,17 @@ storeConformance(
   realCore,
 );
 
+const storeOn = (cores: FakeDocCores) =>
+  herdrStore({
+    home: "homebase",
+    prefix: "ct.",
+    appendRemote: noRemote,
+    readRemote: noRemote,
+    transport: memoryDocTransport(cores),
+    self: Effect.succeed(cores.self),
+    stateDir: tempDir("coordinate-herdr-lease-"),
+  });
+
 describe("coordinator leases across machines", () => {
   it.effect(
     "a coordinator on fake-remote holds the home's lease until it lapses, then loses it to the home",
@@ -629,16 +638,6 @@ describe("coordinator leases across machines", () => {
           self: "fake-remote",
           machines: { homebase: "up" },
         };
-        const storeOn = (cores: FakeDocCores) =>
-          herdrStore({
-            home: "homebase",
-            prefix: "ct.",
-            appendRemote: noRemote,
-            readRemote: noRemote,
-            transport: memoryDocTransport(cores),
-            self: Effect.succeed(cores.self),
-            stateDir: tempDir("coordinate-herdr-lease-"),
-          });
         const home = storeOn(homeCores);
         const fakeRemote = storeOn(fakeRemoteCores);
         yield* put(fakeRemote, keys.backlog("app"), { domain: "app" });

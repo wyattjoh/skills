@@ -1790,6 +1790,8 @@ test("answers two carousel questions on the same record using their own ask IDs"
   ]);
 });
 
+const answerExecs = () => host.execs.filter(({ args }) => args.includes("answer"));
+
 test("a failed send stops there, keeps that answer and the rest queued, and stays on the flow", async () => {
   focusDomain("alpha");
   let backlog = withManyAsks(3);
@@ -1810,7 +1812,6 @@ test("a failed send stops there, keeps that answer and the rest queued, and stay
   };
   useRenderer({ herdr: { exec } });
   const { ctx, view, render } = await mount();
-  const answerExecs = () => host.execs.filter(({ args }) => args.includes("answer"));
   get(render(), "item-i1").click!({}, ctx.cx);
   measureFlow(render(), ctx.cx, render, [
     { id: "i1", expandedHeight: 248 },
@@ -5296,12 +5297,13 @@ test("keeps a domain's ended records while another domain's are looked up", asyn
   expect(lineOf(render(), "i1")).toEqual(["ended", "#737373"]);
 });
 
+const manyItems = (domain: string, count: number) => {
+  let backlog = emptyBacklog(domain, null);
+  for (let index = 1; index <= count; index++) backlog = add(backlog, `Work ${index}`);
+  return backlog;
+};
+
 test("reveals item rows ten at a time and resets pagination when the domain changes", async () => {
-  const manyItems = (domain: string, count: number) => {
-    let backlog = emptyBacklog(domain, null);
-    for (let index = 1; index <= count; index++) backlog = add(backlog, `Work ${index}`);
-    return backlog;
-  };
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(manyItems("alpha", 25)));
   host.files.set(`${STATE}/backlogs/beta.json`, JSON.stringify(manyItems("beta", 15)));
@@ -7453,17 +7455,18 @@ test("renders a finding's Markdown detail natively", async () => {
   expect(markdownOf(render(), "fact-detail-markdown")).toEqual("- step one");
 });
 
+const markdownAsk = (questionMarkdown: string) => ({
+  questionMarkdown,
+  context: null,
+  contextMarkdown: "Because **speed**",
+  options: ["A", "B"],
+  rec: null,
+  recReason: null,
+  discuss: null,
+});
+
 test("renders a Markdown question in the answer flow and a plain caption on its preview", async () => {
   focusDomain("alpha");
-  const markdownAsk = (questionMarkdown: string) => ({
-    questionMarkdown,
-    context: null,
-    contextMarkdown: "Because **speed**",
-    options: ["A", "B"],
-    rec: null,
-    recReason: null,
-    discuss: null,
-  });
   let backlog = add(emptyBacklog("alpha", null), "First", {
     status: "waiting-user",
     ask: markdownAsk("Pick `one`?"),

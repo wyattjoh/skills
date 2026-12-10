@@ -99,6 +99,30 @@ function toolResultBlock(result: string, isError: boolean): unknown[] {
   return [{ type: "tool_result", tool_use_id: "shared-tool", content: result, is_error: isError }];
 }
 
+const repeatedToolUse = (timestamp: string) =>
+  assistantRecord({
+    uuid: "dup-assistant",
+    timestamp,
+    message: {
+      role: "assistant",
+      model: "claude-opus-4-7",
+      content: [
+        {
+          type: "tool_use",
+          id: "dup-tool",
+          name: "Read",
+          input: { file_path: "/missing" },
+        },
+      ],
+      usage: {
+        input_tokens: 1,
+        output_tokens: 1,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+      },
+    },
+  });
+
 describe("sync", () => {
   it("indexes a user record with plain string content", async () => {
     await withCtx(async ({ root, db }) => {
@@ -888,29 +912,6 @@ describe("sync", () => {
 
   it("counts stored rows when a file repeats message and tool ids", async () => {
     await withCtx(async ({ root, db }) => {
-      const repeatedToolUse = (timestamp: string) =>
-        assistantRecord({
-          uuid: "dup-assistant",
-          timestamp,
-          message: {
-            role: "assistant",
-            model: "claude-opus-4-7",
-            content: [
-              {
-                type: "tool_use",
-                id: "dup-tool",
-                name: "Read",
-                input: { file_path: "/missing" },
-              },
-            ],
-            usage: {
-              input_tokens: 1,
-              output_tokens: 1,
-              cache_read_input_tokens: 0,
-              cache_creation_input_tokens: 0,
-            },
-          },
-        });
       const repeatedToolResult = (timestamp: string) =>
         userRecord({
           uuid: "dup-result",

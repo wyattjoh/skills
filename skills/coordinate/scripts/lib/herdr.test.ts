@@ -212,6 +212,26 @@ describe("execOn", () => {
   );
 });
 
+const lineageFor = (parent: string | undefined) =>
+  Effect.gen(function* () {
+    const fake = fakeProc(() => ok('{"address":"fake-remote/t9"}'));
+    yield* withProc(
+      run({
+        name: "fix-a",
+        cwd: "/w",
+        labels: {},
+        machine: "fake-remote",
+        parent,
+        outliveParent: true,
+        notifyParent: false,
+        argv: ["pi"],
+      }),
+      fake.layer,
+    );
+    const argv = fake.calls[0]?.argv ?? [];
+    return argv.slice(argv.indexOf("fake-remote") + 1, argv.indexOf("--"));
+  });
+
 describe("run", () => {
   it.effect("passes name, cwd, lineage and labels before the argv", () =>
     Effect.gen(function* () {
@@ -262,26 +282,6 @@ describe("run", () => {
       if (originalTerminal === undefined) delete process.env.HC_TERMINAL_ID;
       else process.env.HC_TERMINAL_ID = originalTerminal;
     });
-
-    const lineageFor = (parent: string | undefined) =>
-      Effect.gen(function* () {
-        const fake = fakeProc(() => ok('{"address":"fake-remote/t9"}'));
-        yield* withProc(
-          run({
-            name: "fix-a",
-            cwd: "/w",
-            labels: {},
-            machine: "fake-remote",
-            parent,
-            outliveParent: true,
-            notifyParent: false,
-            argv: ["pi"],
-          }),
-          fake.layer,
-        );
-        const argv = fake.calls[0]?.argv ?? [];
-        return argv.slice(argv.indexOf("fake-remote") + 1, argv.indexOf("--"));
-      });
 
     it.effect("takes the calling terminal as parent by leaving --parent out", () =>
       Effect.gen(function* () {

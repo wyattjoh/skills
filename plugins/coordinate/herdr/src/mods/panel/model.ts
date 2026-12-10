@@ -140,6 +140,7 @@ const itemNumber = (id: string): number => Number(/^i(\d+)$/.exec(id)?.[1] ?? Nu
  */
 export const sortItems = (items: readonly Item[], order: ItemOrder): Item[] => {
   const sign = order === "oldest" ? 1 : -1;
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts a fresh copy; Herdr's lib lacks ES2023.
   return [...items].sort((a, b) => {
     if (a.createdAt !== b.createdAt) return (a.createdAt < b.createdAt ? -1 : 1) * sign;
     return (itemNumber(a.id) - itemNumber(b.id) || a.id.localeCompare(b.id)) * sign;
@@ -659,6 +660,7 @@ export const parseListing = (stdout: string): string[] =>
   stdout
     .split("\0")
     .filter((name) => DOMAIN_NAME.test(name))
+    // oxlint-disable-next-line unicorn/no-array-sort -- sorts a fresh copy; Herdr's lib lacks ES2023.
     .sort((a, b) => a.localeCompare(b));
 
 /**

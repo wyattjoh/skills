@@ -101,50 +101,54 @@ describe("sendTo", () => {
   );
 });
 
+// A manager on fake-remote whose shared state lives on the home, homebase.
+const remoteConfig = (stateBackend: "files" | "herdr-doc") =>
+  resolveConfig(
+    {
+      state_dir: "/s",
+      backlog_dir: "/s/md",
+      ...(stateBackend === "herdr-doc"
+        ? { state_backend: "herdr-doc", state_home: "homebase" }
+        : {}),
+    },
+    "/c",
+  );
+
+const executed = (stdout: string, code = 0): RunOutput =>
+  ok(
+    JSON.stringify({
+      code,
+      stdout: Buffer.from(stdout).toString("base64"),
+      stderr: "",
+      timed_out: false,
+    }),
+  );
+
+const coordinatorOn = (address: string, state: string) =>
+  terminal({
+    address,
+    name: "coordinator",
+    status: { state },
+    labels: { "fleet.role": "coordinator", "fleet.domain": "ops" },
+  });
+
+// The relayed argv: hc exec's own flags, then the program run on the home.
+const relayed = (argv: readonly string[]) =>
+  argv[1] === "exec" ? [...argv.slice(0, 7), ...argv.slice(13)] : [...argv];
+
+const fleet = (machines: Array<{ name: string; state: string }>, get: string, sendCode = 0) =>
+  fakeProc(
+    (argv) => {
+      if (argv[1] === "ls") return ok(JSON.stringify({ machines, terminals: [] }));
+      if (argv[1] === "exec") return argv[14] === "get" ? executed(get) : executed("{}", sendCode);
+      if (argv[1] === "get") return ok(get);
+      return ok("{}");
+    },
+    { core: "fake-remote" },
+  );
+
 describe("sendTo through the home", () => {
-  // A manager on fake-remote whose shared state lives on the home, homebase.
-  const remoteConfig = (stateBackend: "files" | "herdr-doc") =>
-    resolveConfig(
-      {
-        state_dir: "/s",
-        backlog_dir: "/s/md",
-        ...(stateBackend === "herdr-doc"
-          ? { state_backend: "herdr-doc", state_home: "homebase" }
-          : {}),
-      },
-      "/c",
-    );
-  const executed = (stdout: string, code = 0): RunOutput =>
-    ok(
-      JSON.stringify({
-        code,
-        stdout: Buffer.from(stdout).toString("base64"),
-        stderr: "",
-        timed_out: false,
-      }),
-    );
-  const coordinatorOn = (address: string, state: string) =>
-    terminal({
-      address,
-      name: "coordinator",
-      status: { state },
-      labels: { "fleet.role": "coordinator", "fleet.domain": "ops" },
-    });
-  // The relayed argv: hc exec's own flags, then the program run on the home.
-  const relayed = (argv: readonly string[]) =>
-    argv[1] === "exec" ? [...argv.slice(0, 7), ...argv.slice(13)] : [...argv];
   const hostile = "it's $HOME `id` done\nsecond line";
-  const fleet = (machines: Array<{ name: string; state: string }>, get: string, sendCode = 0) =>
-    fakeProc(
-      (argv) => {
-        if (argv[1] === "ls") return ok(JSON.stringify({ machines, terminals: [] }));
-        if (argv[1] === "exec")
-          return argv[14] === "get" ? executed(get) : executed("{}", sendCode);
-        if (argv[1] === "get") return ok(get);
-        return ok("{}");
-      },
-      { core: "fake-remote" },
-    );
 
   it.effect("relays to a coordinator on a machine this core cannot reach, through the home", () =>
     Effect.gen(function* () {
@@ -301,6 +305,51 @@ describe("sendTo through the home", () => {
   );
 });
 
+const leasedBy = (state: string, lease: Record<string, string>) =>
+  Effect.gen(function* () {
+    const cfg = yield* config(state);
+    yield* createDocument(cfg, "app");
+    const path = join(state, "backlogs", "app.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), lease }));
+    return { cfg, path };
+  });
+
+const startFake = () =>
+  fakeProc((argv) => {
+    if (argv[1] === "ls") return ok('{"terminals":[]}');
+    if (argv[1] === "get" && argv[2] === "t9")
+      return ok(
+        terminal({
+          address: "t9",
+          labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
+        }),
+      );
+    if (argv[1] === "run") return ok('{"address":"t10"}');
+    return ok("{}");
+  });
+
+const handoffFake = (holder: Record<string, unknown> | undefined) =>
+  fakeProc((argv) => {
+    if (argv[1] === "ls") return ok('{"terminals":[]}');
+    if (argv[1] === "get" && argv[2] === "t9")
+      return ok(
+        terminal({
+          address: "t9",
+          labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
+        }),
+      );
+    if (argv[1] === "get" && argv[2] === "t3")
+      return holder === undefined
+        ? {
+            exitCode: 1,
+            stdout: "",
+            stderr: JSON.stringify({ error: { kind: "not_found", message: "no terminal t3" } }),
+          }
+        : ok(terminal({ address: "t3", ...holder }));
+    if (argv[1] === "run") return ok('{"address":"t10"}');
+    return ok("{}");
+  });
+
 describe("start", () => {
   it.effect("labels the terminal and creates the backlog document", () =>
     Effect.gen(function* () {
@@ -352,28 +401,6 @@ describe("start", () => {
     }),
   );
 
-  const leasedBy = (state: string, lease: Record<string, string>) =>
-    Effect.gen(function* () {
-      const cfg = yield* config(state);
-      yield* createDocument(cfg, "app");
-      const path = join(state, "backlogs", "app.json");
-      writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), lease }));
-      return { cfg, path };
-    });
-  const startFake = () =>
-    fakeProc((argv) => {
-      if (argv[1] === "ls") return ok('{"terminals":[]}');
-      if (argv[1] === "get" && argv[2] === "t9")
-        return ok(
-          terminal({
-            address: "t9",
-            labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
-          }),
-        );
-      if (argv[1] === "run") return ok('{"address":"t10"}');
-      return ok("{}");
-    });
-
   it.effect("refuses while another machine holds a live lease, naming it, and labels nothing", () =>
     Effect.gen(function* () {
       const state = dir();
@@ -399,27 +426,6 @@ describe("start", () => {
     }),
   );
 
-  const handoffFake = (holder: Record<string, unknown> | undefined) =>
-    fakeProc((argv) => {
-      if (argv[1] === "ls") return ok('{"terminals":[]}');
-      if (argv[1] === "get" && argv[2] === "t9")
-        return ok(
-          terminal({
-            address: "t9",
-            labels: { "fleet.role": "coordinator", "fleet.domain": "app" },
-          }),
-        );
-      if (argv[1] === "get" && argv[2] === "t3")
-        return holder === undefined
-          ? {
-              exitCode: 1,
-              stdout: "",
-              stderr: JSON.stringify({ error: { kind: "not_found", message: "no terminal t3" } }),
-            }
-          : ok(terminal({ address: "t3", ...holder }));
-      if (argv[1] === "run") return ok('{"address":"t10"}');
-      return ok("{}");
-    });
   const sameCore = { machine: "fake-core", address: "t3", expiry: "2026-11-23T12:02:00.000Z" };
 
   it.effect.each([

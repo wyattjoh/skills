@@ -11,7 +11,7 @@
   "scripts": {
     "test": "BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --bun vitest run",
     "check": "tsc --noEmit",
-    "lint": "oxlint --ignore-pattern '.claude/references/**' --ignore-pattern '.claude/worktrees/**'",
+    "lint": "oxlint --deny-warnings --ignore-pattern '.claude/references/**' --ignore-pattern '.claude/worktrees/**'",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "knip": "knip",
