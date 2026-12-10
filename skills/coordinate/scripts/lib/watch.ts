@@ -2493,7 +2493,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           passBatch = undefined;
           lastForge = clock();
         }
-        const waiting = subscriptions
+        // Under a forge pause, pending subscriptions wait, new ones included: no read starts.
+        const waiting = (clock() < forgePausedUntil ? [] : subscriptions)
           .filter(({ id }) => pendingSubscriptions.has(id) && !prJobs.has(id))
           .toSorted((a, b) => a.id.localeCompare(b.id));
         const after = waiting.findIndex(

@@ -1352,6 +1352,55 @@ describe("watch subscribed PRs", () => {
     }),
   );
 
+  it.live("defers a subscription added during a forge pause until the pause ends", () =>
+    Effect.gen(function* () {
+      const { config, documentFile } = yield* dueDomain();
+      const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+      backlog.prSubscriptions = [subscription(1)];
+      writeFileSync(documentFile, JSON.stringify(backlog));
+      let limited = true;
+      const fake = fakeProc((argv) => {
+        if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+        if (argv[0] === "gh" && argv[2] === "graphql" && limited) {
+          const added = JSON.parse(readFileSync(documentFile, "utf8"));
+          added.prSubscriptions = [1, 2].map(subscription);
+          writeFileSync(documentFile, JSON.stringify(added));
+          return { exitCode: 1, stdout: "", stderr: "gh: API rate limit exceeded (HTTP 403)" };
+        }
+        if (argv[0] === "gh" && argv[2] === "graphql") return prData(argv, { comments: 0 });
+        if (argv[0] === "gh" && argv[1] === "api") return ok("HTTP/1.1 200 OK\r\n\r\n[]");
+        throw new Error(`unexpected command: ${argv.join(" ")}`);
+      });
+      const arm = (offsetMs: number) =>
+        withProc(
+          watch(config, {
+            domain: "app",
+            intervalMs: 5,
+            forgeIntervalMs: 20,
+            maxMs: 300,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            today: () => "2026-11-12",
+            follow: true,
+            now: () => Date.now() + offsetMs,
+            emit: () => undefined,
+          }),
+          fake.layer,
+        ).pipe(Effect.timeoutOption(300));
+      const gh = () => fake.calls.filter(({ argv }) => argv[0] === "gh").length;
+      yield* arm(0);
+      // The rate-limited read is the only request while the pause lasts, though PR 2 is new.
+      expect(gh()).toBe(1);
+      limited = false;
+      yield* arm(120_000);
+      const polled = fake.calls
+        .filter(({ argv }) => argv[0] === "gh" && argv[2] === "graphql")
+        .map(({ argv }) => argv.filter((arg) => /^p\d+=/.test(arg)));
+      expect(polled.at(-1)).toContain("p1=2");
+    }),
+  );
+
   it.live(
     "delivers an unrelated one-shot event promptly, then commits a slow PR result before returning",
     () =>
