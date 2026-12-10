@@ -143,7 +143,7 @@ const sessionNote = (state: SessionState): string => {
  * and reads no ended delegate's session.
  * @returns One line of JSON.
  */
-export const domainStatusJson = Effect.fn("domainStatusJson")(function* (
+export const domainStatusValue = Effect.fn("domainStatusValue")(function* (
   config: Config,
   domain: string,
   includeEnded = true,
@@ -169,8 +169,7 @@ export const domainStatusJson = Effect.fn("domainStatusJson")(function* (
   const records = (yield* readEnded(config.stateDir)).records.filter(
     ({ record }) => record.domain === domain,
   );
-  if (!includeEnded)
-    return [JSON.stringify({ domain, delegates, endedCount: records.length }, null, 2)];
+  if (!includeEnded) return { domain, delegates, endedCount: records.length };
   const remoteRecord = yield* endedMachines(records);
   for (const { record } of records) {
     const state = yield* readSession(config.stateDir, record.session);
@@ -186,7 +185,15 @@ export const domainStatusJson = Effect.fn("domainStatusJson")(function* (
       resumes: state.resumes,
     });
   }
-  return [JSON.stringify({ domain, delegates, ended }, null, 2)];
+  return { domain, delegates, ended };
+});
+
+export const domainStatusJson = Effect.fn("domainStatusJson")(function* (
+  config: Config,
+  domain: string,
+  includeEnded = true,
+) {
+  return [JSON.stringify(yield* domainStatusValue(config, domain, includeEnded), null, 2)];
 });
 
 /**

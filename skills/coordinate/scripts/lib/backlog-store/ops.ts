@@ -443,7 +443,10 @@ const linkRetroFinding = (backlog: Backlog, id: string, source: string | undefin
  * @param input Finding id, outcome, whether it was dismissed, and the time as an ISO string.
  * @returns The next document and the closed finding.
  */
-export const addAskToFinding = (backlog: Backlog, input: ItemUpdate): OpResult<Finding> => {
+export const addAskToFinding = (
+  backlog: Backlog,
+  input: ItemAskInput & { id: string },
+): OpResult<Finding> => {
   const finding = backlog.findings.find((entry) => entry.id === input.id);
   if (!finding) return { ok: false, reason: `no finding ${input.id} in ${backlog.domain}` };
   if (finding.status !== "open")
@@ -623,48 +626,60 @@ export const promoteFinding = (
 };
 
 /**
- * The changes one `item update` applies. Unset fields, and empty lists, leave the item as it is.
- * Each `...Markdown` field is the Markdown form of the text field it names, and refused beside it.
+ * The field changes one `item update` applies. Unset fields, and empty lists, leave the item as it
+ * is. Each `...Markdown` field is the Markdown form of the text field it names, and refused beside
+ * it.
  */
-export type ItemUpdate = {
+export type ItemChangeInput = {
   id: string;
-  askId?: string | undefined;
-  appendAsk?: boolean | undefined;
-  status: ItemStatus | undefined;
-  outcome: string | undefined;
+  status?: ItemStatus | undefined;
+  outcome?: string | undefined;
   outcomeMarkdown?: string | undefined;
-  decided: string[];
-  decidedMarkdown?: string[];
-  touch: string[];
-  untouch: string[];
+  decided?: string[] | undefined;
+  decidedMarkdown?: string[] | undefined;
+  touch?: string[] | undefined;
+  untouch?: string[] | undefined;
   /** Blocker refs to add (`<id>` or `<domain>:<id>`); another domain's are checked by the caller. */
-  blockedBy?: string[];
+  blockedBy?: string[] | undefined;
   /** Blocker refs to remove. */
-  unblock?: string[];
+  unblock?: string[] | undefined;
   /** Canonical PR refs to link (see {@link Item.prs}). */
-  pr?: string[];
+  pr?: string[] | undefined;
   /** Canonical PR refs to unlink. */
-  removePr?: string[];
-  due: string | null | undefined;
-  ask: string | undefined;
+  removePr?: string[] | undefined;
+  due?: string | null | undefined;
+  now: string;
+};
+
+/** The ask an update attaches to an item or finding: the question and what frames it. */
+export type ItemAskInput = {
+  appendAsk?: boolean | undefined;
+  ask?: string | undefined;
   askMarkdown?: string | undefined;
-  context: string | undefined;
+  context?: string | undefined;
   contextMarkdown?: string | undefined;
-  options: string[];
-  optionsMarkdown?: string[];
-  rec: string | undefined;
-  why: string | undefined;
+  options?: string[] | undefined;
+  optionsMarkdown?: string[] | undefined;
+  rec?: string | undefined;
+  why?: string | undefined;
   whyMarkdown?: string | undefined;
-  answer: string | undefined;
+};
+
+/** The answer an update records against an ask, with its note and the stale-ask guard. */
+export type ItemAnswerInput = {
+  askId?: string | undefined;
+  answer?: string | undefined;
   answerMarkdown?: string | undefined;
   /** Refuse an answer if the current ask differs from the panel's displayed ask snapshot. */
   expectedAsk?: string | undefined;
-  answerSource?: "coordinator" | "user";
-  relayed?: boolean;
+  answerSource?: "coordinator" | "user" | undefined;
+  relayed?: boolean | undefined;
   note?: string | undefined;
   noteMarkdown?: string | undefined;
-  now: string;
 };
+
+/** Everything one `item update` can change: its fields, an ask and an answer. */
+export type ItemUpdate = ItemChangeInput & ItemAskInput & ItemAnswerInput;
 
 /**
  * A stable JSON representation for comparing the ask snapshot supplied by the panel.
@@ -765,7 +780,8 @@ const parseOptions = (
 /**
  * The ask an update attaches: undefined when it sets none, or why its parts do not fit together.
  */
-export const askOf = (input: ItemUpdate): Ask | undefined | string => {
+export const askOf = (input: ItemAskInput): Ask | undefined | string => {
+  const options = input.options ?? [];
   const optionsMarkdown = input.optionsMarkdown ?? [];
   const question = proseInput("ask", input.ask, input.askMarkdown, true);
   if (typeof question === "string") return question;
@@ -777,7 +793,7 @@ export const askOf = (input: ItemUpdate): Ask | undefined | string => {
       input.why,
       input.whyMarkdown,
     ].some((part) => part !== undefined);
-    return parts || input.options.length > 0 || optionsMarkdown.length > 0
+    return parts || options.length > 0 || optionsMarkdown.length > 0
       ? "--context, --option, --rec and --why need --ask"
       : undefined;
   }
@@ -785,7 +801,7 @@ export const askOf = (input: ItemUpdate): Ask | undefined | string => {
   if (typeof context === "string") return context;
   const why = proseInput("why", input.why, input.whyMarkdown, false);
   if (typeof why === "string") return why;
-  if (input.options.length > 0 && optionsMarkdown.length > 0)
+  if (options.length > 0 && optionsMarkdown.length > 0)
     return "--option and --option-md cannot be combined";
   const problem =
     (question.text === null ? undefined : oneLine("ask", question.text)) ??
@@ -795,7 +811,7 @@ export const askOf = (input: ItemUpdate): Ask | undefined | string => {
   const markdownOptions = optionsMarkdown.length > 0;
   const parsed = markdownOptions
     ? parseOptions("option-md", optionsMarkdown, true)
-    : parseOptions("option", input.options, false);
+    : parseOptions("option", options, false);
   if (typeof parsed === "string") return parsed;
   const { labels, details } = parsed;
   const optionDetails = details.some(Boolean) ? details : undefined;
@@ -897,15 +913,18 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
       return refuse("--expected-ask must be a JSON snapshot of the displayed ask");
     }
   }
+  const decided = input.decided ?? [];
   const decidedMarkdown = input.decidedMarkdown ?? [];
+  const touch = input.touch ?? [];
+  const untouch = input.untouch ?? [];
   const unchanged =
     input.status === undefined &&
     input.outcome === undefined &&
     input.outcomeMarkdown === undefined &&
-    input.decided.length === 0 &&
+    decided.length === 0 &&
     decidedMarkdown.length === 0 &&
-    input.touch.length === 0 &&
-    input.untouch.length === 0 &&
+    touch.length === 0 &&
+    untouch.length === 0 &&
     (input.blockedBy ?? []).length === 0 &&
     (input.unblock ?? []).length === 0 &&
     (input.pr ?? []).length === 0 &&
@@ -915,7 +934,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
     input.askMarkdown === undefined &&
     input.context === undefined &&
     input.contextMarkdown === undefined &&
-    input.options.length === 0 &&
+    (input.options ?? []).length === 0 &&
     (input.optionsMarkdown ?? []).length === 0 &&
     input.rec === undefined &&
     input.why === undefined &&
@@ -927,10 +946,10 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
     input.noteMarkdown === undefined;
   if (unchanged) return refuse(`nothing to update on ${input.id}`);
   const problem =
-    firstProblem("decided", input.decided) ??
+    firstProblem("decided", decided) ??
     (decidedMarkdown.some((entry) => entry.trim() === "") ? "--decided-md is empty" : undefined) ??
-    firstProblem("touch", input.touch) ??
-    firstProblem("untouch", input.untouch);
+    firstProblem("touch", touch) ??
+    firstProblem("untouch", untouch);
   if (problem) return refuse(problem);
   const rawAsk = askOf(input);
   if (typeof rawAsk === "string") return refuse(rawAsk);
@@ -986,11 +1005,11 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
       return refuse("a Discuss answer must keep status waiting-user");
   }
   const touches = [...found.touches];
-  for (const path of input.untouch.map((entry) => entry.trim())) {
+  for (const path of untouch.map((entry) => entry.trim())) {
     if (!touches.includes(path)) return refuse(`${input.id} does not touch ${path}`);
     touches.splice(touches.indexOf(path), 1);
   }
-  for (const path of input.touch.map((entry) => entry.trim()))
+  for (const path of touch.map((entry) => entry.trim()))
     if (!touches.includes(path)) touches.push(path);
   const blockedBy = nextBlockers(backlog, found, input.blockedBy ?? [], input.unblock ?? []);
   if (typeof blockedBy === "string") return refuse(blockedBy);
@@ -1088,7 +1107,7 @@ export const updateItem = (backlog: Backlog, input: ItemUpdate): OpResult<Item> 
             },
           ]
         : []),
-      ...input.decided.map((text) => ({ text: text.trim(), at })),
+      ...decided.map((text) => ({ text: text.trim(), at })),
       ...decidedMarkdown.map((markdown) => ({ markdown: trimMarkdown(markdown), at })),
     ],
   };

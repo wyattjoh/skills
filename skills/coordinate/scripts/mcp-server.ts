@@ -5,23 +5,23 @@ import { ConfigProvider, Effect, Layer } from "effect";
 import { z } from "zod";
 import {
   askPrompt,
-  backlogView,
-  findingAdd,
-  findingAnswer,
-  findingAsk,
-  findingClose,
-  findingPromote,
-  focusSet,
-  itemAdd,
-  itemClose,
-  itemUpdate,
-  policyLs,
-  retroClose,
-  retroList,
+  backlogViewValue,
+  findingAddValue,
+  findingAnswerValue,
+  findingAskValue,
+  findingCloseValue,
+  findingPromoteValue,
+  focusSetValue,
+  itemAddValue,
+  itemCloseValue,
+  itemUpdateValue,
+  policyList,
+  retroCloseValue,
+  retroListValue,
 } from "./lib/backlog-doc.ts";
-import { recordKindFromId } from "./lib/backlog-store/ops.ts";
-import { policyView } from "./lib/backlog-view.ts";
-import type { Policy } from "./lib/backlog-store/schema.ts";
+import { recordKindFromId, type ItemAskInput } from "./lib/backlog-store/ops.ts";
+import type { Ask } from "./lib/backlog-store/schema.ts";
+import { policyView, retroView } from "./lib/backlog-view.ts";
 import { loadConfig, type Config } from "./lib/config.ts";
 import { ITEM_STATUSES } from "./lib/backlog-store/schema.ts";
 import {
@@ -34,7 +34,7 @@ import {
   resolveDomain,
   Refused,
 } from "./lib/fleet.ts";
-import { domainStatusJson } from "./lib/status.ts";
+import { domainStatusValue } from "./lib/status.ts";
 import { renameCoordinatorTab } from "./lib/tab-title.ts";
 import { updateWaitingIndicatorBestEffort } from "./lib/waiting-indicator.ts";
 import { envProvider, terminalId } from "./lib/cli-runtime.ts";
@@ -254,12 +254,8 @@ const retroCloseInput = z.object({
 
 type JsonObject = Record<string, unknown>;
 
-const parseJsonObject = (lines: readonly string[]): JsonObject => {
-  const parsed: unknown = JSON.parse(lines[0] ?? "null");
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
-    throw new Error("coordinate operation did not return a JSON object");
-  return parsed as JsonObject;
-};
+/** What item_ask reads from the record it asked on: an item or a finding. */
+type AskedRecord = { id: string; status: string; asks?: readonly Ask[] | undefined };
 
 const jsonResult = (value: JsonObject) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
@@ -308,9 +304,9 @@ const none = (list: readonly unknown[] | undefined): boolean =>
  * @returns The server.
  */
 export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime): McpServer => {
-  const runJsonLines = (
-    operation: (config: Config) => Effect.Effect<readonly string[], unknown, Proc | HerdrDocs>,
-  ): Promise<JsonObject> => run(runtime, operation).then(parseJsonObject);
+  const runValue = (
+    operation: (config: Config) => Effect.Effect<JsonObject, unknown, Proc | HerdrDocs>,
+  ): Promise<JsonObject> => run(runtime, operation);
   const server = new McpServer({ name: "coordinate", version: COORDINATE_VERSION });
   const read = { readOnlyHint: true, openWorldHint: false };
   const write = { readOnlyHint: false, openWorldHint: false };
@@ -326,9 +322,9 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
     },
     async ({ domain, id, done, verbose, policies }) =>
       jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(resolveDomain(domain), (resolved) =>
-            backlogView(config, resolved, {
+            backlogViewValue(config, resolved, {
               id,
               done: done ?? false,
               verbose: verbose ?? false,
@@ -349,14 +345,12 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
     },
     async ({ domain }) =>
       jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(resolveDomain(domain), (resolved) =>
-            Effect.map(policyLs(config, resolved, true), (lines) => [
-              JSON.stringify({
-                domain: resolved,
-                policies: (JSON.parse(lines[0] ?? "[]") as Policy[]).map(policyView),
-              }),
-            ]),
+            Effect.map(policyList(config, resolved), (policies) => ({
+              domain: resolved,
+              policies: policies.map(policyView),
+            })),
           ),
         ),
       ),
@@ -373,9 +367,9 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
     },
     async ({ domain, ended }) =>
       jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(resolveDomain(domain), (resolved) =>
-            domainStatusJson(config, resolved, ended ?? false),
+            domainStatusValue(config, resolved, ended ?? false),
           ),
         ),
       ),
@@ -391,9 +385,9 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
     },
     async ({ domain, title, pr }) =>
       jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(coordinatorDomain(domain), (checkedDomain) =>
-            itemAdd(config, checkedDomain, { title, prs: pr ?? [], json: true, now: now() }),
+            itemAddValue(config, checkedDomain, { title, prs: pr ?? [], now: now() }),
           ),
         ),
       ),
@@ -433,32 +427,23 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
         throw new Refused({ message: "pass at least one item update field" });
       const statusOnly = status !== undefined && listsEmpty && due === undefined;
       return jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(
             statusOnly ? statusDomain(domain, status) : coordinatorDomain(domain),
             (checkedDomain) =>
               Effect.tap(
-                itemUpdate(config, checkedDomain, {
+                itemUpdateValue(config, checkedDomain, {
                   id,
                   status,
-                  outcome: undefined,
-                  decided: [],
-                  decidedMarkdown: decisionsMarkdown ?? [],
-                  touch: touch ?? [],
-                  untouch: untouch ?? [],
-                  blockedBy: blockedBy ?? [],
-                  unblock: unblock ?? [],
-                  pr: pr ?? [],
-                  removePr: removePr ?? [],
+                  decidedMarkdown: decisionsMarkdown,
+                  touch,
+                  untouch,
+                  blockedBy,
+                  unblock,
+                  pr,
+                  removePr,
                   due,
-                  ask: undefined,
-                  context: undefined,
-                  options: [],
-                  rec: undefined,
-                  why: undefined,
-                  answer: undefined,
                   now: now(),
-                  json: true,
                 }),
                 () => updateWaitingIndicatorBestEffort(config, checkedDomain),
               ),
@@ -485,60 +470,51 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
       options,
       recommendation,
       whyMarkdown,
-    }) =>
-      jsonResult(
-        await runJsonLines((config) =>
+    }) => {
+      const askInput: ItemAskInput = {
+        askMarkdown: questionMarkdown,
+        contextMarkdown,
+        optionsMarkdown: (options ?? []).map(({ label, detailMarkdown }) =>
+          detailMarkdown === undefined || detailMarkdown === ""
+            ? label
+            : `${label} :: ${detailMarkdown}`,
+        ),
+        rec: recommendation,
+        whyMarkdown,
+        appendAsk: true,
+      };
+      return jsonResult(
+        await runValue((config) =>
           Effect.flatMap(answerDomain(domain), (checkedDomain) =>
             Effect.map(
-              (isFinding(id) ? findingAsk : itemUpdate)(config, checkedDomain, {
-                id,
-                status: isFinding(id) ? undefined : "waiting-user",
-                outcome: undefined,
-                decided: [],
-                touch: [],
-                untouch: [],
-                due: undefined,
-                ask: undefined,
-                context: undefined,
-                contextMarkdown,
-                options: [],
-                optionsMarkdown: (options ?? []).map(({ label, detailMarkdown }) =>
-                  detailMarkdown === undefined || detailMarkdown === ""
-                    ? label
-                    : `${label} :: ${detailMarkdown}`,
-                ),
-                rec: recommendation,
-                why: undefined,
-                whyMarkdown,
-                answer: undefined,
-                note: undefined,
-                now: now(),
-                json: true,
-                askMarkdown: questionMarkdown,
-                appendAsk: true,
-                blockedBy: [],
-                unblock: [],
-              }),
-              (lines) => {
-                const item = JSON.parse(lines[0] ?? "{}") as {
-                  id: string;
-                  status: string;
-                  asks?: Parameters<typeof askPrompt>[1][];
+              isFinding(id)
+                ? Effect.map(
+                    findingAskValue(config, checkedDomain, { id, ...askInput }),
+                    (finding): AskedRecord => finding,
+                  )
+                : Effect.map(
+                    itemUpdateValue(config, checkedDomain, {
+                      id,
+                      status: "waiting-user",
+                      ...askInput,
+                      now: now(),
+                    }),
+                    (item): AskedRecord => item,
+                  ),
+              (record) => {
+                const ask = record.asks?.at(-1);
+                return {
+                  id: record.id,
+                  status: record.status,
+                  ask,
+                  prompt: askPrompt(record.id, ask).join("\n"),
                 };
-                const ask = item.asks?.at(-1);
-                return [
-                  JSON.stringify({
-                    id: item.id,
-                    status: item.status,
-                    ask,
-                    prompt: askPrompt(item.id, ask).join("\n"),
-                  }),
-                ];
               },
             ),
           ),
         ),
-      ),
+      );
+    },
   );
 
   server.registerTool(
@@ -559,16 +535,15 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
           });
         if (askId === undefined) throw new Refused({ message: "a finding answer needs askId" });
         return jsonResult(
-          await runJsonLines((config) =>
+          await runValue((config) =>
             Effect.flatMap(answerRoute(domain, via), ({ domain: checkedDomain, relayed }) =>
-              findingAnswer(config, checkedDomain, {
+              findingAnswerValue(config, checkedDomain, {
                 id,
                 askId,
                 expectedAsk,
                 answer,
                 relayed,
                 now: now(),
-                json: true,
               }),
             ),
           ),
@@ -577,23 +552,12 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
       if ((answer !== undefined) === (answerMarkdown !== undefined))
         throw new Refused({ message: "pass exactly one of answer or answerMarkdown" });
       return jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(answerRoute(domain, via), ({ domain: checkedDomain, relayed }) =>
             Effect.tap(
-              itemUpdate(config, checkedDomain, {
+              itemUpdateValue(config, checkedDomain, {
                 id,
                 askId,
-                status: undefined,
-                outcome: undefined,
-                decided: [],
-                touch: [],
-                untouch: [],
-                due: undefined,
-                ask: undefined,
-                context: undefined,
-                options: [],
-                rec: undefined,
-                why: undefined,
                 answer,
                 answerMarkdown,
                 expectedAsk,
@@ -601,7 +565,6 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
                 relayed,
                 noteMarkdown,
                 now: now(),
-                json: true,
               }),
               () => updateWaitingIndicatorBestEffort(config, checkedDomain),
             ),
@@ -621,14 +584,13 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
     },
     async ({ domain, id, outcomeMarkdown, dismissed }) =>
       jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(answerDomain(domain), (checkedDomain) =>
-            itemClose(config, checkedDomain, {
+            itemCloseValue(config, checkedDomain, {
               id,
               outcome: "",
               outcomeMarkdown,
               dismissed: dismissed ?? false,
-              json: true,
               now: now(),
             }),
           ),
@@ -647,9 +609,9 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
     },
     async ({ domain, title, kind, detailMarkdown, path, from, source }) =>
       jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(domainOfCaller(domain), (checkedDomain) =>
-            findingAdd(config, checkedDomain, {
+            findingAddValue(config, checkedDomain, {
               title,
               kind,
               detail: undefined,
@@ -657,7 +619,6 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
               path,
               from,
               source,
-              json: true,
               now: now(),
             }),
           ),
@@ -675,14 +636,13 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
     },
     async ({ domain, id, outcomeMarkdown, dismissed }) =>
       jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(answerDomain(domain), (checkedDomain) =>
-            findingClose(config, checkedDomain, {
+            findingCloseValue(config, checkedDomain, {
               id,
               outcome: "",
               outcomeMarkdown,
               dismissed: dismissed ?? false,
-              json: true,
               now: now(),
             }),
           ),
@@ -701,9 +661,9 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
     },
     async ({ domain, id, title }) =>
       jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(answerDomain(domain), (checkedDomain) =>
-            findingPromote(config, checkedDomain, { id, title, json: true, now: now() }),
+            findingPromoteValue(config, checkedDomain, { id, title, now: now() }),
           ),
         ),
       ),
@@ -720,14 +680,12 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
     },
     async ({ domain, done }) =>
       jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(resolveDomain(domain), (resolved) =>
-            Effect.map(
-              retroList(config, resolved, { done: done ?? false, json: true }),
-              (lines) => [
-                JSON.stringify({ domain: resolved, retros: JSON.parse(lines[0] ?? "[]") }),
-              ],
-            ),
+            Effect.map(retroListValue(config, resolved, { done: done ?? false }), (retros) => ({
+              domain: resolved,
+              retros: retros.map(retroView),
+            })),
           ),
         ),
       ),
@@ -744,18 +702,19 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
     },
     async ({ domain, id, outcomeMarkdown, dismissed, wiki }) =>
       jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.gen(function* () {
             const checkedDomain = yield* answerDomain(domain);
             if (wiki !== undefined) yield* citedPage(config, checkedDomain, wiki);
-            return yield* retroClose(config, checkedDomain, {
-              id,
-              outcomeMarkdown,
-              dismissed: dismissed ?? false,
-              wiki,
-              json: true,
-              now: now(),
-            });
+            return retroView(
+              yield* retroCloseValue(config, checkedDomain, {
+                id,
+                outcomeMarkdown,
+                dismissed: dismissed ?? false,
+                wiki,
+                now: now(),
+              }),
+            );
           }),
         ),
       ),
@@ -774,15 +733,15 @@ export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime):
       if ((focusMarkdown !== undefined) === (clear === true))
         throw new Refused({ message: "pass exactly one of focusMarkdown or clear" });
       return jsonResult(
-        await runJsonLines((config) =>
+        await runValue((config) =>
           Effect.flatMap(Effect.zip(answerDomain(domain), terminalId), ([checkedDomain, self]) =>
-            focusSet(config, checkedDomain, {
+            focusSetValue(config, checkedDomain, {
               focus: null,
               markdown: focusMarkdown,
-              json: true,
               // Recorded as the user's edit only outside every Herdr terminal, as the CLI does.
               editedAt: self ? undefined : now(),
             }).pipe(
+              Effect.map((focus) => ({ focus })),
               Effect.tap(() =>
                 renameCoordinatorTab(checkedDomain, focusMarkdown ?? null).pipe(Effect.ignore),
               ),

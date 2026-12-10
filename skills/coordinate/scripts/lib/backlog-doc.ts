@@ -29,6 +29,7 @@ import {
   emptyBacklog,
   fileDelegate,
   idleDelegated,
+  type ItemAskInput,
   type ItemUpdate,
   matchingPrSubscriptions,
   type OpResult,
@@ -649,25 +650,52 @@ export const showBacklog = Effect.fn("showBacklog")(function* (
  * @param format Markdown for one record, otherwise the JSON agent view.
  * @returns The rendered view; refused when `id` names no record.
  */
+const backlogSource = Effect.fn("backlogSource")(function* (
+  config: Config,
+  domain: string,
+  options: BacklogViewOptions,
+) {
+  const { backlog } = yield* readDocument(config, domain);
+  return options.done &&
+    (options.id === undefined || findBacklogRecord(backlog, options.id) === undefined)
+    ? yield* withArchivedItems(config, backlog)
+    : backlog;
+});
+
+const shapedView = (source: Backlog, options: BacklogViewOptions) => {
+  const shaped = shapeBacklog(source, options);
+  return typeof shaped === "string" ? new Refused({ message: shaped }) : shaped;
+};
+
+/**
+ * The backlog shaped for an agent, as a value.
+ * @param config Config.
+ * @param domain Domain.
+ * @param options What to include.
+ * @returns The shaped view; refused when `id` names no record.
+ */
+export const backlogViewValue = Effect.fn("backlogViewValue")(function* (
+  config: Config,
+  domain: string,
+  options: BacklogViewOptions,
+) {
+  const shaped = shapedView(yield* backlogSource(config, domain, options), options);
+  return shaped instanceof Refused ? yield* shaped : shaped;
+});
+
 export const backlogView = Effect.fn("backlogView")(function* (
   config: Config,
   domain: string,
   options: BacklogViewOptions,
   format: "json" | "markdown" = "json",
 ) {
-  const { backlog } = yield* readDocument(config, domain);
-  const source =
-    options.done &&
-    (options.id === undefined || findBacklogRecord(backlog, options.id) === undefined)
-      ? yield* withArchivedItems(config, backlog)
-      : backlog;
+  const source = yield* backlogSource(config, domain, options);
   if (format === "markdown" && options.id !== undefined) {
     const record = findBacklogRecord(source, options.id);
     if (record !== undefined) return [renderBacklogRecord(record, source)];
   }
-  const shaped = shapeBacklog(source, options);
-  if (typeof shaped === "string") return yield* new Refused({ message: shaped });
-  return [JSON.stringify(shaped)];
+  const shaped = shapedView(source, options);
+  return shaped instanceof Refused ? yield* shaped : [JSON.stringify(shaped)];
 });
 
 /**
@@ -729,7 +757,7 @@ const checkForeignBlockers = Effect.fn("checkForeignBlockers")(function* (
  * @param input Title, touched repos, optional due date, `--json`, and the time.
  * @returns Lines to print.
  */
-export const itemAdd = Effect.fn("itemAdd")(function* (
+export const itemAddValue = Effect.fn("itemAddValue")(function* (
   config: Config,
   domain: string,
   input: {
@@ -737,17 +765,24 @@ export const itemAdd = Effect.fn("itemAdd")(function* (
     touch?: readonly string[];
     due?: string | undefined;
     prs?: readonly string[];
-    json: boolean;
     now: string;
   },
 ) {
   const prs = yield* canonicalPrRefs(config, "pr", input.prs ?? []);
-  const item = yield* changeWithPrLinks(
+  return yield* changeWithPrLinks(
     config,
     domain,
     (backlog) => addItem(backlog, { ...input, prs }),
     prs,
   );
+});
+
+export const itemAdd = Effect.fn("itemAdd")(function* (
+  config: Config,
+  domain: string,
+  input: Parameters<typeof itemAddValue>[2] & { json: boolean },
+) {
+  const item = yield* itemAddValue(config, domain, input);
   return input.json ? json(item) : [`added ${item.id}: ${item.title}`];
 });
 
@@ -758,7 +793,7 @@ export const itemAdd = Effect.fn("itemAdd")(function* (
  * @param input Item id, outcome, `--dismissed`, `--json`, and the time.
  * @returns Lines to print.
  */
-export const itemClose = Effect.fn("itemClose")(function* (
+export const itemCloseValue = Effect.fn("itemCloseValue")(function* (
   config: Config,
   domain: string,
   input: {
@@ -766,11 +801,10 @@ export const itemClose = Effect.fn("itemClose")(function* (
     outcome: string;
     outcomeMarkdown?: string | undefined;
     dismissed: boolean;
-    json: boolean;
     now: string;
   },
 ) {
-  const item = yield* changeWithPrLinks(config, domain, (backlog) =>
+  return yield* changeWithPrLinks(config, domain, (backlog) =>
     closeItem(backlog, {
       id: input.id,
       outcome: input.outcome,
@@ -779,6 +813,14 @@ export const itemClose = Effect.fn("itemClose")(function* (
       now: input.now,
     }),
   );
+});
+
+export const itemClose = Effect.fn("itemClose")(function* (
+  config: Config,
+  domain: string,
+  input: Parameters<typeof itemCloseValue>[2] & { json: boolean },
+) {
+  const item = yield* itemCloseValue(config, domain, input);
   return input.json
     ? json(item)
     : [`${item.status} ${item.id}: ${proseSource(item.outcome, item.outcomeMarkdown)}`];
@@ -915,7 +957,7 @@ export const editsClear = Effect.fn("editsClear")(function* (
  * @param input Kind, title, detail, path, source item and source reference, and `--json`.
  * @returns Lines to print.
  */
-export const findingAdd = Effect.fn("findingAdd")(function* (
+export const findingAddValue = Effect.fn("findingAddValue")(function* (
   config: Config,
   domain: string,
   input: {
@@ -926,7 +968,6 @@ export const findingAdd = Effect.fn("findingAdd")(function* (
     path: string | undefined;
     from: string | undefined;
     source: string | undefined;
-    json: boolean;
     now: string | undefined;
   },
 ) {
@@ -940,7 +981,7 @@ export const findingAdd = Effect.fn("findingAdd")(function* (
       ? undefined
       : findingDetailProblem(input.detailMarkdown);
   if (detailProblem !== undefined) return yield* new Refused({ message: detailProblem });
-  const finding = yield* change(config, domain, (backlog) =>
+  return yield* change(config, domain, (backlog) =>
     addFinding(backlog, {
       kind: input.kind,
       title: input.title,
@@ -952,6 +993,14 @@ export const findingAdd = Effect.fn("findingAdd")(function* (
       now: input.now,
     }),
   );
+});
+
+export const findingAdd = Effect.fn("findingAdd")(function* (
+  config: Config,
+  domain: string,
+  input: Parameters<typeof findingAddValue>[2] & { json: boolean },
+) {
+  const finding = yield* findingAddValue(config, domain, input);
   return input.json ? json(finding) : [`added ${finding.id}: ${finding.title}`];
 });
 
@@ -962,17 +1011,25 @@ export const findingAdd = Effect.fn("findingAdd")(function* (
  * @param input Finding id, outcome, `--dismissed`, `--json`, and the time.
  * @returns Lines to print.
  */
+export const findingAskValue = Effect.fn("findingAskValue")(function* (
+  config: Config,
+  domain: string,
+  input: ItemAskInput & { id: string },
+) {
+  return yield* change(config, domain, (backlog) => addAskToFinding(backlog, input));
+});
+
 export const findingAsk = Effect.fn("findingAsk")(function* (
   config: Config,
   domain: string,
-  input: ItemUpdate & { json: boolean },
+  input: ItemAskInput & { id: string; json: boolean },
 ) {
-  const finding = yield* change(config, domain, (backlog) => addAskToFinding(backlog, input));
+  const finding = yield* findingAskValue(config, domain, input);
   const ask = finding.asks?.at(-1);
   return input.json ? json(finding) : askPrompt(finding.id, ask);
 });
 
-export const findingAnswer = Effect.fn("findingAnswer")(function* (
+export const findingAnswerValue = Effect.fn("findingAnswerValue")(function* (
   config: Config,
   domain: string,
   input: {
@@ -982,17 +1039,24 @@ export const findingAnswer = Effect.fn("findingAnswer")(function* (
     answer: string;
     relayed?: boolean;
     now: string;
-    json: boolean;
   },
 ) {
-  const finding = yield* change(config, domain, (backlog) => answerFinding(backlog, input));
+  return yield* change(config, domain, (backlog) => answerFinding(backlog, input));
+});
+
+export const findingAnswer = Effect.fn("findingAnswer")(function* (
+  config: Config,
+  domain: string,
+  input: Parameters<typeof findingAnswerValue>[2] & { json: boolean },
+) {
+  const finding = yield* findingAnswerValue(config, domain, input);
   if (input.json) return json(finding);
   const verb =
     discussionNoteFromAnswer(input.answer) === undefined ? "answered" : "discussion requested for";
   return [`${verb} ${input.askId} on ${finding.id}: ${input.answer}`];
 });
 
-export const findingClose = Effect.fn("findingClose")(function* (
+export const findingCloseValue = Effect.fn("findingCloseValue")(function* (
   config: Config,
   domain: string,
   input: {
@@ -1000,11 +1064,10 @@ export const findingClose = Effect.fn("findingClose")(function* (
     outcome: string;
     outcomeMarkdown?: string | undefined;
     dismissed: boolean;
-    json: boolean;
     now: string;
   },
 ) {
-  const finding = yield* change(config, domain, (backlog) =>
+  return yield* change(config, domain, (backlog) =>
     closeFinding(backlog, {
       id: input.id,
       outcome: input.outcome,
@@ -1013,6 +1076,14 @@ export const findingClose = Effect.fn("findingClose")(function* (
       now: input.now,
     }),
   );
+});
+
+export const findingClose = Effect.fn("findingClose")(function* (
+  config: Config,
+  domain: string,
+  input: Parameters<typeof findingCloseValue>[2] & { json: boolean },
+) {
+  const finding = yield* findingCloseValue(config, domain, input);
   return input.json
     ? json(finding)
     : [`${finding.status} ${finding.id}: ${proseSource(finding.outcome, finding.outcomeMarkdown)}`];
@@ -1026,14 +1097,22 @@ export const findingClose = Effect.fn("findingClose")(function* (
  * @param input Finding id, optional title override, `--json`, and the time.
  * @returns Lines to print.
  */
+export const findingPromoteValue = Effect.fn("findingPromoteValue")(function* (
+  config: Config,
+  domain: string,
+  input: { id: string; title: string | undefined; now: string },
+) {
+  return yield* change(config, domain, (backlog) =>
+    promoteFinding(backlog, { id: input.id, title: input.title, now: input.now }),
+  );
+});
+
 export const findingPromote = Effect.fn("findingPromote")(function* (
   config: Config,
   domain: string,
-  input: { id: string; title: string | undefined; json: boolean; now: string },
+  input: Parameters<typeof findingPromoteValue>[2] & { json: boolean },
 ) {
-  const promoted = yield* change(config, domain, (backlog) =>
-    promoteFinding(backlog, { id: input.id, title: input.title, now: input.now }),
-  );
+  const promoted = yield* findingPromoteValue(config, domain, input);
   return input.json
     ? json(promoted)
     : [`promoted ${promoted.finding.id} to ${promoted.item.id}: ${promoted.item.title}`];
@@ -1068,20 +1147,28 @@ export const askPrompt = (recordId: string, ask: Ask | undefined): string[] => {
  * @param input The changes, `--json`, and the time.
  * @returns Lines to print.
  */
-export const itemUpdate = Effect.fn("itemUpdate")(function* (
+export const itemUpdateValue = Effect.fn("itemUpdateValue")(function* (
   config: Config,
   domain: string,
-  input: ItemUpdate & { json: boolean; prompt?: boolean },
+  input: ItemUpdate,
 ) {
   yield* checkForeignBlockers(config, domain, input.blockedBy ?? []);
   const pr = yield* canonicalPrRefs(config, "pr", input.pr ?? []);
   const removePr = yield* canonicalPrRefs(config, "remove-pr", input.removePr ?? []);
-  const item = yield* changeWithPrLinks(
+  return yield* changeWithPrLinks(
     config,
     domain,
     (backlog) => updateItem(backlog, { ...input, pr, removePr }),
     pr,
   );
+});
+
+export const itemUpdate = Effect.fn("itemUpdate")(function* (
+  config: Config,
+  domain: string,
+  input: ItemUpdate & { json: boolean; prompt?: boolean },
+) {
+  const item = yield* itemUpdateValue(config, domain, input);
   return input.json
     ? json(item)
     : input.prompt === true
@@ -1310,17 +1397,22 @@ export const checkoutRm = Effect.fn("checkoutRm")(function* (
  * @param asJson Print the policies as JSON.
  * @returns Lines to print.
  */
+export const policyList = Effect.fn("policyList")(function* (config: Config, domain: string) {
+  const { backlog } = yield* readDocument(config, domain);
+  return backlog.policies;
+});
+
 export const policyLs = Effect.fn("policyLs")(function* (
   config: Config,
   domain: string,
   asJson: boolean,
 ) {
-  const { backlog } = yield* readDocument(config, domain);
+  const policies = yield* policyList(config, domain);
   return asJson
-    ? json(backlog.policies)
-    : backlog.policies.length === 0
+    ? json(policies)
+    : policies.length === 0
       ? ["(none)"]
-      : backlog.policies.map(
+      : policies.map(
           (policy) => `${policy.id} ${policy.at}: ${policyBodyOf(policy)}${policyCitation(policy)}`,
         );
 });
@@ -1434,17 +1526,16 @@ export const policyReplace = Effect.fn("policyReplace")(function* (
  * @param input Focus line or null, `--json`.
  * @returns Lines to print.
  */
-export const focusSet = Effect.fn("focusSet")(function* (
+export const focusSetValue = Effect.fn("focusSetValue")(function* (
   config: Config,
   domain: string,
   input: {
     focus: string | null;
     markdown?: string | undefined;
-    json: boolean;
     editedAt?: string | undefined;
   },
 ) {
-  const focus = yield* change(config, domain, (backlog) =>
+  return yield* change(config, domain, (backlog) =>
     withEdit(
       setFocus(backlog, { focus: input.focus, markdown: input.markdown }),
       input.editedAt,
@@ -1456,6 +1547,14 @@ export const focusSet = Effect.fn("focusSet")(function* (
       }),
     ),
   );
+});
+
+export const focusSet = Effect.fn("focusSet")(function* (
+  config: Config,
+  domain: string,
+  input: Parameters<typeof focusSetValue>[2] & { json: boolean },
+) {
+  const focus = yield* focusSetValue(config, domain, input);
   if (input.json) return json({ focus });
   return [focus === null ? "focus cleared" : `focus: ${focus}`];
 });
@@ -1612,13 +1711,21 @@ export const retroEnded = Effect.fn("retroEnded")(function* (
  * @param input `--done` and `--json`.
  * @returns Lines to print.
  */
+export const retroListValue = Effect.fn("retroListValue")(function* (
+  config: Config,
+  domain: string,
+  input: { done: boolean },
+) {
+  const { backlog } = yield* readDocument(config, domain);
+  return (backlog.retros ?? []).filter((retro) => input.done || retro.status === "running");
+});
+
 export const retroList = Effect.fn("retroList")(function* (
   config: Config,
   domain: string,
   input: { done: boolean; json: boolean },
 ) {
-  const { backlog } = yield* readDocument(config, domain);
-  const retros = (backlog.retros ?? []).filter((retro) => input.done || retro.status === "running");
+  const retros = yield* retroListValue(config, domain, input);
   if (input.json) return json(retros.map(retroView));
   return retros.length === 0 ? ["(none)"] : retros.map(retroLine);
 });
@@ -1650,7 +1757,7 @@ export const retroShow = Effect.fn("retroShow")(function* (
  * @param input Retro id, outcome Markdown, `--dismissed`, `--wiki`, `--json`, and the time.
  * @returns Lines to print.
  */
-export const retroClose = Effect.fn("retroClose")(function* (
+export const retroCloseValue = Effect.fn("retroCloseValue")(function* (
   config: Config,
   domain: string,
   input: {
@@ -1658,11 +1765,10 @@ export const retroClose = Effect.fn("retroClose")(function* (
     outcomeMarkdown: string;
     dismissed: boolean;
     wiki: string | undefined;
-    json: boolean;
     now: string;
   },
 ) {
-  const retro = yield* change(config, domain, (backlog) =>
+  return yield* change(config, domain, (backlog) =>
     closeRetro(backlog, {
       id: input.id,
       outcomeMarkdown: input.outcomeMarkdown,
@@ -1671,6 +1777,14 @@ export const retroClose = Effect.fn("retroClose")(function* (
       now: input.now,
     }),
   );
+});
+
+export const retroClose = Effect.fn("retroClose")(function* (
+  config: Config,
+  domain: string,
+  input: Parameters<typeof retroCloseValue>[2] & { json: boolean },
+) {
+  const retro = yield* retroCloseValue(config, domain, input);
   return input.json
     ? json(retroView(retro))
     : [`${retro.status} ${retro.id}: ${retro.outcomeMarkdown ?? ""}`];
