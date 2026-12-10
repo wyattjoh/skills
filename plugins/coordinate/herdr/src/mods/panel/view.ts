@@ -119,6 +119,8 @@ import {
   idLinkTarget,
   isWebUrl,
   itemPrLinks,
+  prRefMarkdown,
+  prRefUrl,
   type PrStatus,
   promotedItemId,
   rankedOptions,
@@ -2064,10 +2066,31 @@ const blockerFacts = (t: Theme, item: Item, model: PanelModel): Element[] => {
 };
 
 // Pull requests lists each linked PR, one per row; it shows only when the item links any.
-const prFacts = (t: Theme, item: Item): Element[] =>
-  item.prs === undefined || item.prs.length === 0
-    ? []
-    : [fact(t, "fact-prs", "Pull requests", item.prs)];
+// Each ref is a link that opens the PR in the browser.
+const prFacts = (t: Theme, item: Item, model: PanelModel): Element[] => {
+  const { prs } = item;
+  if (prs === undefined || prs.length === 0) return [];
+  const backlog = model.doc.kind === "loaded" ? model.doc.backlog : undefined;
+  return [
+    fact(
+      t,
+      "fact-prs",
+      "Pull requests",
+      prs.map((ref, index) =>
+        linkedMarkdown(
+          `fact-prs-${index}`,
+          prRefMarkdown(
+            ref,
+            backlog === undefined ? undefined : prRefUrl(backlog, ref, model.prStatuses),
+          ),
+          model.links,
+        )
+          .text_size(TEXT.body)
+          .text_color(t.foreground),
+      ),
+    ),
+  ];
+};
 
 const detailScreen = (t: Theme, item: Item, model: PanelModel): Element =>
   v_flex()
@@ -2116,7 +2139,7 @@ const detailScreen = (t: Theme, item: Item, model: PanelModel): Element =>
           : []),
         fact(t, "fact-created", "Created", [item.createdAt.slice(0, 10)]),
         ...blockerFacts(t, item, model),
-        ...prFacts(t, item),
+        ...prFacts(t, item, model),
         ...(item.startRequested === undefined
           ? []
           : [fact(t, "fact-start", "Start requested", [item.startRequested.at.slice(0, 10)])]),
@@ -3067,6 +3090,7 @@ const retrosPage = (t: Theme, backlog: Backlog, model: PanelModel): Element => {
 
 const subscriptionRow = (
   t: Theme,
+  backlog: Backlog,
   row: SubscriptionRow,
   model: PanelModel,
   first: boolean,
@@ -3076,7 +3100,19 @@ const subscriptionRow = (
     .child(
       h_flex()
         .gap(CARD.rowGap)
-        .child(div().flex_none().child(row.pr))
+        .child(
+          div()
+            .flex_none()
+            .child(
+              linkedMarkdown(
+                `subscription-pr-${row.pr}`,
+                prRefMarkdown(row.pr, prRefUrl(backlog, row.pr, model.prStatuses)),
+                model.links,
+              )
+                .text_size(TEXT.body)
+                .text_color(t.foreground),
+            ),
+        )
         .child(rowNote(t, row.linked ? "Linked" : "Manual")),
     )
     .child(
@@ -3102,7 +3138,7 @@ const subscriptionsPage = (t: Theme, backlog: Backlog, model: PanelModel): Eleme
       rows.length === 0
         ? [emptyRow(t, "subscriptions-empty", "None")]
         : pagedRows(t, "subscriptions", rows, model, ROW.list, (row, index) =>
-            subscriptionRow(t, row, model, index === 0),
+            subscriptionRow(t, backlog, row, model, index === 0),
           ),
     ),
   );

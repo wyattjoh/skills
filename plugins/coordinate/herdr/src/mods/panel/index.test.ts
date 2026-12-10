@@ -7833,13 +7833,36 @@ test("lists the domain's PR subscriptions on the Subscriptions page with their l
   openPage(render(), "subscriptions", ctx.cx);
   const root = render();
   expect(trail(root)).toBe("⌂ › alpha › Subscriptions");
-  expect(text(get(root, "subscription-github.com/a/b#7"))).toBe("github.com/a/b#7 Linked");
+  expect(text(get(root, "subscription-github.com/a/b#7"))).toBe("Linked");
+  expect(markdownOf(root, "subscription-pr-github.com/a/b#7")).toBe(
+    "[github\\.com\\/a\\/b\\#7](https://github.com/a/b/pull/7)",
+  );
   expect(markdownOf(root, "subscription-items-github.com/a/b#7")).toBe(
     "Items\\: [i1](coordinate-panel:i1)\\, [i2](coordinate-panel:i2)",
   );
-  expect(text(get(root, "subscription-github.com/a/b#8"))).toBe(
-    "github.com/a/b#8 Manual Items: none",
+  expect(text(get(root, "subscription-github.com/a/b#8"))).toBe("Manual Items: none");
+});
+
+test("opens a subscribed PR from the Subscriptions page: the status URL when known, else derived", async () => {
+  focusDomain("alpha");
+  const doc = withPrLinks();
+  host.files.set(DOC, JSON.stringify(doc));
+  watchData.set(
+    "prs:alpha",
+    JSON.stringify([
+      { pr: "github.com/a/b#7", status: { state: "open", url: "https://x.test/p7" } },
+    ]),
   );
+  const { ctx, render } = await mount();
+  const opened: string[] = [];
+  Object.assign(ctx.cx, { open_url: (url: string) => opened.push(url) });
+  openPage(render(), "subscriptions", ctx.cx);
+  const root = render();
+  const url7 = markdownOf(root, "subscription-pr-github.com/a/b#7").replace(/^.*\]\(|\)$/g, "");
+  const url8 = markdownOf(root, "subscription-pr-github.com/a/b#8").replace(/^.*\]\(|\)$/g, "");
+  clickLink(root, "subscription-pr-github.com/a/b#7", url7, ctx.cx);
+  clickLink(root, "subscription-pr-github.com/a/b#8", url8, ctx.cx);
+  expect(opened).toEqual(["https://x.test/p7", "https://github.com/a/b/pull/8"]);
 });
 
 test("shows None on the Subscriptions page of a domain with no subscriptions", async () => {
@@ -7856,7 +7879,17 @@ test("shows an item's linked pull requests in its Details, one per row", async (
   host.files.set(DOC, JSON.stringify(withPrLinks()));
   const { ctx, render, view } = await mount();
   openDetail(view, "i1", ctx.cx);
-  expect(text(get(render(), "fact-prs"))).toBe("Pull requests github.com/a/b#7 github.com/a/b#9");
+  expect(markdownOf(render(), "fact-prs-0")).toBe(
+    "[github\\.com\\/a\\/b\\#7](https://github.com/a/b/pull/7)",
+  );
+  expect(markdownOf(render(), "fact-prs-1")).toBe(
+    "[github\\.com\\/a\\/b\\#9](https://github.com/a/b/pull/9)",
+  );
+  const opened: string[] = [];
+  Object.assign(ctx.cx, { open_url: (url: string) => opened.push(url) });
+  clickLink(render(), "fact-prs-0", "https://github.com/a/b/pull/7", ctx.cx);
+  clickLink(render(), "fact-prs-1", "https://github.com/a/b/pull/9", ctx.cx);
+  expect(opened).toEqual(["https://github.com/a/b/pull/7", "https://github.com/a/b/pull/9"]);
   openDetail(view, "i3", ctx.cx);
   expect(ids(render(), "fact-prs")).toEqual([]);
 });

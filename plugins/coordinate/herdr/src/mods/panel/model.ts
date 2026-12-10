@@ -2839,6 +2839,35 @@ export const prUrl = (backlog: Backlog, ref: string): string | undefined => {
 };
 
 /**
+ * The page a PR ref opens: the fresh status URL from `pr list --json` when it is a web URL, else
+ * {@link prUrl}.
+ * @param backlog The shown domain's backlog.
+ * @param ref A `host/owner/repo#number` ref.
+ * @param statuses The latest known status by lowercased ref.
+ * @returns The URL, or undefined for a ref of another shape.
+ */
+export const prRefUrl = (
+  backlog: Backlog,
+  ref: string,
+  statuses: ReadonlyMap<string, PrStatus> = new Map(),
+): string | undefined => {
+  const status = statuses.get(ref.toLowerCase());
+  return status !== undefined && isWebUrl(status.url) ? status.url : prUrl(backlog, ref);
+};
+
+/**
+ * A PR ref as a Markdown link to its page, the ref as the visible text.
+ * @param ref The ref.
+ * @param url The page it opens, or undefined to leave the ref as plain escaped text.
+ * @returns The Markdown.
+ */
+export const prRefMarkdown = (ref: string, url: string | undefined): string => {
+  const text = ref.replace(/[!-/:-@[-`{-~]/g, "\\$&");
+  if (url === undefined) return text;
+  return `[${text}](${url.replace(/[\s()]/g, (char) => encodeURIComponent(char))})`;
+};
+
+/**
  * The pull requests an item links, in link order, each with its badge text and page.
  * @param backlog The shown domain's backlog.
  * @param item The item.
@@ -2851,7 +2880,7 @@ export const itemPrLinks = (
 ): PrLink[] =>
   (item.prs ?? []).flatMap((ref) => {
     const status = statuses.get(ref.toLowerCase());
-    const url = status !== undefined && isWebUrl(status.url) ? status.url : prUrl(backlog, ref);
+    const url = prRefUrl(backlog, ref, statuses);
     if (url === undefined) return [];
     return [
       {
