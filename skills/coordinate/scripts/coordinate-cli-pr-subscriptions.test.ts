@@ -15,7 +15,12 @@ import {
   writeState,
 } from "./lib/fixture.ts";
 import { keys } from "./lib/state-store.ts";
-import { emptyBacklog, addPrSubscription, removePrSubscription } from "./lib/backlog-store/ops.ts";
+import {
+  emptyBacklog,
+  addPrSubscription,
+  removePrSubscription,
+  requestPrRecheck,
+} from "./lib/backlog-store/ops.ts";
 import { validateBacklog } from "./lib/backlog-store/schema.ts";
 
 const made = removeAfterAll();
@@ -379,4 +384,45 @@ it("validates old records and subscription identities and baselines", () => {
   };
   expect(addPrSubscription(conflicting, valid, true).ok).toBe(false);
   expect(removePrSubscription(conflicting, valid.pr, true).ok).toBe(false);
+});
+
+eachBackend("PR recheck", () => {
+  it.effect("records the request on the backlog and confirms the count", () =>
+    Effect.gen(function* () {
+      const state = tempDir("coordinate-pr-recheck-");
+      made.push(state);
+      const env = cliEnv(state, COORDINATOR);
+      const run = (args: string[]) => cli(args, env, { proc: stubProc(env) });
+      expect((yield* run(["start", "app"])).exit).toBe(0);
+      const first = yield* run(["pr", "recheck", "--domain", "app"]);
+      expect([first.exit, first.stdout]).toEqual([0, "0 subscriptions marked for recheck\n"]);
+      const shown = JSON.parse(
+        (yield* run(["backlog", "show", "--json", "--domain", "app"])).stdout,
+      );
+      expect(shown.prRecheckRequestedAt).toMatch(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/);
+    }),
+  );
+});
+
+it("requestPrRecheck stamps the document and counts its subscriptions", () => {
+  const backlog = emptyBacklog("app", null);
+  const sub = {
+    id: "00000000-0000-4000-8000-000000000001",
+    pr: "github.com/a/b#7",
+    baseline: { status, ids: [] },
+  };
+  const result = requestPrRecheck(
+    { ...backlog, prSubscriptions: [sub] },
+    "2026-01-01T00:00:00.000Z",
+  );
+  expect(result).toEqual({
+    ok: true,
+    backlog: {
+      ...backlog,
+      prSubscriptions: [sub],
+      prRecheckRequestedAt: "2026-01-01T00:00:00.000Z",
+    },
+    value: { count: 1 },
+  });
+  expect(validateBacklog({ ...backlog, prRecheckRequestedAt: "yesterday" }).ok).toBe(false);
 });

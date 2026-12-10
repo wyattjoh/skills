@@ -41,6 +41,7 @@ import {
   editCommand,
   editKey,
   editSource,
+  recheckCommand,
   startCommand,
   statusCommand,
   statusTargets,
@@ -176,6 +177,7 @@ import type {
   FieldEditModel,
   FindingActionsModel,
   IdLinks,
+  RecheckModel,
   StartModel,
   StatusChangeModel,
   Theme,
@@ -477,6 +479,8 @@ export default class Panel extends View {
   // the CLI accepted.
   startNoteInput: ReturnType<typeof createAnswerInput> | undefined;
   startNoteTyping = false;
+  // The domain whose `pr recheck` is running, or the CLI's last refusal for it.
+  recheckRun: { domain: string; running: boolean; error: string | undefined } | undefined;
 
   detailViewportHeight: number | undefined;
   statusChange:
@@ -2594,6 +2598,43 @@ export default class Panel extends View {
     });
   }
 
+  // Ask the domain's watcher to poll every PR subscription now, through the coordinate CLI. Exit 0
+  // reloads; a refusal shows under the toolbar until the next press.
+  recheckPrs(domain: string, cx: Context) {
+    if (this.recheckRun?.running === true) return;
+    const { command, args } = recheckCommand(home(), domain);
+    const running = { domain, running: true, error: undefined };
+    this.recheckRun = running;
+    cx.notify();
+    cx.spawn(async (task) => {
+      let error: string | undefined;
+      try {
+        const ran = await exec(command, args);
+        if (ran.code !== 0) error = answerFailure(ran);
+      } catch (failure) {
+        error = `could not run coordinate: ${String(failure)}`;
+      }
+      if (this.recheckRun !== running) return;
+      this.recheckRun = error === undefined ? undefined : { domain, running: false, error };
+      if (error === undefined) this.load(task, true);
+      task.notify();
+    });
+  }
+
+  // The toolbar's Recheck PR subscriptions: only for the focused domain, once its backlog is
+  // loaded and holds a subscription.
+  recheckModel(current: string | undefined): RecheckModel | undefined {
+    if (current === undefined) return undefined;
+    const doc = current === this.domain ? this.doc : cachedDocument(this.docs, current);
+    if (doc.kind !== "loaded" || (doc.backlog.prSubscriptions ?? []).length === 0) return undefined;
+    const state = this.recheckRun?.domain === current ? this.recheckRun : undefined;
+    return {
+      running: state?.running ?? false,
+      error: state?.error,
+      run: (cx) => this.recheckPrs(current, cx),
+    };
+  }
+
   // Whether Start or Change status is running: each leaves the other inert until it ends.
   actionRunning(): boolean {
     return this.statusChange?.running !== undefined || this.itemStart?.running === true;
@@ -3527,6 +3568,7 @@ export default class Panel extends View {
       openHarnessPolicy: () => this.openHarnessPolicyDialog(domain),
       openCoordinator:
         coordinator === undefined ? undefined : () => this.openCoordinator(coordinator),
+      recheck: this.recheckModel(current),
       current,
       openCurrent: (cx) => {
         if (current !== undefined) this.openDomain(current, cx);

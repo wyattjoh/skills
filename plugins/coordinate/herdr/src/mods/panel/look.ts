@@ -188,6 +188,12 @@ export const PENCIL_ICON = BUNDLED_ICONS.pencil;
 export const SNOOZE_ICON = "mods/coordinate-panel/moon.svg";
 
 /**
+ * Lucide's refresh-cw, shipped by this mod's own `assets/refresh.svg` (herdr-ui and Herdr have no
+ * refresh icon): the toolbar's Recheck PR subscriptions.
+ */
+export const REFRESH_ICON = "mods/coordinate-panel/refresh.svg";
+
+/**
  * The answer queue's approximated vertical-carousel geometry and motion.
  */
 export const ANSWER_CAROUSEL = {

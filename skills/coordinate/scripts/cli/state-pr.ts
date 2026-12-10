@@ -1,6 +1,6 @@
 import { Effect, Option } from "effect";
 import { Command } from "effect/cli";
-import { prList, prSubscribe, prUnsubscribe } from "../lib/backlog-doc.ts";
+import { prList, prRecheck, prSubscribe, prUnsubscribe } from "../lib/backlog-doc.ts";
 import { answerDomain, resolveDomain } from "../lib/fleet.ts";
 import { migrateState } from "../lib/migrate.ts";
 import { listenStatusPath, readListeningIds } from "../lib/pr-listen.ts";
@@ -89,7 +89,32 @@ const prListCommand = Command.make(
     ),
 ).pipe(Command.withDescription("list explicit PR subscriptions"));
 
+const prRecheckCommand = Command.make(
+  "recheck",
+  {
+    domain: optionalStringFlag(
+      "domain",
+      "domain (default: this coordinator's label; required outside a terminal)",
+    ),
+  },
+  (options) =>
+    execute((config) =>
+      Effect.flatMap(answerDomain(Option.getOrUndefined(options.domain)), (domain) =>
+        prRecheck(config, domain, new Date().toISOString()),
+      ),
+    ),
+).pipe(
+  Command.withDescription(
+    "record a request that the domain's watcher poll every PR subscription on its next tick, bypassing quiet backoff, the idle cap, listener relaxation and cached batches; allowed outside a Herdr terminal with --domain, as item start is",
+  ),
+);
+
 export const prCommand = Command.make("pr").pipe(
   Command.withDescription("manage domain-scoped PR subscriptions"),
-  Command.withSubcommands([prSubscribeCommand, prUnsubscribeCommand, prListCommand]),
+  Command.withSubcommands([
+    prSubscribeCommand,
+    prUnsubscribeCommand,
+    prListCommand,
+    prRecheckCommand,
+  ]),
 );

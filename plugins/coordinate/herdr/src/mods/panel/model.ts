@@ -2048,6 +2048,17 @@ export const statusCommand = (
   panelCli(home, ["item", "update", "--domain", domain, "--status", status, "--", id]);
 
 /**
+ * Build the `coordinate pr recheck` call behind the toolbar's Recheck PR subscriptions: it records
+ * the request, and the domain's watcher polls every subscription on its next tick. It runs as
+ * `startCommand` does.
+ * @param home The user's home directory.
+ * @param domain The domain whose subscriptions to recheck.
+ * @returns The program and its arguments for exec.
+ */
+export const recheckCommand = (home: string, domain: string): { command: string; args: string[] } =>
+  panelCli(home, ["pr", "recheck", "--domain", domain]);
+
+/**
  * Build the `coordinate item start` call behind an item detail's Start: it records the user's
  * request, and the domain's watcher tells the coordinator. A non-empty note rides inline in
  * `--note-md=`, as Edit's values do. It runs as `dismissCommand` does.

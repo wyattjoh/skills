@@ -85,6 +85,7 @@ import {
   FINDING_TITLE_MAX_LINES,
   HOUSE_ICON,
   PENCIL_ICON,
+  REFRESH_ICON,
   SNOOZE_ICON,
   PROMOTED_TONE,
   QUEUED_TONE,
@@ -260,6 +261,8 @@ export type PanelModel = {
   // Focuses the shown domain's coordinator, the terminal its lease names; undefined when there is
   // no lease or its terminal is not live here.
   openCoordinator: ((cx: Context) => void) | undefined;
+  // The toolbar's Recheck PR subscriptions for the current domain; undefined when it has none.
+  recheck: RecheckModel | undefined;
   openDomain: (domain: string, cx: Context) => void;
   // The domain focus last named in the focused space, shown in the toolbar, and what pressing it
   // does: open that domain's page. Undefined when none has been named there.
@@ -267,6 +270,16 @@ export type PanelModel = {
   openCurrent: (cx: Context) => void;
   // Whether a domain has a live coordinator: its lease names a terminal Herdr lists live here.
   isActive: (domain: string) => boolean;
+};
+
+/**
+ * The toolbar's Recheck PR subscriptions: whether `pr recheck` is running, the CLI's last
+ * refusal, and what the button does.
+ */
+export type RecheckModel = {
+  running: boolean;
+  error: string | undefined;
+  run: (cx: Context) => void;
 };
 
 /**
@@ -469,7 +482,7 @@ const currentDomain = (t: Theme, model: PanelModel): Element[] =>
 // Match Files' plain header row, with the harness policy cog in the trailing slot, the focused
 // domain's name before it.
 const toolbar = (t: Theme, model: PanelModel): Element => {
-  const { openHarnessPolicy, openCoordinator } = model;
+  const { openHarnessPolicy, openCoordinator, recheck } = model;
   return h_flex()
     .id("toolbar")
     .h(42)
@@ -482,6 +495,19 @@ const toolbar = (t: Theme, model: PanelModel): Element => {
     .child(div().font_semibold().child("Backlog"))
     .child(div().flex_1())
     .children(currentDomain(t, model))
+    .children(
+      recheck === undefined
+        ? []
+        : [
+            button(t, {
+              id: "pr-recheck",
+              label: "Recheck PR subscriptions",
+              labelled: false,
+              icon: REFRESH_ICON,
+              onClick: recheck.running ? undefined : recheck.run,
+            }).disabled(recheck.running),
+          ],
+    )
     .children(
       openCoordinator === undefined
         ? []
@@ -3592,6 +3618,11 @@ export const panel = (t: Theme, model: PanelModel): Element => {
     .text_color(t.foreground)
     .text_size(13)
     .child(toolbar(t, model))
+    .children(
+      model.recheck?.error === undefined
+        ? []
+        : [toneLine(t, "danger", model.recheck.error).id("pr-recheck-error")],
+    )
     .child(trailBand(t, model.trail, model.go))
     .when(model.cliFailure !== undefined, (root) =>
       root.child(

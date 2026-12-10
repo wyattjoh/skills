@@ -8835,6 +8835,26 @@ describe("on the herdr-doc backend", () => {
   });
 });
 
+test("Recheck PR subscriptions shows with a subscription and runs pr recheck for the focused domain", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(emptyBacklog("alpha", null)));
+  const empty = await mount();
+  expect(ids(get(empty.render(), "toolbar"), "pr-recheck")).toEqual([]);
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  const { ctx, render } = await mount();
+  const button = get(render(), "pr-recheck");
+  expect(button.styles.disabled).toBe(false);
+  press(render(), "pr-recheck", ctx.cx);
+  expect(get(render(), "pr-recheck").styles.disabled).toBe(true);
+  await settle();
+  expect(
+    host.execs
+      .filter(({ args }) => args.includes("recheck"))
+      .map(({ command, args }) => [command, ...args]),
+  ).toEqual([[...cliPrefix, "pr", "recheck", "--domain", "alpha"]]);
+  expect(get(render(), "pr-recheck").styles.disabled).toBe(false);
+});
+
 test("Open coordinator focuses the terminal a files-backend lease names, on this machine", async () => {
   focusDomain("alpha");
   host.terminals.push({ address: "t5", state: "live", labels: {} });

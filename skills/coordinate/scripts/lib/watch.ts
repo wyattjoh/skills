@@ -256,6 +256,12 @@ export type WatchSnapshot = {
   /** Last polled generation, for fair bounded rotation. */
   prRotation: string | undefined;
   /**
+   * The PR recheck request (`prRecheckRequestedAt`) last acted on, or "" once a read found none.
+   * Undefined until the first read, which seeds it silently, so a request that predates this
+   * state never fires; a newer one polls every subscription.
+   */
+  prRecheckHandled: string | undefined;
+  /**
    * Due events already fired, keyed `<item id> <date>`.
    */
   due: string[];
@@ -333,6 +339,7 @@ export const emptyState = (): WatchState => ({
   prs: {},
   prCursors: {},
   prRotation: undefined,
+  prRecheckHandled: undefined,
   due: [],
   answered: null,
   answeredComplete: false,
@@ -1093,6 +1100,7 @@ const readState = (path: string) =>
         prs: parsed.prs ?? {},
         prCursors: parsed.prCursors ?? {},
         prRotation: parsed.prRotation,
+        prRecheckHandled: parsed.prRecheckHandled,
         due: parsed.due ?? [],
         answered: parsed.answered ?? null,
         answeredComplete: parsed.answeredComplete ?? false,
@@ -2215,6 +2223,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         prs: state.prs,
         prCursors: state.prCursors ?? {},
         prRotation: state.prRotation,
+        prRecheckHandled: state.prRecheckHandled,
         due: [...state.due],
         answered: state.answered === null ? null : [...state.answered],
         answeredComplete: state.answeredComplete,
@@ -2542,6 +2551,22 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               pendingSubscriptions.add(id);
               eventDue.add(id);
             }
+        // An explicit recheck polls every subscription, dormant ones too, past pacing and the shared batch.
+        const recheckAt = document.value.backlog.prRecheckRequestedAt;
+        if (recheckAt === undefined) snapshot.prRecheckHandled ??= "";
+        else if (finishing === undefined) {
+          const handled = snapshot.prRecheckHandled;
+          snapshot.prRecheckHandled = recheckAt;
+          if (
+            handled === "" ||
+            (handled !== undefined && Date.parse(recheckAt) > Date.parse(handled))
+          )
+            for (const { id } of subscriptions)
+              if (!conflicted.has(id)) {
+                pendingSubscriptions.add(id);
+                eventDue.add(id);
+              }
+        }
         const listenNotice = listener.takeNotice();
         if (listenNotice !== undefined) console.error(listenNotice);
         knownSubscriptions = active;

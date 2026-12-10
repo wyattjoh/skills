@@ -671,6 +671,11 @@ export type Backlog = {
   lease?: Lease;
   /** Explicit PR watches, with the baseline captured before registration. */
   prSubscriptions?: PrSubscription[];
+  /**
+   * When the user last asked for every PR subscription to be rechecked now (ISO). The watcher
+   * polls them all once when this is newer than the request it last acted on; it never clears it.
+   */
+  prRecheckRequestedAt?: string;
 };
 
 const normalizedQuestion = (question: string): string => question.replace(/\s+/gu, " ").trim();
@@ -983,6 +988,13 @@ export const validateBacklog = (value: unknown): Validated => {
         errors.push("lease.expiry must be an ISO time");
     }
   }
+
+  if (
+    "prRecheckRequestedAt" in candidate &&
+    (typeof candidate.prRecheckRequestedAt !== "string" ||
+      Number.isNaN(Date.parse(candidate.prRecheckRequestedAt)))
+  )
+    errors.push("prRecheckRequestedAt must be an ISO time");
 
   if ("prSubscriptions" in candidate) {
     const subscriptions = list("prSubscriptions", candidate.prSubscriptions);

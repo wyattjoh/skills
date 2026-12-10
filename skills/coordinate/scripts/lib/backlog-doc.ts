@@ -40,6 +40,7 @@ import {
   removePrSubscription,
   replaceBoundary,
   replacePolicy,
+  requestPrRecheck,
   requestStart,
   RETAINED_CLOSED,
   retain,
@@ -521,6 +522,23 @@ export const prUnsubscribe = Effect.fn("prUnsubscribe")(function* (
   const github = config.forges[ref.host] === "github";
   yield* change(config, domain, (backlog) => removePrSubscription(backlog, ref.key, github, id));
   return [`unsubscribed from ${ref.key}`];
+});
+
+/**
+ * `coordinate pr recheck`: record a request that the watcher poll every PR subscription on its
+ * next tick, bypassing pacing and cached batches. The watcher acts on it; nothing is polled here.
+ * @param config Config.
+ * @param domain Domain.
+ * @param now ISO time of the request.
+ * @returns Human-readable result.
+ */
+export const prRecheck = Effect.fn("prRecheck")(function* (
+  config: Config,
+  domain: string,
+  now: string,
+) {
+  const { count } = yield* change(config, domain, (backlog) => requestPrRecheck(backlog, now));
+  return [`${count} subscription${count === 1 ? "" : "s"} marked for recheck`];
 });
 
 /**

@@ -1392,6 +1392,62 @@ describe("watch subscribed PRs", () => {
   );
 
   it.live(
+    "a newer PR recheck request polls every subscription past its pacing, an old one does not",
+    () =>
+      Effect.gen(function* () {
+        const { config, documentFile, stateFile } = yield* dueDomain();
+        const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+        backlog.prSubscriptions = [1, 2].map(subscription);
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        const fake = fakeProc((argv) => {
+          if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+          if (argv[0] === "gh" && argv[2] === "graphql") return prData(argv, { comments: 0 });
+          if (argv[0] === "gh" && argv[1] === "api") return ok("HTTP/1.1 200 OK\r\n\r\n[]");
+          throw new Error(`unexpected command: ${argv.join(" ")}`);
+        });
+        const arm = () =>
+          withProc(
+            watch(config, {
+              domain: "app",
+              intervalMs: 5,
+              forgeIntervalMs: 60_000,
+              maxMs: 300,
+              owner: undefined,
+              replace: false,
+              deliver: false,
+              today: () => "2026-11-12",
+              follow: false,
+              emit: () => undefined,
+            }),
+            fake.layer,
+          );
+        const graphqlCalls = () =>
+          fake.calls.filter(({ argv }) => argv[0] === "gh" && argv[2] === "graphql").length;
+        yield* arm();
+        expect(graphqlCalls()).toBe(1);
+        // Re-armed with nothing requested: every PR still waits out its pacing.
+        yield* arm();
+        expect(graphqlCalls()).toBe(1);
+        // A request made since forces both, though neither is due.
+        backlog.prRecheckRequestedAt = "2026-11-12T10:00:00.000Z";
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        yield* arm();
+        expect(graphqlCalls()).toBe(2);
+        expect(JSON.parse(readFileSync(stateFile, "utf8")).prRecheckHandled).toBe(
+          "2026-11-12T10:00:00.000Z",
+        );
+        // The same request does not fire again after a restart.
+        yield* arm();
+        expect(graphqlCalls()).toBe(2);
+        // A newer one does.
+        backlog.prRecheckRequestedAt = "2026-11-12T11:00:00.000Z";
+        writeFileSync(documentFile, JSON.stringify(backlog));
+        yield* arm();
+        expect(graphqlCalls()).toBe(3);
+      }),
+  );
+
+  it.live(
     "holds an event listener per PR: attach and events wake a fresh read, pacing is not relaxed on disk, and the stop removes it",
     () =>
       Effect.gen(function* () {
@@ -2739,6 +2795,7 @@ describe("watch due events", () => {
         delegates: {},
         prs: {},
         prCursors: {},
+        prRecheckHandled: "",
         due: ["i1 2026-11-12"],
         answered: [],
         discussed: [],

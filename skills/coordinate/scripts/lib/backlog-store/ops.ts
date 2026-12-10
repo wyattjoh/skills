@@ -99,6 +99,19 @@ export const addPrSubscription = (
 };
 
 /**
+ * Record the user's request to recheck every PR subscription now. A later request replaces an
+ * earlier one, which is what the watcher compares against.
+ * @param backlog Current document.
+ * @param now ISO time of the request.
+ * @returns The document with the request and the number of subscriptions it covers.
+ */
+export const requestPrRecheck = (backlog: Backlog, now: string): OpResult<{ count: number }> => ({
+  ok: true,
+  backlog: { ...backlog, prRecheckRequestedAt: now },
+  value: { count: (backlog.prSubscriptions ?? []).length },
+});
+
+/**
  * Find subscriptions matching a ref under its forge's identity rules.
  * @param backlog Current document.
  * @param pr Canonical PR ref.

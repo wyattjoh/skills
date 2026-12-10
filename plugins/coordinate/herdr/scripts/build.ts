@@ -146,6 +146,7 @@ export const build = async (cleanupOnSuccess = false): Promise<string> => {
     if (built !== 0) throw new Error(`Bundling ${mod.name} failed (${built})`);
     await copyIcons(folder);
     await copyFile(join(root, "assets", "moon.svg"), join(folder, "moon.svg"));
+    await copyFile(join(root, "assets", "refresh.svg"), join(folder, "refresh.svg"));
     await copyNotices(folder);
   }
   try {
