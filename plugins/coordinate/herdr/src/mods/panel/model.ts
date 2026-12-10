@@ -2796,6 +2796,52 @@ export const subscriptionList = (backlog: Backlog): SubscriptionRow[] =>
   }));
 
 /**
+ * One pull request an item links, as its row badge shows it.
+ */
+export type PrLink = {
+  /** The linked ref, such as `github.com/owner/repo#123`. */
+  ref: string;
+  /** The badge text, such as `#123`. */
+  label: string;
+  /** The web page the badge opens. */
+  url: string;
+};
+
+const PR_REF = /^([^/\s]+)\/([^/\s]+)\/([^/\s#]+)#(\d+)$/;
+
+/**
+ * The web page of a linked pull request: the matching subscription's last seen status URL when it
+ * has a web one (the ref matches ignoring case, as `subscriptionList` does), else one derived from
+ * the ref, `/pull/` on github.com and `/pulls/` on any other host (Forgejo).
+ * @param backlog The shown domain's backlog.
+ * @param ref A `host/owner/repo#number` ref.
+ * @returns The URL, or undefined for a ref of another shape.
+ */
+export const prUrl = (backlog: Backlog, ref: string): string | undefined => {
+  const known = (backlog.prSubscriptions ?? []).find(
+    (entry) => entry.pr.toLowerCase() === ref.toLowerCase(),
+  )?.baseline?.status?.url;
+  if (known !== undefined && isWebUrl(known)) return known;
+  const match = PR_REF.exec(ref);
+  if (match === null) return undefined;
+  const [, host, owner, repo, number] = match;
+  return `https://${host}/${owner}/${repo}/${host.toLowerCase() === "github.com" ? "pull" : "pulls"}/${number}`;
+};
+
+/**
+ * The pull requests an item links, in link order, each with its badge text and page.
+ * @param backlog The shown domain's backlog.
+ * @param item The item.
+ * @returns The links; empty for an item with none, and a ref of another shape is skipped.
+ */
+export const itemPrLinks = (backlog: Backlog, item: Item): PrLink[] =>
+  (item.prs ?? []).flatMap((ref) => {
+    const url = prUrl(backlog, ref);
+    if (url === undefined) return [];
+    return [{ ref, label: `#${ref.slice(ref.lastIndexOf("#") + 1)}`, url }];
+  });
+
+/**
  * Each retro status's name on the Retros page.
  */
 export const RETRO_STATUS_LABELS: Readonly<Record<RetroStatus, string>> = {

@@ -61,6 +61,8 @@ import {
   idLinkTarget,
   inlineMarkdown,
   isWebUrl,
+  itemPrLinks,
+  prUrl,
   linkIds,
   linkProse,
   markdownPlain,
@@ -1677,4 +1679,52 @@ test("space domain joins exact pane membership across tabs and machines", () => 
   ).toBeUndefined();
   expect(spaceDomain(null, spaces, panes, terminals)).toBeUndefined();
   expect(spaceDomain({ space: "missing" }, spaces, panes, terminals)).toBeUndefined();
+});
+
+const subscribed = (pr: string, url: string): Backlog["prSubscriptions"] => [
+  {
+    id: "11111111-1111-4111-8111-111111111111",
+    pr,
+    baseline: {
+      status: { state: "open", checks: "none", review: "none", url },
+      ids: [],
+    },
+  },
+];
+
+test("prUrl prefers the subscription's web URL, matching the ref ignoring case", () => {
+  const backlog = {
+    ...emptyBacklog("alpha", null),
+    prSubscriptions: subscribed("github.com/A/B#7", "https://github.com/a/b/pull/7?x=1"),
+  };
+  expect(prUrl(backlog, "github.com/a/b#7")).toBe("https://github.com/a/b/pull/7?x=1");
+});
+
+test("prUrl derives a github.com or Forgejo URL, and ignores a non-web subscription URL", () => {
+  const backlog = {
+    ...emptyBacklog("alpha", null),
+    prSubscriptions: subscribed("github.com/a/b#7", "u"),
+  };
+  expect([
+    prUrl(backlog, "github.com/a/b#7"),
+    prUrl(backlog, "git.example.net/me/repo#12"),
+    prUrl(backlog, "not a ref"),
+  ]).toEqual([
+    "https://github.com/a/b/pull/7",
+    "https://git.example.net/me/repo/pulls/12",
+    undefined,
+  ]);
+});
+
+test("itemPrLinks lists an item's PRs in order with #number labels", () => {
+  const backlog = emptyBacklog("alpha", null);
+  const item = {
+    ...addItem(backlog, { title: "x", now: "2026-11-23T00:00:00.000Z" }).value,
+    prs: ["github.com/a/b#7", "bad", "h.test/o/r#9"],
+  };
+  expect(itemPrLinks(backlog, item)).toEqual([
+    { ref: "github.com/a/b#7", label: "#7", url: "https://github.com/a/b/pull/7" },
+    { ref: "h.test/o/r#9", label: "#9", url: "https://h.test/o/r/pulls/9" },
+  ]);
+  expect(itemPrLinks(backlog, { ...item, prs: undefined })).toEqual([]);
 });

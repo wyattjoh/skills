@@ -7855,6 +7855,32 @@ test("shows an item's linked pull requests in its Details, one per row", async (
   expect(ids(render(), "fact-prs")).toEqual([]);
 });
 
+test("badges each linked pull request on an item row and opens it without opening the item", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  const { ctx, render } = await mount();
+  const opened: string[] = [];
+  Object.assign(ctx.cx, { open_url: (url: string) => opened.push(url) });
+  const root = render();
+  expect([
+    ids(root, "pr-i1-"),
+    text(get(root, "pr-i1-github.com/a/b#7")),
+    text(get(root, "pr-i1-github.com/a/b#9")),
+    ids(root, "pr-i2-"),
+    ids(root, "pr-i3-"),
+  ]).toEqual([
+    ["pr-i1-github.com/a/b#7", "pr-i1-github.com/a/b#9"],
+    "#7",
+    "#9",
+    ["pr-i2-github.com/a/b#7"],
+    [],
+  ]);
+  let stopped = 0;
+  const cx = Object.assign(ctx.cx, { stop_propagation: () => (stopped += 1) });
+  press(root, "pr-i1-github.com/a/b#9", cx);
+  expect([opened, stopped]).toEqual([["https://github.com/a/b/pull/9"], 1]);
+});
+
 // The renderer's herdr mock reports /Users/test as the home folder.
 test("stacks an item's Touches one per row and shows the home folder as ~", async () => {
   focusDomain("alpha");

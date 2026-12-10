@@ -117,6 +117,7 @@ import {
   groupFindings,
   idLinkTarget,
   isWebUrl,
+  itemPrLinks,
   promotedItemId,
   rankedOptions,
   tildePath,
@@ -136,6 +137,7 @@ import type {
   ItemGroup,
   ItemOrder,
   ListingState,
+  PrLink,
   OutboxEvent,
   QueuedEntry,
   Screen,
@@ -607,8 +609,25 @@ const startingChip = (t: Theme, item: Item): Element =>
     tone: role(t, STARTING_TONE),
   });
 
-// The item id leads the title on the package row; a Starting or delegated item's chip stays at the
-// end.
+// A linked pull request's muted badge opens it in the system browser; the click and press stop
+// here so the row's own click does not also open the item.
+const prBadge = (t: Theme, item: Item, link: PrLink): Element =>
+  labelChip(t, {
+    id: `pr-${item.id}-${link.ref}`,
+    label: link.label,
+    caption: link.ref,
+    icon: HERDR_ICONS.gitBranch,
+    tone: t.muted,
+  })
+    .cursor_pointer()
+    .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
+    .on_click((_event, cx) => {
+      cx.stop_propagation();
+      cx.open_url(link.url);
+    });
+
+// The item id leads the title on the package row; its linked PRs' badges lead the Starting or
+// delegated item's chip, which stays at the end.
 const itemRow = (
   t: Theme,
   item: Item,
@@ -616,6 +635,7 @@ const itemRow = (
   open: (item: Item, cx: Context) => void,
   mark: Element | undefined = undefined,
   note: Element | undefined = undefined,
+  prs: PrLink[] = [],
 ): Element => {
   const line = delegateLine(rows);
   const row = listRow(t, {
@@ -627,6 +647,7 @@ const itemRow = (
     height: ROW.compact,
     trailing: [
       ...(note === undefined ? [] : [note]),
+      ...prs.map((link) => prBadge(t, item, link)),
       ...(item.startRequested === undefined ? [] : [startingChip(t, item)]),
       ...(line === undefined ? [] : [delegateChip(t, item, line)]),
     ],
@@ -672,6 +693,7 @@ const statusGroup = (
           : group.status === "blocked"
             ? blockedNote(t, item, model.blockers(item))
             : undefined,
+        model.doc.kind === "loaded" ? itemPrLinks(model.doc.backlog, item) : [],
       );
     }),
     rowHeight: ROW.compact,
