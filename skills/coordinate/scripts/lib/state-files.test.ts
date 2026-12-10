@@ -86,6 +86,26 @@ describe("files store", () => {
   });
 });
 
+describe("files store session locking", () => {
+  it.effect("keeps every concurrent session update", () =>
+    Effect.gen(function* () {
+      const stateDir = tempDir("coordinate-store-");
+      yield* Effect.all(
+        [
+          ...Array.from({ length: 12 }, () => countResume(stateDir, "s-1")),
+          markSettled(stateDir, "s-1", undefined),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const stored = JSON.parse(readFileSync(filesPath(stateDir, keys.session("s-1")), "utf8"));
+      expect({ resumes: stored.resumes, counted: stored.counted }).toEqual({
+        resumes: 12,
+        counted: true,
+      });
+    }),
+  );
+});
+
 const corrupt = (key: StateKey) => {
   const stateDir = tempDir("coordinate-store-");
   const path = filesPath(stateDir, key);

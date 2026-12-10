@@ -63,18 +63,19 @@ const listedDir = (stateDir: string, kind: ListedKind): string =>
   kind === "backlog" ? backlogsDir(stateDir) : join(stateDir, "ended");
 
 /**
- * The backlog lock a document's writes take: a domain's backlog and capacity queue share the
- * domain's lock, the policy has its reserved one, and the rest were never locked.
+ * The document whose `.lock` folder a key's writes take: a domain's backlog and capacity queue
+ * share the domain's lock, the policy has its reserved one, and a session, ended or lint record
+ * has a lock of its own beside its file, so its read, compare and rename happen under it.
  */
-const lockDomain = (key: StateKey): string | undefined => {
+const lockPath = (stateDir: string, key: StateKey): string => {
   switch (key.kind) {
     case "backlog":
     case "queue":
-      return key.domain;
+      return documentPath(stateDir, key.domain);
     case "policy":
-      return POLICY_LOCK_DOMAIN;
+      return documentPath(stateDir, POLICY_LOCK_DOMAIN);
     default:
-      return undefined;
+      return filesPath(stateDir, key);
   }
 };
 
@@ -461,23 +462,18 @@ export const filesStore = (stateDir: string): StateStore => {
     held: readonly StateKey[],
     use: (session: StoreSession) => Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E | BacklogError, R> => {
-    const domains = [
-      ...new Set(held.map(lockDomain).filter((domain) => domain !== undefined)),
-    ].toSorted();
-    const holding = new Set(domains);
+    const paths = [...new Set(held.map((key) => lockPath(stateDir, key)))].toSorted();
+    const holding = new Set(paths);
     const session: StoreSession = {
       read,
-      write: (key, value, expected) => {
-        const domain = lockDomain(key);
-        return domain === undefined || holding.has(domain)
+      write: (key, value, expected) =>
+        holding.has(lockPath(stateDir, key))
           ? writeHeld(key, value, expected)
-          : write(key, value, expected);
-      },
+          : write(key, value, expected),
     };
     // Taken in name order, so two callers locking the same pair cannot deadlock, and released in
     // reverse.
-    return domains.reduceRight<Effect.Effect<A, E | BacklogError, R>>((inner, domain) => {
-      const path = documentPath(stateDir, domain);
+    return paths.reduceRight<Effect.Effect<A, E | BacklogError, R>>((inner, path) => {
       return Effect.acquireUseRelease(
         Effect.tryPromise({ try: () => takeLock(path, LOCK_TIMEOUT_MS), catch: failure(path) }),
         () => inner,
@@ -491,9 +487,7 @@ export const filesStore = (stateDir: string): StateStore => {
     value: unknown,
     expected: Version,
   ): Effect.Effect<Version, StoreConflict | BacklogError> =>
-    lockDomain(key) === undefined
-      ? writeHeld(key, value, expected)
-      : exclusive([key], () => writeHeld(key, value, expected));
+    exclusive([key], () => writeHeld(key, value, expected));
 
   return {
     backend: "files",
