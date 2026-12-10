@@ -88,7 +88,14 @@ export type SeenDelegate = { name: string; status: string | undefined; turn: num
 /**
  * What the watcher remembers about one pull request.
  */
-export type SeenPr = { state: string; checks: string; review: string; url: string };
+export type SeenPr = {
+  state: string;
+  checks: string;
+  review: string;
+  url: string;
+  /** Absent in cursors and baselines from before drafts were recorded. */
+  draft?: boolean | undefined;
+};
 
 /** A subscription generation's last complete read and current outage. */
 export type PrCursor = {
@@ -498,6 +505,7 @@ export const prEvents = (
     if (before.state === "open" && now.state === "merged") change("merged", "sweep its worktree");
     else if (before.state === "open" && now.state === "closed") change("closed-unmerged");
     if (now.state !== "open") continue;
+    if (before.draft === true && now.draft === false) change("ready-for-review");
     if (now.checks === "fail" && before.checks !== "fail") change("checks-failed");
     if (now.review === "changes_requested" && before.review !== "changes_requested")
       change("changes-requested");

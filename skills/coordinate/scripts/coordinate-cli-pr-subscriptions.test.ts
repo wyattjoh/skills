@@ -51,6 +51,7 @@ eachBackend("PR subscriptions", () => {
                 state: "OPEN",
                 reviewDecision: "",
                 statusCheckRollup: [],
+                isDraft: true,
                 url: status.url,
               }),
             };
@@ -82,8 +83,8 @@ eachBackend("PR subscriptions", () => {
           {
             id: expect.stringMatching(/^[0-9a-f-]{36}$/),
             pr: "github.com/a/b#7",
-            baseline: { status, ids: ["review:5"] },
-            status,
+            baseline: { status: { ...status, draft: true }, ids: ["review:5"] },
+            status: { ...status, draft: true },
             statusSource: "baseline",
           },
         ]);

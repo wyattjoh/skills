@@ -69,7 +69,10 @@ export const forgeFailureDetail = (diagnostic: string): string =>
             : "unclassified failure";
 
 /** The status half of a PR snapshot. */
-export type PrStatus = Pick<PullRequest, "state" | "checks" | "review" | "url">;
+export type PrStatus = Pick<PullRequest, "state" | "checks" | "review" | "url"> & {
+  /** Whether the PR is a draft; absent when the forge did not say (older baselines never have it). */
+  draft?: boolean | undefined;
+};
 
 type Obj = Record<string, unknown>;
 export const obj = (value: unknown): Obj => {
@@ -345,9 +348,9 @@ export const readPr = Effect.fn("readPr")(function* (
         "-R",
         `${ref.host}/${ref.slug}`,
         "--json",
-        "state,url,reviewDecision,statusCheckRollup",
+        "state,url,reviewDecision,statusCheckRollup,isDraft",
       ]);
-      status = yield* decode((): Pick<PullRequest, "state" | "checks" | "review" | "url"> => {
+      status = yield* decode((): PrStatus => {
         const p = obj(JSON.parse(raw));
         if (
           !["OPEN", "CLOSED", "MERGED"].includes(String(p.state)) ||
@@ -404,6 +407,7 @@ export const readPr = Effect.fn("readPr")(function* (
         return {
           state: String(p.state).toLowerCase() as PullRequest["state"],
           url: link(p.url, ref, kind),
+          ...(typeof p.isDraft === "boolean" ? { draft: p.isDraft } : {}),
           review:
             p.reviewDecision === "APPROVED"
               ? "approved"
@@ -447,13 +451,14 @@ export const readPr = Effect.fn("readPr")(function* (
     });
   } else {
     const response = yield* fj(`${base}/pulls/${ref.number}`);
-    status = yield* decode((): Pick<PullRequest, "state" | "checks" | "review" | "url"> => {
+    status = yield* decode((): PrStatus => {
       const p = obj(response.body);
       if (!["open", "closed"].includes(String(p.state)) || typeof p.merged !== "boolean")
         throw new Error("invalid status");
       return {
         state: p.merged ? "merged" : (p.state as "open" | "closed"),
         url: link(p.html_url, ref, kind),
+        ...(typeof p.draft === "boolean" ? { draft: p.draft } : {}),
         checks: "unknown",
         review: "none",
       };

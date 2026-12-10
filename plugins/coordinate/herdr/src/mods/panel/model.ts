@@ -2809,13 +2809,15 @@ export type PrLink = {
   url: string;
   /** The PR's latest known state, when `pr list --json` reported one. */
   state?: PrState;
+  /** True when the PR is a draft, so an open one shows muted instead of green. */
+  draft?: boolean;
 };
 
 /** A pull request's state as the forge reports it. */
 export type PrState = "open" | "merged" | "closed";
 
 /** The latest known status of one subscribed PR, as `coordinate pr list --json` reports it. */
-export type PrStatus = { state: PrState; url: string };
+export type PrStatus = { state: PrState; url: string; draft?: boolean };
 
 const PR_REF = /^([^/\s]+)\/([^/\s]+)\/([^/\s#]+)#(\d+)$/;
 
@@ -2888,6 +2890,7 @@ export const itemPrLinks = (
         label: `#${ref.slice(ref.lastIndexOf("#") + 1)}`,
         url,
         ...(status === undefined ? {} : { state: status.state }),
+        ...(status?.draft === true ? { draft: true } : {}),
       },
     ];
   });
@@ -2919,9 +2922,13 @@ export const prListOutput = (text: string): Map<string, PrStatus> | undefined =>
   const statuses = new Map<string, PrStatus>();
   for (const entry of parsed) {
     if (!isRecord(entry) || typeof entry.pr !== "string" || !isRecord(entry.status)) continue;
-    const { state, url } = entry.status;
+    const { state, url, draft } = entry.status;
     if (state !== "open" && state !== "merged" && state !== "closed") continue;
-    statuses.set(entry.pr.toLowerCase(), { state, url: typeof url === "string" ? url : "" });
+    statuses.set(entry.pr.toLowerCase(), {
+      state,
+      url: typeof url === "string" ? url : "",
+      ...(draft === true ? { draft } : {}),
+    });
   }
   return statuses;
 };

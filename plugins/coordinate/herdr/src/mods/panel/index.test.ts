@@ -7977,6 +7977,25 @@ test("tones an open PR badge green", async () => {
   ).toBe("#22c55e");
 });
 
+test("tones an open draft PR badge muted, and a ready one green", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  watchData.set(
+    "prs:alpha",
+    JSON.stringify([
+      { pr: "github.com/a/b#7", status: { state: "open", url: "https://x.test/p", draft: true } },
+      { pr: "github.com/a/b#9", status: { state: "open", url: "https://x.test/p", draft: false } },
+    ]),
+  );
+  const { render } = await mount();
+  const color = (id: string) =>
+    (get(render(), id).nodes[0] as { styles: Record<string, unknown> }).styles.text_color;
+  expect([color("pr-i1-github.com/a/b#7"), color("pr-i1-github.com/a/b#9")]).toEqual([
+    "#a3a3a3",
+    "#22c55e",
+  ]);
+});
+
 test("keeps the muted PR badge when the PR read fails", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withPrLinks()));

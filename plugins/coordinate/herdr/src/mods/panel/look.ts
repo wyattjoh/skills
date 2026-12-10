@@ -44,7 +44,7 @@ export const STARTING_TONE = "working";
 /**
  * A linked pull request badge's tone by the PR's state, GitHub-like: open green, merged purple
  * (the palette's magenta, which in-review also uses), closed red. A PR with no known state stays
- * muted.
+ * muted, and so does an open draft (the badge checks `draft` before looking up the tone).
  */
 export const PR_STATE_TONES = {
   open: "ansi2",

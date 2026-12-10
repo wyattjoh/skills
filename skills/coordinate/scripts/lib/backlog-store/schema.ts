@@ -619,6 +619,8 @@ export type PrSubscription = {
       checks: "pass" | "fail" | "pending" | "none" | "unknown";
       review: "approved" | "changes_requested" | "none";
       url: string;
+      /** Whether the PR is a draft; absent in baselines from before drafts were recorded. */
+      draft?: boolean;
     };
     ids: string[];
   };
@@ -1019,6 +1021,8 @@ export const validateBacklog = (value: unknown): Validated => {
           errors.push(`${where}.baseline.status.checks is invalid`);
         if (!["approved", "changes_requested", "none"].includes(String(status.review)))
           errors.push(`${where}.baseline.status.review is invalid`);
+        if ("draft" in status && typeof status.draft !== "boolean")
+          errors.push(`${where}.baseline.status.draft must be a boolean when present`);
         nonEmpty(`${where}.baseline.status.url`, status.url);
       }
       const activityIds = entry.baseline.ids;

@@ -93,6 +93,28 @@ describe("batched GitHub reads", () => {
     }),
   );
 
+  it.effect("reads draft state from isDraft and omits it when the answer has none", () =>
+    Effect.gen(function* () {
+      const fake = fakeProc(
+        answer({ 1: pull(1, { isDraft: true }), 2: pull(2, { isDraft: false }), 3: pull(3) }),
+      );
+      const batch = yield* readGithubBatch("github.com", [ref(1), ref(2), ref(3)], 0).pipe(
+        Effect.provide(fake.layer),
+      );
+      const draftOf = (n: number) => {
+        const entry = batch.entries.get(batchKey(ref(n)));
+        return entry?.kind === "ok" ? entry.status : undefined;
+      };
+      expect([draftOf(1)?.draft, draftOf(2)?.draft, draftOf(3)?.draft]).toEqual([
+        true,
+        false,
+        undefined,
+      ]);
+      expect(Object.keys(draftOf(3) ?? {}).includes("draft")).toBe(false);
+      expect(String(fake.calls[0]!.argv.join(" ")).includes("isDraft")).toBe(true);
+    }),
+  );
+
   it.effect("splits more PRs than one query holds into several requests", () =>
     Effect.gen(function* () {
       const refs = Array.from({ length: BATCH_SIZE + 1 }, (_, i) => ref(i + 1));

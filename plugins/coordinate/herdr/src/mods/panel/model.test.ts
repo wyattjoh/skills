@@ -1738,6 +1738,27 @@ test("itemPrLinks adds a PR's known state and prefers its fresh web URL", () => 
   ]);
 });
 
+test("itemPrLinks and prListOutput carry a draft flag", () => {
+  const backlog = emptyBacklog("alpha", null);
+  const item = {
+    ...addItem(backlog, { title: "x", now: "2026-11-23T00:00:00.000Z" }).value,
+    prs: ["github.com/a/b#7", "github.com/a/b#8"],
+  };
+  const statuses = prListOutput(
+    JSON.stringify([
+      { pr: "github.com/a/b#7", status: { state: "open", url: "https://x.test/7", draft: true } },
+      { pr: "github.com/a/b#8", status: { state: "open", url: "https://x.test/8", draft: false } },
+    ]),
+  )!;
+  expect(statuses.get("github.com/a/b#7")).toEqual({
+    state: "open",
+    url: "https://x.test/7",
+    draft: true,
+  });
+  expect(statuses.get("github.com/a/b#8")).toEqual({ state: "open", url: "https://x.test/8" });
+  expect(itemPrLinks(backlog, item, statuses).map((pr) => pr.draft)).toEqual([true, undefined]);
+});
+
 test("prListOutput keeps each subscription's state by lowercased ref, and rejects invalid output", () => {
   expect(
     prListOutput(

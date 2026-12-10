@@ -518,6 +518,58 @@ describe("PR activity", () => {
     }),
   );
 
+  it.effect("records draft state from gh isDraft and the Forgejo draft field", () =>
+    Effect.gen(function* () {
+      const gh = fakeProc((args) => {
+        if (args[1] === "pr") {
+          expect(args.at(-1)).toBe("state,url,reviewDecision,statusCheckRollup,isDraft");
+          return ok(JSON.stringify({ ...JSON.parse(status), state: "OPEN", isDraft: true }));
+        }
+        return ok(http([]));
+      });
+      const github = yield* fetchPrActivity(config, ref).pipe(Effect.provide(gh.layer));
+      expect(github.status).toEqual({
+        state: "open",
+        url: "https://github.com/Owner/repo/pull/42",
+        review: "approved",
+        checks: "none",
+        draft: true,
+      });
+      const fj = fakeProc((args) =>
+        args[3]!.endsWith("/pulls/9")
+          ? ok(
+              JSON.stringify({
+                status: "success",
+                result: {
+                  status: 200,
+                  headers: {},
+                  body: {
+                    state: "open",
+                    merged: false,
+                    draft: true,
+                    html_url: "https://codeberg.org/a/b/pulls/9",
+                    updated_at: "2025-01-02T03:04:05Z",
+                    comments: 2,
+                    review_comments: 1,
+                  },
+                },
+              }),
+            )
+          : ok(http([])),
+      );
+      const forgejo = yield* readPr(config, fjRef, { since: "2025-01-02T03:04:05Z|2|1" }).pipe(
+        Effect.provide(fj.layer),
+      );
+      expect(forgejo.status).toEqual({
+        state: "open",
+        url: "https://codeberg.org/a/b/pulls/9",
+        checks: "unknown",
+        review: "none",
+        draft: true,
+      });
+    }),
+  );
+
   describe("change fingerprints", () => {
     it.effect("skips the activity lists of a Forgejo PR whose fingerprint is unchanged", () =>
       Effect.gen(function* () {

@@ -593,6 +593,19 @@ describe("prEvents", () => {
   });
 });
 
+describe("prEvents draft", () => {
+  it("fires ready-for-review when a draft is marked ready, and stays quiet for old cursors", () => {
+    const draft = { ...seenPr("open"), draft: true };
+    const ready = { ...seenPr("open"), draft: false };
+    expect(
+      prEvents(
+        { "h/o/r#1": draft, "h/o/r#2": seenPr("open"), "h/o/r#3": ready, "h/o/r#4": draft },
+        { "h/o/r#1": ready, "h/o/r#2": ready, "h/o/r#3": draft, "h/o/r#4": draft },
+      ),
+    ).toEqual([ev("pr", { pr: "h/o/r#1", change: "ready-for-review", url: "u" })]);
+  });
+});
+
 describe("capacityWakeEvents", () => {
   const queued = [
     { item: "i1", machine: "worker", order: 1 },

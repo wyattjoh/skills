@@ -624,7 +624,10 @@ const prBadge = (t: Theme, item: Item, link: PrLink): Element =>
     label: link.label,
     caption: link.ref,
     icon: HERDR_ICONS.gitBranch,
-    tone: link.state === undefined ? t.muted : role(t, PR_STATE_TONES[link.state]),
+    tone:
+      link.state === undefined || (link.state === "open" && link.draft === true)
+        ? t.muted
+        : role(t, PR_STATE_TONES[link.state]),
   })
     .cursor_pointer()
     .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
