@@ -48,8 +48,31 @@ export const parsePrRef = (input: string): PrRef | undefined => {
   return { host, slug, number, key: `${host}/${slug}#${number}` };
 };
 
+/**
+ * Classify forge output instead of copying untrusted text, which may contain credentials or bodies.
+ * @param diagnostic Combined stderr and stdout of a failed forge command.
+ * @returns A fixed description of the failure.
+ */
+export const forgeFailureDetail = (diagnostic: string): string =>
+  /HTTP 401\b|bad credentials|not logged in|gh auth login|auth\.(?:required|missing|unauthorized)/i.test(
+    diagnostic,
+  )
+    ? "authentication required or rejected"
+    : /HTTP 404\b|not found|api\.operation_not_advertised/i.test(diagnostic)
+      ? "not found, inaccessible, or API operation not advertised"
+      : /HTTP 429\b|rate limit/i.test(diagnostic)
+        ? "rate limited"
+        : /HTTP 403\b|forbidden|permission denied/i.test(diagnostic)
+          ? "access forbidden"
+          : /timed?\s*out|timeout/i.test(diagnostic)
+            ? "request timed out"
+            : "unclassified failure";
+
+/** The status half of a PR snapshot. */
+export type PrStatus = Pick<PullRequest, "state" | "checks" | "review" | "url">;
+
 type Obj = Record<string, unknown>;
-const obj = (value: unknown): Obj => {
+export const obj = (value: unknown): Obj => {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("expected object");
   return value as Obj;
@@ -63,7 +86,7 @@ const id = (value: unknown): string => {
     throw new Error("invalid id");
   return String(value);
 };
-const link = (value: unknown, ref: PrRef, forge: ForgeKind): string => {
+export const link = (value: unknown, ref: PrRef, forge: ForgeKind): string => {
   const raw = text(value);
   if (
     [...raw].some((char) => {
@@ -134,15 +157,25 @@ const normalize = (
   };
 };
 
+/** What a caller already knows about a PR, so `readPr` can skip requests. */
+export type ReadPrOptions = {
+  /** Status (and change fingerprint) read by a batched query: skips the GitHub status request. */
+  known?: { status: PrStatus; fingerprint: string } | undefined;
+  /** The fingerprint of the last full read: activity lists are skipped while it still matches. */
+  since?: string | undefined;
+};
+
 /**
- * Read a PR directly and return status and all provably available activity metadata.
+ * Read a PR and return its status and, unless `options.since` still matches its change fingerprint,
+ * all provably available activity metadata.
  * @param config Forge host configuration.
  * @param ref Canonical PR identity.
  * @returns A complete snapshot or a typed failure; no partial snapshot is returned.
  */
-export const fetchPrActivity = Effect.fn("fetchPrActivity")(function* (
+export const readPr = Effect.fn("readPr")(function* (
   config: Pick<Config, "forges">,
   ref: PrRef,
+  options: ReadPrOptions = {},
 ) {
   const parsed = parsePrRef(ref.key);
   const fail = (message: string) => new PrActivityError({ ref: ref.key, message });
@@ -164,22 +197,7 @@ export const fetchPrActivity = Effect.fn("fetchPrActivity")(function* (
       ),
       Effect.flatMap((out) => {
         if (out.exitCode === 0) return Effect.succeed(out.stdout);
-        // Classify output instead of copying untrusted text, which may contain credentials or bodies.
-        const diagnostic = `${out.stderr}\n${out.stdout}`;
-        const detail =
-          /HTTP 401\b|bad credentials|not logged in|gh auth login|auth\.(?:required|missing|unauthorized)/i.test(
-            diagnostic,
-          )
-            ? "authentication required or rejected"
-            : /HTTP 404\b|not found|api\.operation_not_advertised/i.test(diagnostic)
-              ? "not found, inaccessible, or API operation not advertised"
-              : /HTTP 429\b|rate limit/i.test(diagnostic)
-                ? "rate limited"
-                : /HTTP 403\b|forbidden|permission denied/i.test(diagnostic)
-                  ? "access forbidden"
-                  : /timed?\s*out|timeout/i.test(diagnostic)
-                    ? "request timed out"
-                    : "unclassified failure";
+        const detail = forgeFailureDetail(`${out.stderr}\n${out.stdout}`);
         return Effect.fail(fail(`forge command failed (exit ${out.exitCode}): ${detail}`));
       }),
     );
@@ -307,105 +325,115 @@ export const fetchPrActivity = Effect.fn("fetchPrActivity")(function* (
       return yield* fail("Forgejo pagination exceeded 20 pages");
     });
   const fjCollection = (path: string, expected?: number) => reconcile(() => fjScan(path, expected));
-  let status: Pick<PullRequest, "state" | "checks" | "review" | "url">;
+  let status: PrStatus;
+  let fingerprint: string | undefined;
+  const unchanged = () =>
+    options.since !== undefined && fingerprint !== undefined && fingerprint === options.since;
   let reviews: unknown[];
   let comments: unknown[];
   let inline: unknown[] = [];
   if (kind === "github") {
-    const raw = yield* run([
-      "gh",
-      "pr",
-      "view",
-      String(ref.number),
-      "-R",
-      `${ref.host}/${ref.slug}`,
-      "--json",
-      "state,url,reviewDecision,statusCheckRollup",
-    ]);
-    status = yield* decode((): Pick<PullRequest, "state" | "checks" | "review" | "url"> => {
-      const p = obj(JSON.parse(raw));
-      if (
-        !["OPEN", "CLOSED", "MERGED"].includes(String(p.state)) ||
-        (p.statusCheckRollup != null && !Array.isArray(p.statusCheckRollup)) ||
-        (p.reviewDecision != null &&
-          (typeof p.reviewDecision !== "string" ||
-            !["", "APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"].includes(p.reviewDecision)))
-      )
-        throw new Error("invalid status");
-      const checks = (p.statusCheckRollup ?? []).map(obj);
-      for (const check of checks) {
-        for (const field of ["conclusion", "state", "status"]) {
-          if (check[field] != null && typeof check[field] !== "string")
-            throw new Error("invalid check field");
-        }
-        const checkStatus =
-          typeof check.status === "string" ? check.status.toUpperCase() : undefined;
-        const state = typeof check.state === "string" ? check.state.toUpperCase() : undefined;
-        const conclusion =
-          typeof check.conclusion === "string" ? check.conclusion.toUpperCase() : undefined;
+    if (options.known !== undefined) {
+      status = options.known.status;
+      fingerprint = options.known.fingerprint;
+    } else {
+      const raw = yield* run([
+        "gh",
+        "pr",
+        "view",
+        String(ref.number),
+        "-R",
+        `${ref.host}/${ref.slug}`,
+        "--json",
+        "state,url,reviewDecision,statusCheckRollup",
+      ]);
+      status = yield* decode((): Pick<PullRequest, "state" | "checks" | "review" | "url"> => {
+        const p = obj(JSON.parse(raw));
         if (
-          checkStatus !== undefined &&
-          !["QUEUED", "IN_PROGRESS", "COMPLETED", "WAITING", "REQUESTED", "PENDING"].includes(
-            checkStatus,
+          !["OPEN", "CLOSED", "MERGED"].includes(String(p.state)) ||
+          (p.statusCheckRollup != null && !Array.isArray(p.statusCheckRollup)) ||
+          (p.reviewDecision != null &&
+            (typeof p.reviewDecision !== "string" ||
+              !["", "APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"].includes(p.reviewDecision)))
+        )
+          throw new Error("invalid status");
+        const checks = (p.statusCheckRollup ?? []).map(obj);
+        for (const check of checks) {
+          for (const field of ["conclusion", "state", "status"]) {
+            if (check[field] != null && typeof check[field] !== "string")
+              throw new Error("invalid check field");
+          }
+          const checkStatus =
+            typeof check.status === "string" ? check.status.toUpperCase() : undefined;
+          const state = typeof check.state === "string" ? check.state.toUpperCase() : undefined;
+          const conclusion =
+            typeof check.conclusion === "string" ? check.conclusion.toUpperCase() : undefined;
+          if (
+            checkStatus !== undefined &&
+            !["QUEUED", "IN_PROGRESS", "COMPLETED", "WAITING", "REQUESTED", "PENDING"].includes(
+              checkStatus,
+            )
           )
-        )
-          throw new Error("unknown check status");
-        if (
-          state !== undefined &&
-          !["EXPECTED", "ERROR", "FAILURE", "PENDING", "SUCCESS"].includes(state)
-        )
-          throw new Error("unknown check state");
-        if (
-          conclusion !== undefined &&
-          conclusion !== "" &&
-          ![
-            "SUCCESS",
-            "FAILURE",
-            "NEUTRAL",
-            "CANCELLED",
-            "SKIPPED",
-            "TIMED_OUT",
-            "ACTION_REQUIRED",
-            "STARTUP_FAILURE",
-            "STALE",
-          ].includes(conclusion)
-        )
-          throw new Error("unknown check conclusion");
-        if (!checkStatus && !state) throw new Error("missing check status");
-        if (checkStatus === "COMPLETED" && !conclusion && !state)
-          throw new Error("missing conclusion");
-      }
-      const states = checks.map((c) => String(c.conclusion || c.state || "").toUpperCase());
-      return {
-        state: String(p.state).toLowerCase() as PullRequest["state"],
-        url: link(p.url, ref, kind),
-        review:
-          p.reviewDecision === "APPROVED"
-            ? "approved"
-            : p.reviewDecision === "CHANGES_REQUESTED"
-              ? "changes_requested"
-              : "none",
-        checks:
-          checks.length === 0
-            ? "none"
-            : states.some((s) =>
-                  [
-                    "FAILURE",
-                    "ERROR",
-                    "TIMED_OUT",
-                    "CANCELLED",
-                    "ACTION_REQUIRED",
-                    "STARTUP_FAILURE",
-                    "STALE",
-                  ].includes(s),
-                )
-              ? "fail"
-              : checks.some((c) => String(c.status ?? "COMPLETED").toUpperCase() !== "COMPLETED") ||
-                  states.some((s) => s === "PENDING" || s === "EXPECTED" || s === "")
-                ? "pending"
-                : "pass",
-      };
-    });
+            throw new Error("unknown check status");
+          if (
+            state !== undefined &&
+            !["EXPECTED", "ERROR", "FAILURE", "PENDING", "SUCCESS"].includes(state)
+          )
+            throw new Error("unknown check state");
+          if (
+            conclusion !== undefined &&
+            conclusion !== "" &&
+            ![
+              "SUCCESS",
+              "FAILURE",
+              "NEUTRAL",
+              "CANCELLED",
+              "SKIPPED",
+              "TIMED_OUT",
+              "ACTION_REQUIRED",
+              "STARTUP_FAILURE",
+              "STALE",
+            ].includes(conclusion)
+          )
+            throw new Error("unknown check conclusion");
+          if (!checkStatus && !state) throw new Error("missing check status");
+          if (checkStatus === "COMPLETED" && !conclusion && !state)
+            throw new Error("missing conclusion");
+        }
+        const states = checks.map((c) => String(c.conclusion || c.state || "").toUpperCase());
+        return {
+          state: String(p.state).toLowerCase() as PullRequest["state"],
+          url: link(p.url, ref, kind),
+          review:
+            p.reviewDecision === "APPROVED"
+              ? "approved"
+              : p.reviewDecision === "CHANGES_REQUESTED"
+                ? "changes_requested"
+                : "none",
+          checks:
+            checks.length === 0
+              ? "none"
+              : states.some((s) =>
+                    [
+                      "FAILURE",
+                      "ERROR",
+                      "TIMED_OUT",
+                      "CANCELLED",
+                      "ACTION_REQUIRED",
+                      "STARTUP_FAILURE",
+                      "STALE",
+                    ].includes(s),
+                  )
+                ? "fail"
+                : checks.some(
+                      (c) => String(c.status ?? "COMPLETED").toUpperCase() !== "COMPLETED",
+                    ) || states.some((s) => s === "PENDING" || s === "EXPECTED" || s === "")
+                  ? "pending"
+                  : "pass",
+        };
+      });
+    }
+    if (unchanged()) return { status, fingerprint, activities: undefined };
     reviews = yield* ghPages(`${base}/pulls/${ref.number}/reviews`);
     comments = yield* ghPages(`${base}/issues/${ref.number}/comments`);
     inline = yield* ghPages(`${base}/pulls/${ref.number}/comments`);
@@ -430,6 +458,15 @@ export const fetchPrActivity = Effect.fn("fetchPrActivity")(function* (
         review: "none",
       };
     });
+    fingerprint = yield* decode(() => {
+      const p = obj(response.body);
+      return typeof p.updated_at === "string" &&
+        Number.isSafeInteger(p.comments) &&
+        Number.isSafeInteger(p.review_comments)
+        ? `${p.updated_at}|${p.comments}|${p.review_comments}`
+        : undefined;
+    });
+    if (unchanged()) return { status, fingerprint, activities: undefined };
     reviews = yield* fjCollection(`${base}/pulls/${ref.number}/reviews`);
     comments = yield* fjCollection(`${base}/issues/${ref.number}/comments`);
     for (const review of reviews) {
@@ -456,5 +493,19 @@ export const fetchPrActivity = Effect.fn("fetchPrActivity")(function* (
     if (new Set(keys).size !== keys.length) throw new Error("duplicate activity");
     return result;
   });
-  return { status, activities };
+  return { status, fingerprint, activities };
+});
+
+/**
+ * Read a PR directly and return status and all provably available activity metadata.
+ * @param config Forge host configuration.
+ * @param ref Canonical PR identity.
+ * @returns A complete snapshot or a typed failure; no partial snapshot is returned.
+ */
+export const fetchPrActivity = Effect.fn("fetchPrActivity")(function* (
+  config: Pick<Config, "forges">,
+  ref: PrRef,
+) {
+  const { status, activities } = yield* readPr(config, ref);
+  return { status, activities: activities! };
 });

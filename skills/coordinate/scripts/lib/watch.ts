@@ -23,7 +23,9 @@ import { normalizePersistedWatchEvent } from "./backlog-store/outbox.ts";
 import type { Config } from "./config.ts";
 import { checkDomainName, L, readEnded, Refused, sessionOf } from "./fleet.ts";
 import * as hc from "./herdr.ts";
-import { fetchPrActivity, parsePrRef } from "./pr-activity.ts";
+import { parsePrRef, readPr } from "./pr-activity.ts";
+import type { Proc } from "./proc.ts";
+import { batchKey, fullRefreshMs, type PassBatch, pollDelayMs, readPassBatch } from "./pr-batch.ts";
 import { domainRepos } from "./status.ts";
 import { acquireLock, clearStale, markStale, releaseLock, releaseLockSync } from "./watch-lock.ts";
 import type { WatchLogEntry, WatchView } from "./watch-terminal.ts";
@@ -80,7 +82,20 @@ export type SeenDelegate = { name: string; status: string | undefined; turn: num
 export type SeenPr = { state: string; checks: string; review: string; url: string };
 
 /** A subscription generation's last complete read and current outage. */
-export type PrCursor = { pr: string; status: SeenPr; ids: string[]; error: string | undefined };
+export type PrCursor = {
+  pr: string;
+  status: SeenPr;
+  ids: string[];
+  error: string | undefined;
+  /** The forge's change fingerprint at the last poll: activity lists are re-read only when it moves. */
+  fingerprint?: string | undefined;
+  /** When the activity lists were last read in full, for the periodic safety refresh. */
+  fullAt?: number | undefined;
+  /** Consecutive polls that found nothing new: pacing slows a quiet PR. */
+  quiet?: number | undefined;
+  /** The earliest time the next poll is due. */
+  nextAt?: number | undefined;
+};
 
 /** A reminder schedule belongs to one uninterrupted delegate state and turn. */
 export type IdleReminder = {
@@ -1394,6 +1409,15 @@ export const snapshotDelegates = Effect.fn("snapshotDelegates")(function* (domai
   return { delegates: snapshot, down };
 });
 
+/** The forge pass a poll belongs to. */
+export type PollPass = {
+  /** The pass's one shared batched read; each subscription takes its PR's entry from it. */
+  batch: Effect.Effect<PassBatch, never, Proc> | undefined;
+  now: number;
+  /** The configured forge interval: the fastest a PR is polled. */
+  forgeIntervalMs: number;
+};
+
 /**
  * Poll at most four generations concurrently, rotating fairly between them. The watcher runs
  * each selected generation in a child fiber and commits its result on a later tick. A complete
@@ -1402,6 +1426,8 @@ export const snapshotDelegates = Effect.fn("snapshotDelegates")(function* (domai
  * @param subscriptions Current explicit subscriptions.
  * @param previous Committed generation cursors.
  * @param rotation Last polled generation.
+ * @param pass The forge pass these polls belong to: its shared batched read, its time and its
+ * base interval. Without one every PR is read on its own, as a manual call does.
  * @returns Updated cursors, rotation, and events to commit atomically together.
  */
 export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
@@ -1409,7 +1435,9 @@ export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
   subscriptions: readonly { id: string; pr: string; baseline: { status: SeenPr; ids: string[] } }[],
   previous: Readonly<Record<string, PrCursor>>,
   rotation: string | undefined,
+  pass: PollPass = { batch: undefined, now: Date.now(), forgeIntervalMs: 60_000 },
 ) {
+  const batch = pass.batch === undefined ? undefined : yield* pass.batch;
   const sorted = subscriptions.toSorted((a, b) => a.id.localeCompare(b.id));
   const start = rotation === undefined ? 0 : sorted.findIndex(({ id }) => id > rotation);
   const ordered = [
@@ -1428,32 +1456,44 @@ export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
             ? cursors[id]!
             : { pr, status: baseline.status, ids: baseline.ids, error: undefined };
         const ref = parsePrRef(pr);
+        const entry = ref === undefined ? undefined : batch?.entries.get(batchKey(ref));
+        const batchError = entry?.kind === "error" ? entry.message : undefined;
+        const fullDue =
+          before.fullAt === undefined || pass.now - before.fullAt >= fullRefreshMs(id);
         const timed =
-          ref === undefined
+          ref === undefined || batchError !== undefined
             ? undefined
-            : yield* fetchPrActivity(config, ref).pipe(
-                Effect.result,
-                Effect.timeoutOption(120_000),
-              );
+            : yield* readPr(config, ref, {
+                known:
+                  entry?.kind === "ok"
+                    ? { status: entry.status, fingerprint: entry.fingerprint }
+                    : undefined,
+                since: fullDue ? undefined : before.fingerprint,
+              }).pipe(Effect.result, Effect.timeoutOption(120_000));
         const result = timed === undefined || Option.isNone(timed) ? undefined : timed.value;
         if (result === undefined || Result.isFailure(result)) {
           const error =
-            result === undefined
+            batchError ??
+            (result === undefined
               ? ref === undefined
                 ? "invalid PR reference"
                 : "PR polling timed out after 120s"
-              : failureText(result.failure);
+              : failureText(result.failure));
           return {
             id,
-            cursor: { ...before, error },
+            cursor: {
+              ...before,
+              error,
+              nextAt: pass.now + pollDelayMs({ ...before, error }, pass.forgeIntervalMs, id),
+            },
             events:
               before.error === error ? [] : [watchEvent("pr-unavailable", { pr }, "", { error })],
           };
         }
-        const { status, activities } = result.success;
+        const { status, fingerprint, activities } = result.success;
         const prChanges = prEvents({ [pr]: before.status }, { [pr]: status });
         const seen = new Set(before.ids);
-        for (const activity of activities) {
+        for (const activity of activities ?? []) {
           const key = `${activity.kind}:${activity.id}`;
           if (seen.has(key)) continue;
           seen.add(key);
@@ -1469,7 +1509,18 @@ export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
             }),
           );
         }
-        return { id, cursor: { pr, status, ids: [...seen], error: undefined }, events: prChanges };
+        const quiet = prChanges.length === 0 ? (before.quiet ?? 0) + 1 : 0;
+        const cursor: PrCursor = {
+          pr,
+          status,
+          ids: [...seen],
+          error: undefined,
+          fingerprint,
+          fullAt: activities === undefined ? before.fullAt : pass.now,
+          quiet,
+        };
+        cursor.nextAt = pass.now + pollDelayMs(cursor, pass.forgeIntervalMs, id);
+        return { id, cursor, events: prChanges };
       }),
     ),
     { concurrency: 4 },
@@ -1672,6 +1723,10 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       );
     const started = clock();
     let lastForge = Number.NEGATIVE_INFINITY;
+    // GitHub asked for a pause (rate limit): no forge pass starts before then.
+    let forgePausedUntil = Number.NEGATIVE_INFINITY;
+    // The current pass's one shared batched read, memoized across the jobs that use it.
+    let passBatch: { ids: Set<string>; effect: Effect.Effect<PassBatch, never, Proc> } | undefined;
     let finishing: string[] | undefined;
     let knownSubscriptions = new Set<string>();
     let pendingSubscriptions = new Set<string>();
@@ -2189,7 +2244,9 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
             if (
               !prJobs.has(id) &&
               finishing === undefined &&
-              (!knownSubscriptions.has(id) || snapshot.prCursors[id]?.error === conflict)
+              ((!knownSubscriptions.has(id) &&
+                (snapshot.prCursors[id]?.nextAt ?? Number.NEGATIVE_INFINITY) <= clock()) ||
+                snapshot.prCursors[id]?.error === conflict)
             )
               pendingSubscriptions.add(id);
             continue;
@@ -2220,9 +2277,20 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           snapshot.prCursors = { ...snapshot.prCursors, ...result.cursors };
           lines.push(...result.events);
         }
-        if (finishing === undefined && clock() - lastForge >= options.forgeIntervalMs) {
+        if (
+          finishing === undefined &&
+          clock() - lastForge >= options.forgeIntervalMs &&
+          clock() >= forgePausedUntil
+        ) {
+          // A PR polls again once its last poll's pacing says so: quiet and finished PRs wait longer.
           for (const id of active)
-            if (!conflicted.has(id) && !prJobs.has(id)) pendingSubscriptions.add(id);
+            if (
+              !conflicted.has(id) &&
+              !prJobs.has(id) &&
+              (snapshot.prCursors[id]?.nextAt ?? Number.NEGATIVE_INFINITY) <= clock()
+            )
+              pendingSubscriptions.add(id);
+          passBatch = undefined;
           lastForge = clock();
         }
         const waiting = subscriptions
@@ -2235,6 +2303,22 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           ...waiting.slice(after < 0 ? 0 : after),
           ...waiting.slice(0, after < 0 ? 0 : after),
         ];
+        if (
+          ordered.length > 0 &&
+          (passBatch === undefined || !waiting.every(({ id }) => passBatch?.ids.has(id)))
+        ) {
+          const effect = yield* Effect.cached(
+            readPassBatch(config, waiting, clock()).pipe(
+              Effect.tap((read) =>
+                Effect.sync(() => {
+                  if (read.pauseUntil !== undefined)
+                    forgePausedUntil = Math.max(forgePausedUntil, read.pauseUntil);
+                }),
+              ),
+            ),
+          );
+          passBatch = { ids: new Set(waiting.map(({ id }) => id)), effect };
+        }
         for (const subscription of ordered.slice(0, 4 - prJobs.size)) {
           if (stopping || (!options.follow && clock() - started >= options.maxMs)) break;
           const id = subscription.id;
@@ -2247,6 +2331,11 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               [subscription],
               before === undefined ? {} : { [id]: before },
               undefined,
+              {
+                batch: passBatch?.effect,
+                now: clock(),
+                forgeIntervalMs: options.forgeIntervalMs,
+              },
             ).pipe(
               Effect.exit,
               Effect.tap((exit) =>

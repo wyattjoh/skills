@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
 import { fakeProc, ok } from "./proc.ts";
-import { fetchPrActivity, parsePrRef } from "./pr-activity.ts";
+import { fetchPrActivity, parsePrRef, readPr } from "./pr-activity.ts";
 
 const ref = parsePrRef("GitHub.com/Owner/repo#42")!;
 const config = { forges: { "github.com": "github" as const, "codeberg.org": "forgejo" as const } };
@@ -33,6 +33,27 @@ const status = JSON.stringify({
   reviewDecision: "APPROVED",
   statusCheckRollup: [],
 });
+
+const fjRef = parsePrRef("codeberg.org/a/b#9")!;
+
+const fjPull = (comments: number) =>
+  ok(
+    JSON.stringify({
+      status: "success",
+      result: {
+        status: 200,
+        headers: {},
+        body: {
+          state: "open",
+          merged: false,
+          html_url: "https://codeberg.org/a/b/pulls/9",
+          updated_at: "2025-01-02T03:04:05Z",
+          comments,
+          review_comments: 1,
+        },
+      },
+    }),
+  );
 
 describe("PR activity", () => {
   it("validates explicit canonical identities", () => {
@@ -496,4 +517,65 @@ describe("PR activity", () => {
       );
     }),
   );
+
+  describe("change fingerprints", () => {
+    it.effect("skips the activity lists of a Forgejo PR whose fingerprint is unchanged", () =>
+      Effect.gen(function* () {
+        const fake = fakeProc(() => fjPull(2));
+        const result = yield* readPr(config, fjRef, { since: "2025-01-02T03:04:05Z|2|1" }).pipe(
+          Effect.provide(fake.layer),
+        );
+        expect(result).toEqual({
+          status: {
+            state: "open",
+            url: "https://codeberg.org/a/b/pulls/9",
+            checks: "unknown",
+            review: "none",
+          },
+          fingerprint: "2025-01-02T03:04:05Z|2|1",
+          activities: undefined,
+        });
+        expect(fake.calls.length).toBe(1);
+      }),
+    );
+
+    it.effect("reads the lists of a Forgejo PR whose fingerprint moved", () =>
+      Effect.gen(function* () {
+        const fake = fakeProc((args) =>
+          args.includes("/repos/a/b/pulls/9") ? fjPull(3) : envelope([], 0),
+        );
+        const result = yield* readPr(config, fjRef, { since: "2025-01-02T03:04:05Z|2|1" }).pipe(
+          Effect.provide(fake.layer),
+        );
+        expect(result.fingerprint).toBe("2025-01-02T03:04:05Z|3|1");
+        expect(result.activities).toEqual([]);
+        expect(fake.calls.length).toBe(3);
+      }),
+    );
+
+    it.effect("takes a known GitHub status without asking for it, and skips unchanged lists", () =>
+      Effect.gen(function* () {
+        const known = {
+          status: {
+            state: "open" as const,
+            url: "https://github.com/Owner/repo/pull/42",
+            review: "none" as const,
+            checks: "pass" as const,
+          },
+          fingerprint: "f1",
+        };
+        const skipped = fakeProc(() => ok());
+        expect(
+          yield* readPr(config, ref, { known, since: "f1" }).pipe(Effect.provide(skipped.layer)),
+        ).toEqual({ status: known.status, fingerprint: "f1", activities: undefined });
+        expect(skipped.calls.length).toBe(0);
+        const read = fakeProc(() => ok(http([])));
+        const result = yield* readPr(config, ref, { known, since: "f0" }).pipe(
+          Effect.provide(read.layer),
+        );
+        expect(result.activities).toEqual([]);
+        expect(read.calls.length).toBe(3);
+      }),
+    );
+  });
 });

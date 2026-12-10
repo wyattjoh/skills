@@ -1185,7 +1185,127 @@ const subscription = (index: number) => ({
   baseline: { status: seenPr("open", "none"), ids: [] },
 });
 
+const prData = (argv: readonly string[], remote: { comments: number }) =>
+  ok(
+    JSON.stringify({
+      data: {
+        rateLimit: { cost: 1, remaining: 4000, resetAt: "2099-01-01T00:00:00Z" },
+        ...Object.fromEntries(
+          argv
+            .filter((arg) => /^p\d+=/.test(arg))
+            .map((arg) => {
+              const [name, number] = arg.split("=");
+              return [
+                name!.replace("p", "r"),
+                {
+                  pullRequest: {
+                    state: "OPEN",
+                    url: `https://github.com/o/r/pull/${number}`,
+                    updatedAt: "2026-01-02T00:00:00Z",
+                    reviewDecision: null,
+                    reviews: { totalCount: 0 },
+                    comments: { totalCount: remote.comments },
+                    reviewThreads: { totalCount: 0 },
+                    commits: { nodes: [] },
+                  },
+                },
+              ];
+            }),
+        ),
+      },
+    }),
+  );
+
 describe("watch subscribed PRs", () => {
+  it.live("reads three subscribed PRs in one batched request and leaves quiet ones for later", () =>
+    Effect.gen(function* () {
+      const { config, documentFile, stateFile } = yield* dueDomain();
+      const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+      backlog.prSubscriptions = [1, 2, 3].map(subscription);
+      writeFileSync(documentFile, JSON.stringify(backlog));
+      const fake = fakeProc((argv) => {
+        if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+        if (argv[0] === "gh" && argv[2] === "graphql") return prData(argv, { comments: 0 });
+        if (argv[0] === "gh" && argv[1] === "api") return ok("HTTP/1.1 200 OK\r\n\r\n[]");
+        throw new Error(`unexpected command: ${argv.join(" ")}`);
+      });
+      const arm = () =>
+        withProc(
+          watch(config, {
+            domain: "app",
+            intervalMs: 5,
+            forgeIntervalMs: 60_000,
+            maxMs: 300,
+            owner: undefined,
+            replace: false,
+            deliver: false,
+            today: () => "2026-11-12",
+            follow: false,
+            emit: () => undefined,
+          }),
+          fake.layer,
+        );
+      yield* arm();
+      const gh = () => fake.calls.filter(({ argv }) => argv[0] === "gh").map(({ argv }) => argv[2]);
+      // One batched read, then each PR's three lists once: no fingerprint was known yet.
+      expect(gh().filter((kind) => kind === "graphql").length).toBe(1);
+      expect(gh().length).toBe(10);
+      const cursors = JSON.parse(readFileSync(stateFile, "utf8")).prCursors;
+      expect(Object.values<{ fingerprint: string }>(cursors).map((c) => c.fingerprint)).toEqual([
+        "2026-01-02T00:00:00Z|0|0|0",
+        "2026-01-02T00:00:00Z|0|0|0",
+        "2026-01-02T00:00:00Z|0|0|0",
+      ]);
+      // A re-armed watcher finds every PR still waiting out its pacing delay: no request at all.
+      const saved = JSON.parse(readFileSync(stateFile, "utf8"));
+      saved.due = [];
+      writeFileSync(stateFile, JSON.stringify(saved));
+      const before = fake.calls.length;
+      yield* arm();
+      expect(fake.calls.slice(before).filter(({ argv }) => argv[0] === "gh")).toEqual([]);
+    }),
+  );
+
+  it.live("pauses forge passes after a rate limit and reports each PR once", () =>
+    Effect.gen(function* () {
+      const { config, documentFile } = yield* dueDomain();
+      const backlog = JSON.parse(readFileSync(documentFile, "utf8"));
+      backlog.prSubscriptions = [1, 2].map(subscription);
+      writeFileSync(documentFile, JSON.stringify(backlog));
+      const fake = fakeProc((argv) => {
+        if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
+        if (argv[0] === "gh")
+          return { exitCode: 1, stdout: "", stderr: "gh: API rate limit exceeded (HTTP 403)" };
+        throw new Error(`unexpected command: ${argv.join(" ")}`);
+      });
+      const emitted: string[] = [];
+      yield* withProc(
+        watch(config, {
+          domain: "app",
+          intervalMs: 5,
+          forgeIntervalMs: 20,
+          maxMs: 300,
+          owner: undefined,
+          replace: false,
+          deliver: false,
+          today: () => "2026-11-12",
+          follow: false,
+          emit: (line) => {
+            emitted.push(eventText(line));
+          },
+        }),
+        fake.layer,
+      );
+      expect(fake.calls.filter(({ argv }) => argv[0] === "gh").length).toBe(1);
+      expect(emitted.filter((line) => line.includes("pr-unavailable"))).toEqual(
+        [1, 2].map(
+          (n) =>
+            `<event kind="pr-unavailable" pr="github.com/o/r#${n}"><error>forge command failed (exit 1): rate limited</error></event>`,
+        ),
+      );
+    }),
+  );
+
   it.live(
     "delivers an unrelated one-shot event promptly, then commits a slow PR result before returning",
     () =>
@@ -1693,7 +1813,8 @@ describe("watch subscribed PRs", () => {
           }),
           delayed,
         );
-        expect(interrupted).toBe(4);
+        // The four jobs share one batched read, so one request is in flight and cancelled.
+        expect(interrupted).toBe(1);
         expect(Date.now() - start < 600).toBe(true);
         expect(emitted.filter((line) => line.includes('kind="due"'))).toEqual([
           '<event kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>',
@@ -1716,7 +1837,7 @@ describe("watch subscribed PRs", () => {
             delayed,
           ),
         ).toEqual(alive);
-        expect(interrupted).toBe(4);
+        expect(interrupted).toBe(1);
         const healthy = fakeProc((argv) => {
           if (argv[0] === "hc" && argv[1] === "ls") return ok('{"terminals":[]}');
           if (argv[0] === "gh" && argv[1] === "pr")

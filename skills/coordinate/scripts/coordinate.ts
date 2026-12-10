@@ -3068,9 +3068,10 @@ const watchCommand = Command.make(
       "coordinator, or manager to also watch the coordinator fleet (labels, plus leases on herdr-doc)",
     ).pipe(Flag.withDefault("coordinator")),
     interval: stringFlag("interval", "herdr-core poll interval").pipe(Flag.withDefault("5")),
-    forgeInterval: stringFlag("forge-interval", "GitHub/Forgejo and due-date poll interval").pipe(
-      Flag.withDefault("90"),
-    ),
+    forgeInterval: stringFlag(
+      "forge-interval",
+      "fastest GitHub/Forgejo and due-date poll interval; quiet and finished PRs poll slower",
+    ).pipe(Flag.withDefault("90")),
     maxMinutes: stringFlag(
       "max-minutes",
       "exit with an alive line after this long without events",
