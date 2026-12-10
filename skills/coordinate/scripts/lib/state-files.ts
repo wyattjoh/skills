@@ -161,6 +161,32 @@ const moveAside = async (folder: string, suffix: string): Promise<void> => {
 };
 
 /**
+ * Move an ownerless folder aside, then re-check it: a live writer may have replaced the judged
+ * folder with its own between the judgment and the rename, and its folder must not stay moved.
+ * One that now has an owner record goes back where it was; when something else already took the
+ * path it stays aside, never deleted.
+ */
+export const moveOwnerlessAside = async (folder: string): Promise<void> => {
+  const aside = `${folder}.abandoned-${randomUUID()}`;
+  try {
+    await rename(folder, aside);
+  } catch (error) {
+    if (["ENOENT", "EEXIST", "ENOTEMPTY"].some((code) => hasCode(error, code))) return;
+    throw error;
+  }
+  const owned = await readFile(join(aside, "owner.json"), "utf8").then(
+    () => true,
+    () => false,
+  );
+  if (!owned) return;
+  try {
+    await rename(aside, folder);
+  } catch (error) {
+    if (!["ENOENT", "EEXIST", "ENOTEMPTY"].some((code) => hasCode(error, code))) throw error;
+  }
+};
+
+/**
  * A lock left by a writer that died on this host is moved aside to a name unique to its token,
  * never deleted, so two recoveries cannot remove a lock a third writer just took. A lock with no
  * readable owner record is moved aside once it is past the grace period.
@@ -170,7 +196,7 @@ const recoverDeadWriter = async (lock: string): Promise<void> => {
   try {
     owner = JSON.parse(await readFile(join(lock, "owner.json"), "utf8"));
   } catch {
-    if (await ownerlessExpired(lock)) await moveAside(lock, randomUUID());
+    if (await ownerlessExpired(lock)) await moveOwnerlessAside(lock);
     return;
   }
   if (
@@ -282,7 +308,7 @@ const acquireClaim = async (path: string): Promise<StoreClaim> => {
       } catch (cause) {
         if (!(await ownerlessExpired(path)))
           throw new Error(`queued launch claim is unreadable: ${path}`, { cause });
-        await moveAside(path, randomUUID());
+        await moveOwnerlessAside(path);
         continue;
       }
       if (

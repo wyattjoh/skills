@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
-import { existsSync, mkdirSync, readdirSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Fiber } from "effect";
 import { tempDir } from "./fixture.ts";
-import { filesStore } from "./state-files.ts";
+import { filesStore, moveOwnerlessAside } from "./state-files.ts";
 import { keys } from "./state-store.ts";
 
 const age = (path: string, ms: number): void => {
@@ -88,6 +88,32 @@ describe("files store over an ownerless lock or claim", () => {
       const stateDir = tempDir("coordinate-ownerless-");
       ownerlessClaim(stateDir, 60_000);
       expect(yield* filesStore(stateDir).heldClaims(["app"])).toEqual([]);
+    }),
+  );
+
+  it.live("a folder that gained an owner after it was judged ownerless is put back", () =>
+    Effect.promise(async () => {
+      const stateDir = tempDir("coordinate-ownerless-");
+      const lock = ownerlessLock(stateDir, 60_000);
+      writeFileSync(join(lock, "owner.json"), '{"pid":1}');
+      await moveOwnerlessAside(lock);
+      expect([
+        readdirSync(join(stateDir, "backlogs")),
+        existsSync(join(lock, "owner.json")),
+      ]).toEqual([["app.lock"], true]);
+    }),
+  );
+
+  it.live("a still ownerless folder is moved aside by moveOwnerlessAside", () =>
+    Effect.promise(async () => {
+      const stateDir = tempDir("coordinate-ownerless-");
+      const lock = ownerlessLock(stateDir, 60_000);
+      await moveOwnerlessAside(lock);
+      expect(
+        readdirSync(join(stateDir, "backlogs")).map((name) =>
+          name.replace(/-[a-f0-9-]{36}$/, "-<id>"),
+        ),
+      ).toEqual(["app.lock.abandoned-<id>"]);
     }),
   );
 });
