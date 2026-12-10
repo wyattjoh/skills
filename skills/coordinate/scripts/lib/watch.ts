@@ -108,6 +108,11 @@ export type PrCursor = {
   fingerprint?: string | undefined;
   /** When the activity lists were last read in full (or the cursor was first fed by a batch), for the six-hour safety net. */
   fullAt?: number | undefined;
+  /**
+   * The newest creation time among activities that fell out of `ids`: a full read treats an
+   * unseen activity at or before it as already seen, so a PR over the id cap re-emits nothing.
+   */
+  evictedThrough?: string | undefined;
   /** Consecutive polls that found nothing new: pacing slows a quiet PR. */
   quiet?: number | undefined;
   /** The earliest time the next poll is due. */
@@ -1612,9 +1617,14 @@ export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
         const { status, fingerprint, activities } = result.success;
         const prChanges = prEvents({ [pr]: before.status }, { [pr]: status });
         const seen = new Set(before.ids);
+        const known = before.evictedThrough;
         for (const activity of activities ?? []) {
           const key = `${activity.kind}:${activity.id}`;
           if (seen.has(key)) continue;
+          if (known !== undefined && activity.at <= known) {
+            seen.add(key);
+            continue;
+          }
           seen.add(key);
           prChanges.push(
             watchEvent("pr-activity", {
@@ -1629,10 +1639,19 @@ export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
           );
         }
         const quiet = prChanges.length === 0 ? (before.quiet ?? 0) + 1 : 0;
+        const kept = boundCursorIds([...seen]);
+        const keptSet = new Set(kept);
+        const evictedAt = (activities ?? [])
+          .filter((activity) => !keptSet.has(`${activity.kind}:${activity.id}`))
+          .map((activity) => activity.at);
         const cursor: PrCursor = {
           pr,
           status,
-          ids: boundCursorIds([...seen]),
+          ids: kept,
+          evictedThrough: evictedAt.reduce<string | undefined>(
+            (newest, at) => (newest === undefined || at > newest ? at : newest),
+            known,
+          ),
           error: undefined,
           fingerprint,
           // A batch-fed poll that read no lists starts the safety net clock the first time only.

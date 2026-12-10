@@ -60,6 +60,7 @@ import {
   idleEvents,
   prEvents,
   pollSubscriptions,
+  type PrCursor,
   renderEvent,
   statusBeat,
   watch,
@@ -447,6 +448,64 @@ describe("idleEvents", () => {
       ),
     ]);
   });
+});
+
+describe("subscription polling over the cursor id cap", () => {
+  it.live("does not re-emit evicted activity on repeated full refreshes", () =>
+    Effect.gen(function* () {
+      const state = tempDir("coordinate-pr-cap-");
+      made.push(state);
+      const config = yield* resolveConfig(
+        { state_dir: state, forges: { "github.com": "github" } },
+        "/c",
+      );
+      const total = 2100;
+      const comments = Array.from({ length: total }, (_, index) => ({
+        id: index + 1,
+        user: { login: "alice" },
+        html_url: `https://github.com/o/r/pull/1#issuecomment-${index + 1}`,
+        created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+      }));
+      const fake = fakeProc((argv) => {
+        if (argv[1] === "pr")
+          return ok(
+            JSON.stringify({
+              state: "OPEN",
+              url: "https://github.com/o/r/pull/1",
+              reviewDecision: "",
+              statusCheckRollup: [],
+            }),
+          );
+        const endpoint = argv.at(-1) ?? "";
+        return ok(
+          `HTTP/1.1 200 OK\r\n\r\n${JSON.stringify(endpoint.includes("/issues/") ? comments : [])}`,
+        );
+      });
+      const subscriptions = [
+        {
+          id: "1",
+          pr: "github.com/o/r#1",
+          baseline: { status: seenPr("open", "none"), ids: [] as string[] },
+        },
+      ];
+      const day = 24 * 60 * 60 * 1000;
+      let cursors: Record<string, PrCursor> = {};
+      const counts: number[] = [];
+      for (const round of [0, 1, 2, 3]) {
+        const polled = yield* withProc(
+          pollSubscriptions(config, subscriptions, cursors, undefined, {
+            batch: undefined,
+            now: Date.UTC(2026, 5, 1) + round * 2 * day,
+            forgeIntervalMs: 60_000,
+          }),
+          fake.layer,
+        );
+        cursors = JSON.parse(JSON.stringify(polled.cursors));
+        counts.push(polled.events.length);
+      }
+      expect(counts).toEqual([total, 0, 0, 0]);
+    }),
+  );
 });
 
 describe("subscription polling", () => {
