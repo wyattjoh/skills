@@ -7845,6 +7845,36 @@ test("lists the domain's PR subscriptions on the Subscriptions page with their l
   expect(text(get(root, "subscription-github.com/a/b#8"))).toBe("a/b#8 Manual Items: none");
 });
 
+test("shows each subscription's last and next check on the Subscriptions page", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  const now = Date.now();
+  watchData.set(
+    "prs:alpha",
+    JSON.stringify([
+      {
+        pr: "github.com/a/b#7",
+        status: { state: "open", url: "u" },
+        lastCheckedAt: new Date(now - 4 * 60_000 - 5_000).toISOString(),
+        nextCheckAt: new Date(now + 11 * 60_000 + 5_000).toISOString(),
+        paceReason: "quiet",
+      },
+      {
+        pr: "github.com/a/b#8",
+        status: { state: "merged", url: "u" },
+        paceReason: "not yet checked",
+      },
+    ]),
+  );
+  const { ctx, render } = await mount();
+  openPage(render(), "subscriptions", ctx.cx);
+  const root = render();
+  expect(text(get(root, "subscription-watch-github.com/a/b#7"))).toBe(
+    "checked 4m ago · next in 11m · quiet",
+  );
+  expect(text(get(root, "subscription-watch-github.com/a/b#8"))).toBe("not yet checked");
+});
+
 test("opens a subscribed PR from the Subscriptions page: the status URL when known, else derived", async () => {
   focusDomain("alpha");
   const doc = withPrLinks();

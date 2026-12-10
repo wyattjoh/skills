@@ -31,6 +31,7 @@ import {
   batchActivities,
   batchKey,
   fullRefreshMs,
+  dormant,
   type PassBatch,
   pollDelayMs,
   pollDueAt,
@@ -1082,6 +1083,19 @@ const readState = (path: string) =>
   });
 
 /**
+ * The watcher's cursor for each PR subscription, by subscription id. Read-only: no lock is taken,
+ * and a missing or unreadable state file reads as none. A cursor may predate any later field.
+ * @param config Coordinate config.
+ * @param domain Domain name.
+ * @returns The cursors by subscription id.
+ */
+export const readPrCursors = Effect.fn("readPrCursors")(function* (config: Config, domain: string) {
+  yield* checkDomainName(domain);
+  const state = yield* readState(statePath(config.stateDir, domain));
+  return (state?.prCursors ?? {}) as Record<string, PrCursor | undefined>;
+});
+
+/**
  * The latest status the watcher saw for each PR subscription, by subscription id. Read-only: no
  * lock is taken, and a missing or unreadable state file, or a cursor with no usable status, adds
  * nothing.
@@ -1093,10 +1107,9 @@ export const latestPrStatuses = Effect.fn("latestPrStatuses")(function* (
   config: Config,
   domain: string,
 ) {
-  yield* checkDomainName(domain);
-  const state = yield* readState(statePath(config.stateDir, domain));
+  const cursors = yield* readPrCursors(config, domain);
   const seen: Record<string, SeenPr> = {};
-  for (const [id, cursor] of Object.entries(state?.prCursors ?? {})) {
+  for (const [id, cursor] of Object.entries(cursors)) {
     const status = cursor?.status;
     if (typeof status?.state === "string" && typeof status.url === "string") seen[id] = status;
   }
@@ -1471,10 +1484,6 @@ const nextPollAt = (
   const delay = pollDelayMs(cursor, pass.forgeIntervalMs, id);
   return Number.isFinite(delay) ? pass.now + delay : undefined;
 };
-
-/** A merged or closed PR whose last poll succeeded is not polled again; it stays subscribed. */
-const dormant = (status: { state: string }, error: string | undefined): boolean =>
-  error === undefined && (status.state === "merged" || status.state === "closed");
 
 /**
  * Poll at most four generations concurrently, rotating fairly between them. The watcher runs

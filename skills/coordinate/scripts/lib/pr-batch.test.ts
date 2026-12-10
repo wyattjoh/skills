@@ -8,7 +8,9 @@ import {
   BATCH_SIZE,
   fullRefreshMs,
   pollDelayMs,
+  prWatchState,
   readGithubBatch,
+  STALE_POLL_MS,
 } from "./pr-batch.ts";
 import { fakeProc, ok, type RunOutput } from "./proc.ts";
 
@@ -384,5 +386,71 @@ describe("poll pacing", () => {
     ).toBe(true);
     expect(fullRefreshMs("a")).toBe(6 * 3_600_000 + 7 * 60_000);
     expect(fullRefreshMs("b")).toBe(6 * 3_600_000 + 8 * 60_000);
+  });
+});
+
+const at = (ms: number) => new Date(ms).toISOString();
+
+describe("prWatchState", () => {
+  const openStatus = { state: "open", checks: "pass" };
+
+  it("reports a fresh cursor's last and next check", () => {
+    expect(
+      prWatchState({ status: openStatus, polledAt: 1_000, nextAt: 61_000 }, undefined, false),
+    ).toEqual({
+      lastCheckedAt: at(1_000),
+      nextCheckAt: at(61_000),
+      paceReason: "watching",
+    });
+  });
+
+  it("names pending checks, quiet pacing and an outage", () => {
+    const base = { polledAt: 1_000, nextAt: 2_000 };
+    expect(
+      prWatchState({ ...base, status: { state: "open", checks: "pending" } }, undefined, false)
+        .paceReason,
+    ).toBe("pending checks");
+    expect(
+      prWatchState({ ...base, status: openStatus, quiet: 3 }, undefined, false).paceReason,
+    ).toBe("quiet");
+    expect(
+      prWatchState({ ...base, status: openStatus, error: "boom" }, undefined, false).paceReason,
+    ).toBe("outage");
+  });
+
+  it("applies the hourly cap of a stale item", () => {
+    expect(
+      prWatchState({ status: openStatus, polledAt: 500, nextAt: 1_000 }, undefined, true),
+    ).toEqual({
+      lastCheckedAt: at(500),
+      nextCheckAt: at(500 + STALE_POLL_MS),
+      paceReason: "idle item (hourly)",
+    });
+  });
+
+  it("does not poll a merged or closed PR again", () => {
+    expect(
+      prWatchState(
+        { status: { state: "merged", checks: "pass" }, polledAt: 1_000 },
+        undefined,
+        false,
+      ),
+    ).toEqual({
+      lastCheckedAt: at(1_000),
+      paceReason: "not polled: merged",
+    });
+    expect(prWatchState(undefined, { state: "closed" }, false)).toEqual({
+      paceReason: "not polled: closed",
+    });
+  });
+
+  it("falls back to the last full read and handles no cursor", () => {
+    expect(prWatchState({ status: openStatus, fullAt: 7_000 }, undefined, false)).toEqual({
+      lastCheckedAt: at(7_000),
+      paceReason: "watching",
+    });
+    expect(prWatchState(undefined, { state: "open" }, false)).toEqual({
+      paceReason: "not yet checked",
+    });
   });
 });

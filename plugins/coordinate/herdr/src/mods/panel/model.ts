@@ -2823,7 +2823,56 @@ export type PrLink = {
 export type PrState = "open" | "merged" | "closed";
 
 /** The latest known status of one subscribed PR, as `coordinate pr list --json` reports it. */
-export type PrStatus = { state: PrState; url: string; draft?: boolean };
+export type PrStatus = {
+  state: PrState;
+  url: string;
+  draft?: boolean;
+  watch?: PrWatch;
+};
+
+/** The watcher's check state for one PR, from `pr list --json`; every field is absent when unknown. */
+export type PrWatch = {
+  /** When it was last checked, in epoch milliseconds. */
+  checkedAt?: number;
+  /** When the watcher will check it next, in epoch milliseconds; past means due now. */
+  nextAt?: number;
+  /** Why it is paced so, such as "pending checks" or "not polled: merged". */
+  reason?: string;
+};
+
+const spanText = (ms: number): string => {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return "under 1m";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+};
+
+/**
+ * A subscription's watch state as one muted line, computed from absolute times so it stays
+ * current at each render: "checked 4m ago · next in 11m", "due now" once the time has passed,
+ * then the pace reason (the plain "watching" is left out).
+ * @param watch The PR's watch state.
+ * @param now Epoch milliseconds.
+ * @returns The line, or undefined when there is nothing to show.
+ */
+export const prWatchText = (watch: PrWatch | undefined, now: number): string | undefined => {
+  if (watch === undefined) return undefined;
+  const parts = [
+    ...(watch.checkedAt === undefined
+      ? []
+      : [
+          now - watch.checkedAt < 60_000
+            ? "checked just now"
+            : `checked ${spanText(now - watch.checkedAt)} ago`,
+        ]),
+    ...(watch.nextAt === undefined
+      ? []
+      : [watch.nextAt <= now ? "due now" : `next in ${spanText(watch.nextAt - now)}`]),
+    ...(watch.reason === undefined || watch.reason === "watching" ? [] : [watch.reason]),
+  ];
+  return parts.length === 0 ? undefined : parts.join(" · ");
+};
 
 const PR_REF = /^([^/\s]+)\/([^/\s]+)\/([^/\s#]+)#(\d+)$/;
 
@@ -2911,6 +2960,11 @@ export const itemPrLinks = (
 export const prListCommand = (home: string, domain: string) =>
   panelCli(home, ["pr", "list", "--domain", domain, "--json"]);
 
+const isoTime = (value: unknown): number | undefined => {
+  const ms = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(ms) ? ms : undefined;
+};
+
 /**
  * Parse the JSON printed by `coordinate pr list --json`.
  * @param text The CLI's stdout.
@@ -2930,10 +2984,19 @@ export const prListOutput = (text: string): Map<string, PrStatus> | undefined =>
     if (!isRecord(entry) || typeof entry.pr !== "string" || !isRecord(entry.status)) continue;
     const { state, url, draft } = entry.status;
     if (state !== "open" && state !== "merged" && state !== "closed") continue;
+    const checkedAt = isoTime(entry.lastCheckedAt);
+    const nextAt = isoTime(entry.nextCheckAt);
+    const reason = typeof entry.paceReason === "string" ? entry.paceReason : undefined;
+    const watch: PrWatch = {
+      ...(checkedAt === undefined ? {} : { checkedAt }),
+      ...(nextAt === undefined ? {} : { nextAt }),
+      ...(reason === undefined ? {} : { reason }),
+    };
     statuses.set(entry.pr.toLowerCase(), {
       state,
       url: typeof url === "string" ? url : "",
       ...(draft === true ? { draft } : {}),
+      ...(Object.keys(watch).length === 0 ? {} : { watch }),
     });
   }
   return statuses;

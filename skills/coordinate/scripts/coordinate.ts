@@ -134,7 +134,7 @@ import { renameCoordinatorTab } from "./lib/tab-title.ts";
 import { listBacklogs } from "./lib/backlog-list.ts";
 import { updateWaitingIndicatorBestEffort } from "./lib/waiting-indicator.ts";
 import { readFleetAttention } from "./lib/attention.ts";
-import { latestPrStatuses, showOutbox, watch, WATCH_ROLES } from "./lib/watch.ts";
+import { latestPrStatuses, readPrCursors, showOutbox, watch, WATCH_ROLES } from "./lib/watch.ts";
 import { showCapacityQueue } from "./lib/capacity-queue.ts";
 import { createWatchViewWriter, stopWatcher, watcherInfoLine } from "./lib/watch-terminal.ts";
 import type { WatchView } from "./lib/watch-terminal.ts";
@@ -3409,8 +3409,13 @@ const prListCommand = Command.make(
     execute((config) =>
       Effect.flatMap(resolveDomain(Option.getOrUndefined(options.domain)), (domain) =>
         Effect.flatMap(
-          options.json ? latestPrStatuses(config, domain) : Effect.succeed({}),
-          (latest) => prList(config, domain, options.json, latest),
+          options.json
+            ? Effect.all({
+                latest: latestPrStatuses(config, domain),
+                cursors: readPrCursors(config, domain),
+              })
+            : Effect.succeed({ latest: {}, cursors: {} }),
+          ({ latest, cursors }) => prList(config, domain, options.json, latest, cursors),
         ),
       ),
     ),

@@ -64,6 +64,7 @@ import {
   itemPrLinks,
   prListCommand,
   prListOutput,
+  prWatchText,
   prUrl,
   linkIds,
   linkProse,
@@ -1790,4 +1791,35 @@ test("itemPrLinks lists an item's PRs in order with #number labels", () => {
     { ref: "h.test/o/r#9", label: "#9", url: "https://h.test/o/r/pulls/9" },
   ]);
   expect(itemPrLinks(backlog, { ...item, prs: undefined })).toEqual([]);
+});
+
+test("prListOutput carries the watch state, and prWatchText renders it from absolute times", () => {
+  const checked = "2026-01-01T00:00:00.000Z";
+  const next = "2026-01-01T00:15:00.000Z";
+  const statuses = prListOutput(
+    JSON.stringify([
+      {
+        pr: "h/o/r#1",
+        status: { state: "open", url: "u" },
+        lastCheckedAt: checked,
+        nextCheckAt: next,
+        paceReason: "pending checks",
+      },
+    ]),
+  );
+  const watch = statuses?.get("h/o/r#1")?.watch;
+  expect(watch).toEqual({
+    checkedAt: Date.parse(checked),
+    nextAt: Date.parse(next),
+    reason: "pending checks",
+  });
+  const at = (minutes: number) => Date.parse(checked) + minutes * 60_000;
+  expect(prWatchText(watch, at(4))).toBe("checked 4m ago · next in 11m · pending checks");
+  expect(prWatchText(watch, at(0))).toBe("checked just now · next in 15m · pending checks");
+  expect(prWatchText(watch, at(20))).toBe("checked 20m ago · due now · pending checks");
+  expect(prWatchText({ checkedAt: at(0), reason: "not polled: merged" }, at(130))).toBe(
+    "checked 2h ago · not polled: merged",
+  );
+  expect(prWatchText({ reason: "watching" }, at(0))).toBe(undefined);
+  expect(prWatchText(undefined, at(0))).toBe(undefined);
 });

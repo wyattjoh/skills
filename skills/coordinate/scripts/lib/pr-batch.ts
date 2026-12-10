@@ -460,6 +460,70 @@ export const pollDueAt = (
       : Number.NEGATIVE_INFINITY,
   );
 
+/** A merged or closed PR whose last poll succeeded is not polled again; it stays subscribed. */
+export const dormant = (status: { state: string }, error: string | undefined): boolean =>
+  error === undefined && (status.state === "merged" || status.state === "closed");
+
+/** What the watcher's cursor says about one subscription's checks, as `pr list --json` reports it. */
+export type PrWatchState = {
+  /** When the subscription was last checked (ISO), when the cursor records a time. */
+  lastCheckedAt?: string;
+  /** When the watcher will next check it (ISO), when it is ever due again; a past time is due now. */
+  nextCheckAt?: string;
+  /** Why it is paced as it is, such as "pending checks" or "not polled: merged". */
+  paceReason: string;
+};
+
+/** The cursor fields the watch state reads; all optional so an old cursor works. */
+export type WatchCursor = {
+  status?: { state?: string; checks?: string };
+  error?: string | null | undefined;
+  quiet?: number | undefined;
+  nextAt?: number | undefined;
+  polledAt?: number | undefined;
+  fullAt?: number | undefined;
+};
+
+const iso = (ms: number): string | undefined =>
+  Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+
+/**
+ * A subscription's last and next check and the reason for its pacing, from the watcher's cursor,
+ * read the way the watcher reads it ({@link pollDueAt}, with the stale-item hourly cap).
+ * @param cursor The subscription's cursor, when the watcher has one.
+ * @param baseline The status captured at subscribe time, used while there is no cursor.
+ * @param stale Whether every open item linking it is stale ({@link staleSubscriptionIds}).
+ * @returns The watch state.
+ */
+export const prWatchState = (
+  cursor: WatchCursor | undefined,
+  baseline: { state?: string } | undefined,
+  stale: boolean,
+): PrWatchState => {
+  const error = cursor?.error ?? undefined;
+  const state = cursor?.status?.state ?? baseline?.state ?? "open";
+  const checked = cursor?.polledAt ?? cursor?.fullAt;
+  const last = checked === undefined ? undefined : iso(checked);
+  const lastField = last === undefined ? {} : { lastCheckedAt: last };
+  if (dormant({ state }, error)) return { ...lastField, paceReason: `not polled: ${state}` };
+  if (cursor === undefined) return { paceReason: "not yet checked" };
+  const due = pollDueAt(cursor, stale);
+  const next = iso(due);
+  const nextField = next === undefined ? {} : { nextCheckAt: next };
+  const capped = stale && cursor.polledAt !== undefined && due === cursor.polledAt + STALE_POLL_MS;
+  const paceReason =
+    error !== undefined && error !== null
+      ? "outage"
+      : capped
+        ? "idle item (hourly)"
+        : cursor.status?.checks === "pending"
+          ? "pending checks"
+          : (cursor.quiet ?? 0) >= 3
+            ? "quiet"
+            : "watching";
+  return { ...lastField, ...nextField, paceReason };
+};
+
 /**
  * How long until a subscription is polled again. Pending checks and failures poll at the
  * configured interval; an open PR with nothing new doubles its delay every three quiet polls, up

@@ -100,6 +100,7 @@ import {
   RETRO_STATUS_LABELS,
   RETROS_LABEL,
   SUBSCRIPTIONS_LABEL,
+  prWatchText,
   subscriptionList,
   type SubscriptionRow,
   retroList,
@@ -3089,8 +3090,9 @@ const subscriptionRow = (
   row: SubscriptionRow,
   model: PanelModel,
   first: boolean,
-): Element =>
-  detailRow(t, `subscription-${row.pr}`)
+): Element => {
+  const watch = prWatchText(model.prStatuses.get(row.pr.toLowerCase())?.watch, Date.now());
+  return detailRow(t, `subscription-${row.pr}`)
     .when(first, (el) => el.border_t(0))
     .child(
       h_flex()
@@ -3101,6 +3103,9 @@ const subscriptionRow = (
             .child(refChip(t, model.links, { id: `subscription-pr-${row.pr}`, token: row.pr })),
         )
         .child(rowNote(t, row.linked ? "Linked" : "Manual")),
+    )
+    .when(watch !== undefined, (el) =>
+      el.child(rowNote(t, watch ?? "").id(`subscription-watch-${row.pr}`)),
     )
     .child(
       div().child(
@@ -3115,6 +3120,7 @@ const subscriptionRow = (
         ),
       ),
     );
+};
 
 // The PRs the domain is subscribed to, each with the items that link it.
 const subscriptionsPage = (t: Theme, backlog: Backlog, model: PanelModel): Element => {

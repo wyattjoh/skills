@@ -86,6 +86,7 @@ eachBackend("PR subscriptions", () => {
             baseline: { status: { ...status, draft: true }, ids: ["review:5"] },
             status: { ...status, draft: true },
             statusSource: "baseline",
+            paceReason: "not yet checked",
           },
         ]);
         fail = true;
@@ -136,6 +137,33 @@ eachBackend("PR subscriptions", () => {
           "watch",
           second[0].baseline,
         ]);
+        expect([watched[0].paceReason, watched[0].nextCheckAt]).toEqual([
+          "not polled: merged",
+          undefined,
+        ]);
+        writeFileSync(
+          join(state, "watch", "web.json"),
+          JSON.stringify({
+            prCursors: {
+              [second[0].id]: {
+                pr: second[0].pr,
+                status: { ...status, checks: "pending" },
+                ids: [],
+                error: null,
+                polledAt: Date.parse("2026-01-01T00:00:00Z"),
+                nextAt: Date.parse("2026-01-01T00:01:00Z"),
+              },
+            },
+          }),
+        );
+        const pending = JSON.parse(
+          (yield* run(["pr", "list", "--json", "--domain", "web"])).stdout,
+        );
+        expect([pending[0].lastCheckedAt, pending[0].nextCheckAt, pending[0].paceReason]).toEqual([
+          "2026-01-01T00:00:00.000Z",
+          "2026-01-01T00:01:00.000Z",
+          "pending checks",
+        ]);
         expect(
           (yield* run(["pr", "subscribe", "https://github.com/a/b/pull/7", "--domain", "web"]))
             .exit,
@@ -174,7 +202,7 @@ eachBackend("PR subscriptions", () => {
           .exit,
       ).toBe(0);
       expect(JSON.parse((yield* run(["pr", "list", "--json", "--domain", "app"])).stdout)).toEqual([
-        { ...b, status, statusSource: "baseline" },
+        { ...b, status, statusSource: "baseline", paceReason: "not yet checked" },
       ]);
     }),
   );
