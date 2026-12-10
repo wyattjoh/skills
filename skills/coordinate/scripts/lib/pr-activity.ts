@@ -122,7 +122,7 @@ export const link = (value: unknown, ref: PrRef, forge: ForgeKind): string => {
     throw new Error("invalid URL provenance");
   return raw;
 };
-const normalize = (
+export const normalize = (
   value: unknown,
   kind: PrActivity["kind"],
   forge: ForgeKind,

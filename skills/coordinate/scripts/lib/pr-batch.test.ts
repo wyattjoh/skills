@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { parsePrRef } from "./pr-activity.ts";
 import {
+  batchActivities,
   batchKey,
   batchQuery,
   BATCH_SIZE,
@@ -169,6 +170,141 @@ describe("batched GitHub reads", () => {
   );
 });
 
+const read = (extra: Record<string, unknown>) =>
+  Effect.gen(function* () {
+    const fake = fakeProc(answer({ 1: pull(1, extra) }));
+    const batch = yield* readGithubBatch("github.com", [ref(1)], 0).pipe(
+      Effect.provide(fake.layer),
+    );
+    const entry = batch.entries.get(batchKey(ref(1)));
+    if (entry?.kind !== "ok") throw new Error("expected an ok entry");
+    return entry;
+  });
+
+describe("batched activity", () => {
+  const user = { __typename: "User", login: "alice" };
+  const review = (id: number, extra: Record<string, unknown> = {}) => ({
+    fullDatabaseId: String(id),
+    state: "APPROVED",
+    submittedAt: "2025-01-02T03:04:05Z",
+    lastEditedAt: null,
+    url: `https://github.com/o/r/pull/1#pullrequestreview-${id}`,
+    author: user,
+    comments: { totalCount: 0, nodes: [] },
+    ...extra,
+  });
+  const comment = (id: number, extra: Record<string, unknown> = {}) => ({
+    fullDatabaseId: String(id),
+    createdAt: "2025-01-02T03:04:05Z",
+    lastEditedAt: null,
+    url: `https://github.com/o/r/pull/1#issuecomment-${id}`,
+    author: user,
+    ...extra,
+  });
+  it.effect("reads the windows as the metadata a full read produces, bots included", () =>
+    Effect.gen(function* () {
+      const entry = yield* read({
+        reviews: {
+          totalCount: 2,
+          nodes: [
+            review(10, {
+              comments: {
+                totalCount: 1,
+                nodes: [comment(30, { url: "https://github.com/o/r/pull/1#discussion_r30" })],
+              },
+            }),
+            review(11, { state: "PENDING", submittedAt: null }),
+          ],
+        },
+        comments: {
+          totalCount: 2,
+          nodes: [
+            comment(21, { author: null, lastEditedAt: "2025-01-03T00:00:00Z" }),
+            comment(20, { author: { __typename: "Bot", login: "dependabot" } }),
+          ],
+        },
+      });
+      expect(entry.fingerprint).toBe("2025-01-02T03:04:05Z|2|2|4|2025-01-03T00:00:00Z");
+      expect(entry.activity?.items).toEqual([
+        {
+          kind: "review",
+          id: "10",
+          author: "alice",
+          url: "https://github.com/o/r/pull/1#pullrequestreview-10",
+          at: "2025-01-02T03:04:05Z",
+          reviewState: "APPROVED",
+        },
+        {
+          kind: "conversation-comment",
+          id: "20",
+          author: "dependabot[bot]",
+          url: "https://github.com/o/r/pull/1#issuecomment-20",
+          at: "2025-01-02T03:04:05Z",
+        },
+        {
+          kind: "conversation-comment",
+          id: "21",
+          author: "[deleted]",
+          url: "https://github.com/o/r/pull/1#issuecomment-21",
+          at: "2025-01-02T03:04:05Z",
+        },
+        {
+          kind: "review-comment",
+          id: "30",
+          author: "alice",
+          url: "https://github.com/o/r/pull/1#discussion_r30",
+          at: "2025-01-02T03:04:05Z",
+        },
+      ]);
+    }),
+  );
+
+  it.effect("keeps the status but no activity when the nodes are not understood", () =>
+    Effect.gen(function* () {
+      const entry = yield* read({
+        reviews: { totalCount: 1, nodes: [review(10, { fullDatabaseId: null })] },
+        comments: { totalCount: 0, nodes: [] },
+      });
+      expect(entry.activity).toBe(undefined);
+      expect(entry.fingerprint).toBe("2025-01-02T03:04:05Z|1|0|4");
+      expect(batchActivities(entry.activity, new Set())).toBe(undefined);
+    }),
+  );
+
+  it.effect("vouches for the windows unless every windowed item is new and older ones exist", () =>
+    Effect.gen(function* () {
+      const nodes = [1, 2, 3, 4, 5].map((id) => comment(id));
+      const entry = yield* read({
+        reviews: { totalCount: 0, nodes: [] },
+        comments: { totalCount: 9, nodes },
+      });
+      const keys = nodes.map((_, i) => `conversation-comment:${i + 1}`);
+      expect(batchActivities(entry.activity, new Set(keys))?.length).toBe(5);
+      expect(batchActivities(entry.activity, new Set(keys.slice(0, 1)))?.length).toBe(5);
+      expect(batchActivities(entry.activity, new Set())).toBe(undefined);
+      const all = yield* read({
+        reviews: { totalCount: 0, nodes: [] },
+        comments: { totalCount: 5, nodes },
+      });
+      expect(batchActivities(all.activity, new Set())?.length).toBe(5);
+    }),
+  );
+
+  it.effect("does not vouch for a new review with more inline comments than were returned", () =>
+    Effect.gen(function* () {
+      const entry = yield* read({
+        reviews: {
+          totalCount: 1,
+          nodes: [review(10, { comments: { totalCount: 30, nodes: [comment(30)] } })],
+        },
+        comments: { totalCount: 0, nodes: [] },
+      });
+      expect(batchActivities(entry.activity, new Set())).toBe(undefined);
+      expect(batchActivities(entry.activity, new Set(["review:10"]))?.length).toBe(2);
+    }),
+  );
+});
+
 const open = (checks: string, quiet: number) => ({
   status: { state: "open", checks },
   error: undefined,
@@ -188,23 +324,31 @@ describe("poll pacing", () => {
     within(pollDelayMs({ ...open("pass", 9), error: "x" }, 60_000, "a"), 60_000);
   });
 
-  it("slows a quiet open PR to twice, then four times the interval", () => {
+  it("doubles a quiet open PR's delay every three quiet polls, up to fifteen minutes", () => {
     within(pollDelayMs(open("pass", 3), 60_000, "a"), 120_000);
     within(pollDelayMs(open("pass", 6), 60_000, "a"), 240_000);
+    within(pollDelayMs(open("pass", 9), 60_000, "a"), 480_000);
+    for (const id of ["a", "b", "c", "d", "e"]) {
+      expect(pollDelayMs(open("pass", 12), 60_000, id) <= 900_000).toBe(true);
+      expect(pollDelayMs(open("pass", 99), 60_000, id) <= 900_000).toBe(true);
+    }
+    within(pollDelayMs(open("pass", 99), 60_000, "a"), 900_000);
   });
 
-  it("checks a merged or closed PR every half hour, and never faster than a slow interval", () => {
-    within(
+  it("never slows a quiet open PR below a slower configured interval", () => {
+    within(pollDelayMs(open("pass", 99), 3_600_000, "a"), 3_600_000);
+  });
+
+  it("never polls a merged or closed PR again, unless its last poll failed", () => {
+    expect(
       pollDelayMs({ status: { state: "merged", checks: "pass" }, error: undefined }, 60_000, "a"),
-      1_800_000,
-    );
+    ).toBe(Number.POSITIVE_INFINITY);
+    expect(
+      pollDelayMs({ status: { state: "closed", checks: "none" }, error: undefined }, 60_000, "a"),
+    ).toBe(Number.POSITIVE_INFINITY);
     within(
-      pollDelayMs(
-        { status: { state: "closed", checks: "none" }, error: undefined },
-        3_600_000,
-        "a",
-      ),
-      3_600_000,
+      pollDelayMs({ status: { state: "closed", checks: "none" }, error: "x" }, 60_000, "a"),
+      60_000,
     );
   });
 
@@ -216,6 +360,7 @@ describe("poll pacing", () => {
       new Set(["a", "b", "c", "d", "e"].map((id) => pollDelayMs(open("pass", 0), 60_000, id)))
         .size > 1,
     ).toBe(true);
-    within(fullRefreshMs("a"), 750_000 + 0);
+    expect(fullRefreshMs("a")).toBe(6 * 3_600_000 + 7 * 60_000);
+    expect(fullRefreshMs("b")).toBe(6 * 3_600_000 + 8 * 60_000);
   });
 });

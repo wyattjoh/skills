@@ -25,7 +25,14 @@ import { checkDomainName, L, readEnded, Refused, sessionOf } from "./fleet.ts";
 import * as hc from "./herdr.ts";
 import { parsePrRef, readPr } from "./pr-activity.ts";
 import type { Proc } from "./proc.ts";
-import { batchKey, fullRefreshMs, type PassBatch, pollDelayMs, readPassBatch } from "./pr-batch.ts";
+import { readSharedPassBatch } from "./forge-share.ts";
+import {
+  batchActivities,
+  batchKey,
+  fullRefreshMs,
+  type PassBatch,
+  pollDelayMs,
+} from "./pr-batch.ts";
 import { domainRepos } from "./status.ts";
 import { acquireLock, clearStale, markStale, releaseLock, releaseLockSync } from "./watch-lock.ts";
 import type { WatchLogEntry, WatchView } from "./watch-terminal.ts";
@@ -89,7 +96,7 @@ export type PrCursor = {
   error: string | undefined;
   /** The forge's change fingerprint at the last poll: activity lists are re-read only when it moves. */
   fingerprint?: string | undefined;
-  /** When the activity lists were last read in full, for the periodic safety refresh. */
+  /** When the activity lists were last read in full (or the cursor was first fed by a batch), for the six-hour safety net. */
   fullAt?: number | undefined;
   /** Consecutive polls that found nothing new: pacing slows a quiet PR. */
   quiet?: number | undefined;
@@ -1441,6 +1448,23 @@ export type PollPass = {
 };
 
 /**
+ * When a cursor's PR is polled next: after its pacing delay, never for a merged or closed PR (no
+ * time, which `dormant` reads as never due).
+ */
+const nextPollAt = (
+  cursor: Parameters<typeof pollDelayMs>[0],
+  pass: PollPass,
+  id: string,
+): number | undefined => {
+  const delay = pollDelayMs(cursor, pass.forgeIntervalMs, id);
+  return Number.isFinite(delay) ? pass.now + delay : undefined;
+};
+
+/** A merged or closed PR whose last poll succeeded is not polled again; it stays subscribed. */
+const dormant = (status: { state: string }, error: string | undefined): boolean =>
+  error === undefined && (status.state === "merged" || status.state === "closed");
+
+/**
  * Poll at most four generations concurrently, rotating fairly between them. The watcher runs
  * each selected generation in a child fiber and commits its result on a later tick. A complete
  * subscription baseline is captured at registration, so the first poll can report newer posts.
@@ -1480,18 +1504,37 @@ export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
         const ref = parsePrRef(pr);
         const entry = ref === undefined ? undefined : batch?.entries.get(batchKey(ref));
         const batchError = entry?.kind === "error" ? entry.message : undefined;
-        const fullDue =
-          before.fullAt === undefined || pass.now - before.fullAt >= fullRefreshMs(id);
+        const netDue = before.fullAt !== undefined && pass.now - before.fullAt >= fullRefreshMs(id);
+        // A batched read carries the newest activity: it answers on its own unless the safety net
+        // is due or more arrived than it holds; the lists are read the long way then.
+        const fromBatch =
+          entry?.kind !== "ok" || netDue
+            ? undefined
+            : before.fingerprint === entry.fingerprint
+              ? { activities: undefined }
+              : (() => {
+                  const found = batchActivities(entry.activity, new Set(before.ids));
+                  return found === undefined ? undefined : { activities: found };
+                })();
+        const fullDue = before.fullAt === undefined || netDue;
         const timed =
           ref === undefined || batchError !== undefined
             ? undefined
-            : yield* readPr(config, ref, {
-                known:
-                  entry?.kind === "ok"
-                    ? { status: entry.status, fingerprint: entry.fingerprint }
-                    : undefined,
-                since: fullDue ? undefined : before.fingerprint,
-              }).pipe(Effect.result, Effect.timeoutOption(120_000));
+            : fromBatch !== undefined && entry?.kind === "ok"
+              ? Option.some(
+                  Result.succeed({
+                    status: entry.status,
+                    fingerprint: entry.fingerprint,
+                    activities: fromBatch.activities,
+                  }),
+                )
+              : yield* readPr(config, ref, {
+                  known:
+                    entry?.kind === "ok"
+                      ? { status: entry.status, fingerprint: entry.fingerprint }
+                      : undefined,
+                  since: fullDue ? undefined : before.fingerprint,
+                }).pipe(Effect.result, Effect.timeoutOption(120_000));
         const result = timed === undefined || Option.isNone(timed) ? undefined : timed.value;
         if (result === undefined || Result.isFailure(result)) {
           const error =
@@ -1506,7 +1549,7 @@ export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
             cursor: {
               ...before,
               error,
-              nextAt: pass.now + pollDelayMs({ ...before, error }, pass.forgeIntervalMs, id),
+              nextAt: nextPollAt({ ...before, error }, pass, id),
             },
             events:
               before.error === error ? [] : [watchEvent("pr-unavailable", { pr }, "", { error })],
@@ -1538,10 +1581,16 @@ export const pollSubscriptions = Effect.fn("pollSubscriptions")(function* (
           ids: [...seen],
           error: undefined,
           fingerprint,
-          fullAt: activities === undefined ? before.fullAt : pass.now,
+          // A batch-fed poll that read no lists starts the safety net clock the first time only.
+          fullAt:
+            fromBatch !== undefined
+              ? (before.fullAt ?? pass.now)
+              : activities === undefined
+                ? before.fullAt
+                : pass.now,
           quiet,
         };
-        cursor.nextAt = pass.now + pollDelayMs(cursor, pass.forgeIntervalMs, id);
+        cursor.nextAt = nextPollAt(cursor, pass, id);
         return { id, cursor, events: prChanges };
       }),
     ),
@@ -2269,6 +2318,10 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               !prJobs.has(id) &&
               finishing === undefined &&
               ((!knownSubscriptions.has(id) &&
+                !dormant(
+                  snapshot.prCursors[id]?.status ?? baseline.status,
+                  snapshot.prCursors[id]?.error,
+                ) &&
                 (snapshot.prCursors[id]?.nextAt ?? Number.NEGATIVE_INFINITY) <= clock()) ||
                 snapshot.prCursors[id]?.error === conflict)
             )
@@ -2306,11 +2359,15 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           clock() - lastForge >= options.forgeIntervalMs &&
           clock() >= forgePausedUntil
         ) {
-          // A PR polls again once its last poll's pacing says so: quiet and finished PRs wait longer.
-          for (const id of active)
+          // A PR polls again once its last poll's pacing says so: quiet PRs wait longer, finished ones are not polled.
+          for (const { id, baseline } of subscriptions)
             if (
               !conflicted.has(id) &&
               !prJobs.has(id) &&
+              !dormant(
+                snapshot.prCursors[id]?.status ?? baseline.status,
+                snapshot.prCursors[id]?.error,
+              ) &&
               (snapshot.prCursors[id]?.nextAt ?? Number.NEGATIVE_INFINITY) <= clock()
             )
               pendingSubscriptions.add(id);
@@ -2332,7 +2389,10 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           (passBatch === undefined || !waiting.every(({ id }) => passBatch?.ids.has(id)))
         ) {
           const effect = yield* Effect.cached(
-            readPassBatch(config, waiting, clock()).pipe(
+            readSharedPassBatch(config, waiting, clock(), {
+              domain: options.domain,
+              passMs: options.forgeIntervalMs,
+            }).pipe(
               Effect.tap((read) =>
                 Effect.sync(() => {
                   if (read.pauseUntil !== undefined)

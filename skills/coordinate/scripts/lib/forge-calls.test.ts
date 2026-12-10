@@ -1,12 +1,14 @@
 import { afterAll, describe, expect, it } from "@effect/vitest";
-import { appendFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Effect } from "effect";
 import { resolveConfig } from "./config.ts";
+import { readSharedPassBatch } from "./forge-share.ts";
 import { tempDir } from "./fixture.ts";
 import { fakeProc, ok, type RunOutput } from "./proc.ts";
 import { repoPullRequests } from "./prs.ts";
 import { readPassBatch } from "./pr-batch.ts";
-import { pollSubscriptions, type SeenPr } from "./watch.ts";
+import { pollSubscriptions, type PrCursor, type SeenPr, type WatchEventData } from "./watch.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -14,12 +16,8 @@ afterAll(() => {
 });
 
 const date = "2025-01-02T03:04:05Z";
-const row = (n: number, id: number) => ({
-  id,
-  user: { login: "alice" },
-  html_url: `https://github.com/o/r/pull/${n}#discussion_r${id}`,
-  created_at: date,
-});
+const base = Date.parse(date);
+const MINUTE = 60_000;
 const http = (body: unknown) => `HTTP/2 200 OK\r\n\r\n${JSON.stringify(body)}`;
 const seen: SeenPr = {
   state: "open",
@@ -28,12 +26,119 @@ const seen: SeenPr = {
   url: "https://github.com/o/r/pull/1",
 };
 
-/** A steady-state GitHub: every PR open with checks passing and one review, comment and inline comment. */
+type Item = { id: number; editedAt?: string };
+/** What the stubbed GitHub holds for one PR. Inline comments belong to a review. */
+type Remote = {
+  updatedAt: string;
+  state?: "OPEN" | "MERGED";
+  reviews: Item[];
+  comments: Item[];
+  inline: (Item & { review: number })[];
+  rollup: string | null;
+};
+/** One review, one conversation comment and one inline comment, checks passing. */
+const quiet: Remote = {
+  updatedAt: date,
+  reviews: [{ id: 1 }],
+  comments: [{ id: 2 }],
+  inline: [{ id: 3, review: 1 }],
+  rollup: "SUCCESS",
+};
+const withComments = (r: Remote, ids: number[], updatedAt: string): Remote => ({
+  ...r,
+  updatedAt,
+  comments: [...r.comments, ...ids.map((id) => ({ id }))],
+});
+
+const url = (n: number, fragment: string) => `https://github.com/o/r/pull/${n}#${fragment}`;
+const user = { __typename: "User", login: "alice" };
+const edited = (r: Remote): string =>
+  [...r.reviews, ...r.comments, ...r.inline]
+    .map((i) => i.editedAt ?? "")
+    .toSorted()
+    .at(-1) ?? "";
+
+/** The batched query's answer for one PR: its newest five reviews and comments. */
+const graphql = (n: number, r: Remote) => ({
+  state: r.state ?? "OPEN",
+  url: `https://github.com/o/r/pull/${n}`,
+  updatedAt: r.updatedAt,
+  reviewDecision: null,
+  reviews: {
+    totalCount: r.reviews.length,
+    nodes: r.reviews.slice(-5).map((review) => ({
+      fullDatabaseId: String(review.id),
+      state: "COMMENTED",
+      submittedAt: date,
+      lastEditedAt: review.editedAt ?? null,
+      url: url(n, `pullrequestreview-${review.id}`),
+      author: user,
+      comments: {
+        totalCount: r.inline.filter((c) => c.review === review.id).length,
+        nodes: r.inline
+          .filter((c) => c.review === review.id)
+          .map((c) => ({
+            fullDatabaseId: String(c.id),
+            createdAt: date,
+            lastEditedAt: c.editedAt ?? null,
+            url: url(n, `discussion_r${c.id}`),
+            author: user,
+          })),
+      },
+    })),
+  },
+  comments: {
+    totalCount: r.comments.length,
+    nodes: r.comments.slice(-5).map((c) => ({
+      fullDatabaseId: String(c.id),
+      createdAt: date,
+      lastEditedAt: c.editedAt ?? null,
+      url: url(n, `issuecomment-${c.id}`),
+      author: user,
+    })),
+  },
+  reviewThreads: { totalCount: r.inline.length },
+  commits: {
+    nodes: [{ commit: { statusCheckRollup: r.rollup === null ? null : { state: r.rollup } } }],
+  },
+});
+
+/** The same PR as the REST lists report it. */
+const rest = (n: number, r: Remote, path: string) => {
+  const row = (item: Item, fragment: string) => ({
+    id: item.id,
+    user: { login: "alice" },
+    html_url: url(n, `${fragment}${item.id}`),
+    created_at: date,
+  });
+  if (path.includes("/reviews?"))
+    return r.reviews.map((i) => ({
+      ...row(i, "pullrequestreview-"),
+      state: "COMMENTED",
+      submitted_at: date,
+    }));
+  if (path.includes("/issues/")) return r.comments.map((i) => row(i, "issuecomment-"));
+  return r.inline.map((i) => ({ ...row(i, "discussion_r"), pull_request_review_id: i.review }));
+};
+
+/** Answers the batched GraphQL query (every alias in it) and the REST reads from `remote`. */
 const github =
-  (calls: string[]) =>
+  (calls: string[], remote: (n: number) => Remote) =>
   (argv: readonly string[]): RunOutput => {
     const line = argv.join(" ");
     calls.push(line);
+    const field = (name: string) =>
+      argv.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
+    if (argv[2] === "graphql") {
+      const data: Record<string, unknown> = {
+        rateLimit: { cost: 1, remaining: 4000, resetAt: "2099-01-01T00:00:00Z" },
+      };
+      for (let i = 0; field(`p${i}`) !== undefined; i++) {
+        const n = Number(field(`p${i}`));
+        data[`r${i}`] = { pullRequest: graphql(n, remote(n)) };
+      }
+      return ok(JSON.stringify({ data }));
+    }
     const n = Number(
       /pull\/(\d+)|pulls\/(\d+)|issues\/(\d+)|view (\d+)/.exec(line)?.slice(1).find(Boolean) ?? 0,
     );
@@ -46,64 +151,24 @@ const github =
           statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS" }],
         }),
       );
-    const path = argv.at(-1)!;
-    if (path.includes("/reviews?"))
-      return ok(http([{ ...row(n, 1), state: "COMMENTED", submitted_at: date }]));
-    if (path.includes("/issues/")) return ok(http([row(n, 2)]));
-    return ok(http([{ ...row(n, 3), pull_request_review_id: 1 }]));
+    return ok(http(rest(n, remote(n), argv.at(-1)!)));
   };
 
-/** What the stubbed GitHub reports for one PR. */
-type Remote = {
-  updatedAt: string;
-  reviews: number;
-  comments: number;
-  threads: number;
-  rollup: string | null;
-};
-const quiet: Remote = { updatedAt: date, reviews: 1, comments: 1, threads: 1, rollup: "SUCCESS" };
+const fingerprintOf = (r: Remote) =>
+  [r.updatedAt, r.reviews.length, r.comments.length, r.inline.length, edited(r)].join("|");
+const known = ["review:1", "conversation-comment:2", "review-comment:3"];
 
-/** Answers the batched GraphQL query (every alias in it) and the REST reads. */
-const batched =
-  (calls: string[], remote: (n: number) => Remote) =>
-  (argv: readonly string[]): RunOutput => {
-    if (argv[2] !== "graphql") return github(calls)(argv);
-    calls.push(argv.join(" "));
-    const field = (name: string) =>
-      argv.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
-    const data: Record<string, unknown> = {
-      rateLimit: { cost: 1, remaining: 4000, resetAt: "2099-01-01T00:00:00Z" },
-    };
-    for (let i = 0; field(`p${i}`) !== undefined; i++) {
-      const n = Number(field(`p${i}`));
-      const r = remote(n);
-      data[`r${i}`] = {
-        pullRequest: {
-          state: "OPEN",
-          url: `https://github.com/o/r/pull/${n}`,
-          updatedAt: r.updatedAt,
-          reviewDecision: null,
-          reviews: { totalCount: r.reviews },
-          comments: { totalCount: r.comments },
-          reviewThreads: { totalCount: r.threads },
-          commits: {
-            nodes: [
-              { commit: { statusCheckRollup: r.rollup === null ? null : { state: r.rollup } } },
-            ],
-          },
-        },
-      };
-    }
-    return ok(JSON.stringify({ data }));
-  };
-
-const fingerprintOf = (r: Remote) => [r.updatedAt, r.reviews, r.comments, r.threads].join("|");
+const subscription = (domain: string, n: number) => ({
+  id: `${domain}${n}`,
+  pr: `github.com/o/r#${n}`,
+  baseline: { status: { ...seen, url: `https://github.com/o/r/pull/${n}` }, ids: known },
+});
 
 const watchPass = (
   count: number,
   remote: (n: number) => Remote,
-  known: (n: number) => Remote | undefined,
-  now = Date.parse(date),
+  was: (n: number) => Remote | undefined,
+  options: { now?: number; fullAt?: number } = {},
 ) =>
   Effect.gen(function* () {
     const state = tempDir("coordinate-forge-calls-");
@@ -112,17 +177,14 @@ const watchPass = (
       { state_dir: state, forges: { "github.com": "github" } },
       "/c",
     );
+    const now = options.now ?? base;
     const calls: string[] = [];
-    const fake = fakeProc(batched(calls, remote));
-    const subscriptions = Array.from({ length: count }, (_, i) => ({
-      id: String(i + 1),
-      pr: `github.com/o/r#${i + 1}`,
-      baseline: { status: { ...seen, url: `https://github.com/o/r/pull/${i + 1}` }, ids: [] },
-    }));
+    const fake = fakeProc(github(calls, remote));
+    const subscriptions = Array.from({ length: count }, (_, i) => subscription("s", i + 1));
     const previous = Object.fromEntries(
       subscriptions.flatMap((sub, i) => {
-        const was = known(i + 1);
-        return was === undefined
+        const before = was(i + 1);
+        return before === undefined
           ? []
           : [
               [
@@ -130,10 +192,10 @@ const watchPass = (
                 {
                   pr: sub.pr,
                   status: sub.baseline.status,
-                  ids: ["review:1", "conversation-comment:2", "review-comment:3"],
+                  ids: known,
                   error: undefined,
-                  fingerprint: fingerprintOf(was),
-                  fullAt: now,
+                  fingerprint: fingerprintOf(before),
+                  fullAt: options.fullAt ?? now,
                 },
               ],
             ];
@@ -149,17 +211,115 @@ const watchPass = (
             [sub],
             previous[sub.id] === undefined ? {} : { [sub.id]: previous[sub.id]! },
             undefined,
-            {
-              batch,
-              now,
-              forgeIntervalMs: 60_000,
-            },
+            { batch, now, forgeIntervalMs: MINUTE },
           ),
         { concurrency: 4 },
       );
     }).pipe(Effect.provide(fake.layer));
     return { calls, result };
   });
+
+/**
+ * Run watchers for `minutes` simulated minutes over one machine: each domain's watcher polls its due
+ * subscriptions once a minute from one pass batch (shared across domains, or its own), keeping its
+ * own cursors and events, and persisting them where the other domains' watchers can read them.
+ */
+const simulate = (options: {
+  domains: Record<string, number[]>;
+  minutes: number;
+  world: (n: number, minute: number) => Remote;
+  shared: boolean;
+}) =>
+  Effect.gen(function* () {
+    const state = tempDir("coordinate-forge-calls-");
+    made.push(state);
+    const config = yield* resolveConfig(
+      { state_dir: state, forges: { "github.com": "github" } },
+      "/c",
+    );
+    let minute = 0;
+    const calls: string[] = [];
+    const perMinute: number[] = [];
+    const fake = fakeProc(github(calls, (n) => options.world(n, minute)));
+    const subs = Object.fromEntries(
+      Object.entries(options.domains).map(([domain, prs]) => [
+        domain,
+        prs.map((n) => subscription(domain, n)),
+      ]),
+    );
+    mkdirSync(join(state, "backlogs"), { recursive: true });
+    mkdirSync(join(state, "watch"), { recursive: true });
+    for (const [domain, list] of Object.entries(subs))
+      writeFileSync(
+        join(state, "backlogs", `${domain}.json`),
+        JSON.stringify({ prSubscriptions: list.map(({ id, pr }) => ({ id, pr })) }),
+      );
+    const cursors: Record<string, Record<string, PrCursor>> = Object.fromEntries(
+      Object.keys(subs).map((domain) => [domain, {}]),
+    );
+    const events: WatchEventData[] = [];
+    for (; minute < options.minutes; minute++) {
+      const before = calls.length;
+      const now = base + minute * MINUTE;
+      for (const [domain, list] of Object.entries(subs)) {
+        const due = list.filter((sub) => {
+          const cursor = cursors[domain]![sub.id];
+          const status = cursor?.status ?? sub.baseline.status;
+          if (
+            cursor?.error === undefined &&
+            (status.state === "merged" || status.state === "closed")
+          )
+            return false;
+          return (cursor?.nextAt ?? Number.NEGATIVE_INFINITY) <= now;
+        });
+        if (due.length === 0) continue;
+        const batch = yield* (
+          options.shared
+            ? readSharedPassBatch(config, due, now, { domain, passMs: MINUTE })
+            : readPassBatch(config, due, now)
+        ).pipe(Effect.provide(fake.layer));
+        for (const sub of due) {
+          const result = yield* pollSubscriptions(
+            config,
+            [sub],
+            cursors[domain]![sub.id] === undefined ? {} : { [sub.id]: cursors[domain]![sub.id]! },
+            undefined,
+            { batch: Effect.succeed(batch), now, forgeIntervalMs: MINUTE },
+          ).pipe(Effect.provide(fake.layer));
+          Object.assign(cursors[domain]!, result.cursors);
+          events.push(...result.events);
+        }
+        writeFileSync(
+          join(state, "watch", `${domain}.json`),
+          JSON.stringify({ prCursors: cursors[domain] }),
+        );
+      }
+      perMinute.push(calls.length - before);
+    }
+    return {
+      calls,
+      events,
+      /** Requests after the first minute, which reads every PR's lists once in the old design. */
+      steady: calls.length - (perMinute[0] ?? 0),
+    };
+  });
+
+const grown = (ids: number[]) => (n: number) =>
+  n === 3 ? withComments(quiet, ids, "2025-01-03T00:00:00Z") : quiet;
+
+const edited3 = (n: number): Remote =>
+  n === 3
+    ? {
+        ...quiet,
+        updatedAt: "2025-01-03T00:00:00Z",
+        comments: [{ id: 2, editedAt: "2025-01-03T00:00:00Z" }],
+      }
+    : quiet;
+
+const count = (label: string, n: number) =>
+  appendFileSync(process.env.COUNT_FILE ?? "/dev/null", `COUNT ${label} ${n}\n`);
+
+const EXPECT = { oneDomainHour: 21, threeAlone: 46, threeShared: 21, comment: 11, edit: 9 };
 
 const repoCalls =
   (calls: string[]) =>
@@ -210,52 +370,175 @@ const repoCalls =
   };
 
 describe("forge request counts", () => {
-  for (const count of [1, 5, 20])
-    it.effect(`one steady-state watch pass over ${count} subscriptions is one request`, () =>
+  for (const n of [1, 5, 20])
+    it.effect(`one steady-state watch pass over ${n} subscriptions is one request`, () =>
       Effect.gen(function* () {
         const { calls, result } = yield* watchPass(
-          count,
+          n,
           () => quiet,
           () => quiet,
         );
-        appendFileSync(
-          process.env.COUNT_FILE ?? "/dev/null",
-          `COUNT watch N=${count} ${calls.length}\n`,
-        );
+        count(`watch N=${n}`, calls.length);
         expect(calls.length).toBe(1);
         expect(result.flatMap((r) => r.events)).toEqual([]);
       }),
     );
 
-  it.effect("reads the activity lists of only the PR whose fingerprint moved", () =>
+  it.effect("reports a new comment from the batch alone", () =>
     Effect.gen(function* () {
-      const { calls, result } = yield* watchPass(
-        5,
-        (n) => (n === 3 ? { ...quiet, comments: 2, updatedAt: "2025-01-03T00:00:00Z" } : quiet),
-        () => quiet,
-      );
-      appendFileSync(
-        process.env.COUNT_FILE ?? "/dev/null",
-        `COUNT watch N=5 one changed ${calls.length}\n`,
-      );
-      expect(calls.length).toBe(4);
-      expect(calls.filter((call) => call.includes("pulls/3/reviews")).length).toBe(1);
-      expect(result.flatMap((r) => r.events).length).toBe(0);
+      const { calls, result } = yield* watchPass(5, grown([4]), () => quiet);
+      count("watch N=5 one new comment", calls.length);
+      expect(calls.length).toBe(1);
+      const events = result.flatMap((r) => r.events);
+      expect(events.length).toBe(1);
+      expect(events[0]!.attrs).toEqual({
+        pr: "github.com/o/r#3",
+        activity: "conversation-comment",
+        "source-id": "4",
+        author: "alice",
+        url: "https://github.com/o/r/pull/3#issuecomment-4",
+        "created-at": date,
+      });
     }),
   );
 
-  it.effect("reads every list once for a subscription with no fingerprint yet", () =>
+  it.effect("emits the same events from the batch as from the full lists", () =>
+    Effect.gen(function* () {
+      const viaBatch = yield* watchPass(5, grown([4]), () => quiet);
+      const viaLists = yield* watchPass(5, grown([4]), () => quiet, {
+        fullAt: base - 7 * 60 * MINUTE,
+      });
+      expect(viaLists.calls.length).toBe(16);
+      expect(viaBatch.result.flatMap((r) => r.events)).toEqual(
+        viaLists.result.flatMap((r) => r.events),
+      );
+    }),
+  );
+
+  it.effect("sees an edited comment from the batch, with no event and no list read", () =>
+    Effect.gen(function* () {
+      const { calls, result } = yield* watchPass(5, edited3, () => quiet);
+      count("watch N=5 one edited comment", calls.length);
+      expect(calls.length).toBe(1);
+      expect(result.flatMap((r) => r.events)).toEqual([]);
+      expect(result[2]!.cursors["s3"]!.fingerprint).toBe(
+        "2025-01-03T00:00:00Z|1|1|1|2025-01-03T00:00:00Z",
+      );
+    }),
+  );
+
+  it.effect("reads the lists of a PR that received more new comments than the batch holds", () =>
+    Effect.gen(function* () {
+      const { calls, result } = yield* watchPass(5, grown([4, 5, 6, 7, 8, 9]), () => quiet);
+      count("watch N=5 six new comments", calls.length);
+      expect(calls.filter((call) => call.includes("pulls/3/reviews")).length).toBe(1);
+      expect(calls.length).toBe(4);
+      expect(result.flatMap((r) => r.events).length).toBe(6);
+    }),
+  );
+
+  it.effect("reads every list once the six-hour safety net is due", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* watchPass(
+        5,
+        () => quiet,
+        () => quiet,
+        { fullAt: base - 7 * 60 * MINUTE },
+      );
+      count("watch N=5 safety net", calls.length);
+      expect(calls.length).toBe(16);
+    }),
+  );
+
+  it.effect("feeds a subscription with no fingerprint yet from the batch", () =>
     Effect.gen(function* () {
       const { calls } = yield* watchPass(
         5,
         () => quiet,
         () => undefined,
       );
-      appendFileSync(
-        process.env.COUNT_FILE ?? "/dev/null",
-        `COUNT watch N=5 first read ${calls.length}\n`,
-      );
-      expect(calls.length).toBe(16);
+      count("watch N=5 first read", calls.length);
+      expect(calls.length).toBe(1);
+    }),
+  );
+
+  it.effect("20 quiet PRs in one domain over one hour", () =>
+    Effect.gen(function* () {
+      const run = yield* simulate({
+        domains: { a: Array.from({ length: 20 }, (_, i) => i + 1) },
+        minutes: 60,
+        world: () => quiet,
+        shared: true,
+      });
+      count("hour 20 quiet PRs, one domain", run.calls.length);
+      expect(run.events).toEqual([]);
+      expect(run.calls.length).toBe(EXPECT.oneDomainHour);
+    }),
+  );
+
+  it.effect("20 PRs over 3 domains on one machine over one hour", () =>
+    Effect.gen(function* () {
+      const domains = {
+        a: [1, 2, 3, 4, 5, 6, 7],
+        b: [8, 9, 10, 11, 12, 13, 14],
+        c: [15, 16, 17, 18, 19, 20],
+      };
+      const alone = yield* simulate({ domains, minutes: 60, world: () => quiet, shared: false });
+      const shared = yield* simulate({ domains, minutes: 60, world: () => quiet, shared: true });
+      count("hour 20 PRs over 3 domains, unshared", alone.calls.length);
+      count("hour 20 PRs over 3 domains, shared", shared.calls.length);
+      expect(alone.calls.length).toBe(EXPECT.threeAlone);
+      expect(shared.calls.length).toBe(EXPECT.threeShared);
+      expect(shared.events).toEqual([]);
+    }),
+  );
+
+  it.effect("one PR receiving one new comment over half an hour", () =>
+    Effect.gen(function* () {
+      const run = yield* simulate({
+        domains: { a: [1] },
+        minutes: 30,
+        world: (_, minute) =>
+          minute < 10 ? quiet : withComments(quiet, [4], "2025-01-02T04:00:00Z"),
+        shared: true,
+      });
+      count("30 minutes, one PR, one new comment", run.calls.length);
+      expect(run.events.length).toBe(1);
+      expect(run.calls.length).toBe(EXPECT.comment);
+    }),
+  );
+
+  it.effect("one PR with one edited comment over half an hour", () =>
+    Effect.gen(function* () {
+      const run = yield* simulate({
+        domains: { a: [1] },
+        minutes: 30,
+        world: (_, minute) =>
+          minute < 10
+            ? quiet
+            : {
+                ...quiet,
+                updatedAt: "2025-01-02T04:00:00Z",
+                comments: [{ id: 2, editedAt: "2025-01-02T04:00:00Z" }],
+              },
+        shared: true,
+      });
+      count("30 minutes, one PR, one edited comment", run.calls.length);
+      expect(run.events).toEqual([]);
+      expect(run.calls.length).toBe(EXPECT.edit);
+    }),
+  );
+
+  it.effect("does not poll merged PRs after the poll that saw them merge", () =>
+    Effect.gen(function* () {
+      const merged = yield* simulate({
+        domains: { a: [2] },
+        minutes: 60,
+        world: () => ({ ...quiet, state: "MERGED" }),
+        shared: true,
+      });
+      count("hour, one merged PR alone", merged.calls.length);
+      expect(merged.calls.length).toBe(1);
     }),
   );
 

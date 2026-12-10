@@ -4,8 +4,10 @@ import type { PullRequest } from "./forge.ts";
 import {
   forgeFailureDetail,
   link,
+  normalize,
   obj,
   parsePrRef,
+  type PrActivity,
   type PrRef,
   type PrStatus,
 } from "./pr-activity.ts";
@@ -16,9 +18,30 @@ export const BATCH_SIZE = 25;
 /** Stop spending the hourly budget below this many remaining GraphQL points. */
 const LOW_BUDGET = 100;
 
+/** How many of the newest reviews and conversation comments the query returns per PR. */
+export const ACTIVITY_WINDOW = 5;
+/** How many comments of each windowed review the query returns. */
+const REVIEW_COMMENTS = 20;
+
+/**
+ * The activity a batched query returned for one PR: its newest reviews, conversation comments and
+ * the inline comments of those reviews (every inline comment belongs to a review, and a reply in a
+ * thread is a new review), as the same metadata a full read produces.
+ */
+export type BatchActivity = {
+  /** Reviews, then conversation comments, then inline comments, each ascending by id. */
+  items: PrActivity[];
+  /** The newest reviews' keys, and whether older reviews exist beyond the window. */
+  reviews: { keys: string[]; more: boolean };
+  /** The newest conversation comments' keys, and whether older ones exist beyond the window. */
+  comments: { keys: string[]; more: boolean };
+  /** Keys of windowed reviews that hold more inline comments than the query returned. */
+  truncated: string[];
+};
+
 /** One PR as a batched query reports it. */
 export type BatchEntry =
-  | { kind: "ok"; status: PrStatus; fingerprint: string }
+  | { kind: "ok"; status: PrStatus; fingerprint: string; activity?: BatchActivity | undefined }
   | { kind: "error"; message: string }
   /** The query could not answer for this PR (schema or output the batch does not understand): read it the long way. */
   | { kind: "fallback" };
@@ -35,7 +58,21 @@ export const batchKey = (ref: Pick<PrRef, "key">): string => ref.key.toLowerCase
 
 const FRAGMENT = `fragment F on PullRequest {
   state url updatedAt reviewDecision
-  reviews { totalCount } comments { totalCount } reviewThreads { totalCount }
+  reviews(last: ${ACTIVITY_WINDOW}) {
+    totalCount
+    nodes {
+      fullDatabaseId state submittedAt lastEditedAt url author { __typename login }
+      comments(first: ${REVIEW_COMMENTS}) {
+        totalCount
+        nodes { fullDatabaseId createdAt lastEditedAt url author { __typename login } }
+      }
+    }
+  }
+  comments(last: ${ACTIVITY_WINDOW}) {
+    totalCount
+    nodes { fullDatabaseId createdAt lastEditedAt url author { __typename login } }
+  }
+  reviewThreads { totalCount }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
 }`;
 
@@ -72,6 +109,154 @@ const CHECKS: Record<string, PullRequest["checks"]> = {
   EXPECTED: "pending",
 };
 
+const idOf = (value: unknown): number => {
+  const n = typeof value === "string" && /^[1-9][0-9]*$/.test(value) ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isSafeInteger(n)) throw new Error("id");
+  return n;
+};
+
+/** A node's author as the REST rows spell it: bots carry a [bot] suffix there and not in GraphQL. */
+const userOf = (author: unknown): { login: string } | null => {
+  if (author == null) return null;
+  const a = obj(author);
+  if (typeof a.login !== "string") throw new Error("login");
+  return { login: a["__typename"] === "Bot" ? `${a.login}[bot]` : a.login };
+};
+
+const totalCount = (value: unknown): number => {
+  const n = obj(value).totalCount;
+  if (typeof n !== "number" || !Number.isSafeInteger(n)) throw new Error("count");
+  return n;
+};
+
+const nodesOf = (value: unknown): Record<string, unknown>[] => {
+  const nodes = obj(value).nodes;
+  if (!Array.isArray(nodes)) throw new Error("nodes");
+  return nodes.map(obj);
+};
+
+const dedupe = (items: PrActivity[]): PrActivity[] => [
+  ...new Map(items.map((item) => [item.id, item])).values(),
+];
+
+const keys = (items: PrActivity[]): string[] => items.map((a) => `${a.kind}:${a.id}`);
+
+const byId = (a: PrActivity, b: PrActivity): number => Number(a.id) - Number(b.id);
+
+/**
+ * Read the activity windows of one PR. Every field goes through the same validation a full read
+ * applies, on rows shaped like the REST ones.
+ * @param p The PR's GraphQL object.
+ * @param ref The PR asked for.
+ * @returns The activity and the newest edit time in it, or undefined when the answer has none.
+ */
+const activityOf = (
+  p: Record<string, unknown>,
+  ref: PrRef,
+): { activity: BatchActivity; edited: string } | undefined => {
+  try {
+    if (!Array.isArray(obj(p.reviews).nodes) || !Array.isArray(obj(p.comments).nodes))
+      return undefined;
+    let edited = "";
+    const edit = (node: Record<string, unknown>) => {
+      if (typeof node.lastEditedAt === "string" && node.lastEditedAt > edited)
+        edited = node.lastEditedAt;
+    };
+    const reviews: PrActivity[] = [];
+    const inline: PrActivity[] = [];
+    const truncated: string[] = [];
+    for (const node of nodesOf(p.reviews)) {
+      edit(node);
+      const review = normalize(
+        {
+          id: idOf(node.fullDatabaseId),
+          state: node.state,
+          submitted_at: node.submittedAt,
+          user: userOf(node.author),
+          html_url: node.url,
+        },
+        "review",
+        "github",
+        ref,
+      );
+      // A pending review, and the comments it holds, are not submitted activity.
+      if (review === undefined) continue;
+      reviews.push(review);
+      const held = nodesOf(node.comments);
+      if (totalCount(node.comments) > held.length) truncated.push(`review:${review.id}`);
+      for (const comment of held) {
+        edit(comment);
+        const row = normalize(
+          {
+            id: idOf(comment.fullDatabaseId),
+            created_at: comment.createdAt,
+            user: userOf(comment.author),
+            html_url: comment.url,
+          },
+          "review-comment",
+          "github",
+          ref,
+        );
+        if (row !== undefined) inline.push(row);
+      }
+    }
+    const comments: PrActivity[] = [];
+    for (const node of nodesOf(p.comments)) {
+      edit(node);
+      const row = normalize(
+        {
+          id: idOf(node.fullDatabaseId),
+          created_at: node.createdAt,
+          user: userOf(node.author),
+          html_url: node.url,
+        },
+        "conversation-comment",
+        "github",
+        ref,
+      );
+      if (row !== undefined) comments.push(row);
+    }
+    return {
+      edited,
+      activity: {
+        items: [
+          ...dedupe(reviews).toSorted(byId),
+          ...dedupe(comments).toSorted(byId),
+          ...dedupe(inline).toSorted(byId),
+        ],
+        reviews: { keys: keys(reviews), more: totalCount(p.reviews) > nodesOf(p.reviews).length },
+        comments: {
+          keys: keys(comments),
+          more: totalCount(p.comments) > nodesOf(p.comments).length,
+        },
+        truncated,
+      },
+    };
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The activity of a batched read that a cursor has not seen, or undefined when the batch cannot
+ * vouch for it: more new reviews or comments arrived than the window holds (every windowed item is
+ * new, so older ones may be missing), a new review has more inline comments than were returned, or
+ * the answer carried no activity. The caller reads the lists the long way then.
+ * @param activity What the batch returned.
+ * @param seen Keys (`kind:id`) the cursor already holds.
+ * @returns Every activity in the windows (the caller skips the ones it has seen).
+ */
+export const batchActivities = (
+  activity: BatchActivity | undefined,
+  seen: ReadonlySet<string>,
+): PrActivity[] | undefined => {
+  if (activity === undefined) return undefined;
+  for (const window of [activity.reviews, activity.comments])
+    if (window.more && window.keys.every((key) => !seen.has(key))) return undefined;
+  if (activity.truncated.some((key) => !seen.has(key))) return undefined;
+  return activity.items;
+};
+
 /**
  * Read one aliased result.
  * @param value The alias's `pullRequest` object.
@@ -100,11 +285,18 @@ const entryOf = (value: unknown, ref: PrRef): BatchEntry => {
     const rolled = rollup == null ? undefined : String(obj(rollup).state).toUpperCase();
     if (rolled !== undefined && CHECKS[rolled] === undefined) return { kind: "fallback" };
     if (typeof p.updatedAt !== "string") return { kind: "fallback" };
+    const read = activityOf(p, ref);
     return {
       kind: "ok",
-      fingerprint: [p.updatedAt, count("reviews"), count("comments"), count("reviewThreads")].join(
-        "|",
-      ),
+      // The newest edit time in the windows joins the fingerprint, so an edit moves it.
+      fingerprint: [
+        p.updatedAt,
+        count("reviews"),
+        count("comments"),
+        count("reviewThreads"),
+        ...(read === undefined ? [] : [read.edited]),
+      ].join("|"),
+      activity: read?.activity,
       status: {
         state: String(p.state).toLowerCase() as PullRequest["state"],
         url: link(p.url, ref, "github"),
@@ -233,29 +425,28 @@ const hash = (id: string): number => {
 };
 
 /** How often every PR's lists are re-read in full whatever its fingerprint says. */
-const FULL_REFRESH_MS = 10 * 60_000;
-/** A merged or closed PR is looked at this rarely; it rides along in a batch already being sent. */
-const TERMINAL_MS = 30 * 60_000;
+const FULL_REFRESH_MS = 6 * 60 * 60_000;
 /** The slowest a quiet open PR is polled, unless the configured interval is slower. */
 const QUIET_MAX_MS = 15 * 60_000;
 
 /**
- * When a subscription's lists are next read in full whatever its fingerprint says: every ten to
- * fifteen minutes, spread per subscription.
+ * When a subscription's lists are next read in full whatever its fingerprint says: a safety net
+ * every six hours (plus up to half an hour, spread per subscription).
  * @param id Subscription id.
  * @returns Milliseconds between full reads.
  */
-export const fullRefreshMs = (id: string): number => FULL_REFRESH_MS + (hash(id) % 5) * 60_000;
+export const fullRefreshMs = (id: string): number => FULL_REFRESH_MS + (hash(id) % 30) * 60_000;
 
 /**
  * How long until a subscription is polled again. Pending checks and failures poll at the
- * configured interval; an open PR with nothing new slows to twice, then four times that; a
- * merged or closed PR is checked every half hour. A fixed per-subscription jitter of up to
- * 10 percent spreads polls apart.
+ * configured interval; an open PR with nothing new doubles its delay every three quiet polls, up
+ * to fifteen minutes (or the interval, when that is slower); a merged or closed PR is never
+ * polled again (infinity). A fixed per-subscription jitter of up to 10 percent spreads polls
+ * apart.
  * @param cursor What the last poll found.
  * @param baseMs The configured forge interval.
  * @param id Subscription id.
- * @returns Milliseconds.
+ * @returns Milliseconds, or infinity.
  */
 export const pollDelayMs = (
   cursor: {
@@ -268,15 +459,10 @@ export const pollDelayMs = (
 ): number => {
   const jitter = 1 + ((hash(id) % 21) - 10) / 100;
   const quiet = cursor.quiet ?? 0;
-  const delay =
-    cursor.error !== undefined || cursor.status.checks === "pending"
-      ? baseMs
-      : cursor.status.state !== "open"
-        ? Math.max(baseMs, TERMINAL_MS)
-        : quiet < 3
-          ? baseMs
-          : quiet < 6
-            ? baseMs * 2
-            : Math.min(baseMs * 4, Math.max(baseMs, QUIET_MAX_MS));
-  return Math.round(delay * jitter);
+  if (cursor.error !== undefined || cursor.status.checks === "pending")
+    return Math.round(baseMs * jitter);
+  if (cursor.status.state !== "open") return Number.POSITIVE_INFINITY;
+  const cap = Math.max(baseMs, QUIET_MAX_MS);
+  const delay = quiet < 3 ? baseMs : Math.min(baseMs * 2 ** Math.floor(quiet / 3), cap);
+  return Math.min(Math.round(delay * jitter), quiet < 3 ? Number.POSITIVE_INFINITY : cap);
 };
