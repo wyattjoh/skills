@@ -236,6 +236,10 @@ const simulate = (options: {
    * the minute (undefined: no item, every subscription manual).
    */
   itemUpdatedAt?: (minute: number) => string;
+  /** Domains whose one item linking all their PRs went stale long ago (hourly pacing). */
+  idleDomains?: string[];
+  /** The PRs a healthy event listener holds, and the minutes an event marks each of them due. */
+  listening?: { prs: number[]; events: number[] };
 }) =>
   Effect.gen(function* () {
     const state = tempDir("coordinate-forge-calls-");
@@ -258,13 +262,15 @@ const simulate = (options: {
     mkdirSync(join(state, "watch"), { recursive: true });
     const document = (domain: string, at: number) => ({
       items:
-        options.itemUpdatedAt === undefined
+        options.itemUpdatedAt === undefined && !options.idleDomains?.includes(domain)
           ? []
           : [
               {
                 status: "open",
                 createdAt: new Date(base - 24 * 60 * MINUTE).toISOString(),
-                updatedAt: options.itemUpdatedAt(Math.round((at - base) / MINUTE)),
+                updatedAt: options.idleDomains?.includes(domain)
+                  ? new Date(base - 5 * 60 * MINUTE).toISOString()
+                  : options.itemUpdatedAt!(Math.round((at - base) / MINUTE)),
                 prs: subs[domain]!.map(({ pr }) => pr),
               },
             ],
@@ -288,6 +294,14 @@ const simulate = (options: {
       writeBacklogs(now);
       for (const [domain, list] of Object.entries(subs)) {
         const stale = staleSubscriptionIds(document(domain, now), now, isGithub);
+        const listened = (sub: { pr: string }) =>
+          options.listening?.prs.some((n) => sub.pr.endsWith(`#${n}`)) ?? false;
+        // An event marks its PR due at once.
+        if (options.listening?.events.includes(minute))
+          for (const sub of list.filter(listened)) {
+            const cursor = cursors[domain]![sub.id];
+            if (cursor !== undefined) cursors[domain]![sub.id] = { ...cursor, nextAt: undefined };
+          }
         const due = list.filter((sub) => {
           const cursor = cursors[domain]![sub.id];
           const status = cursor?.status ?? sub.baseline.status;
@@ -310,7 +324,12 @@ const simulate = (options: {
             [sub],
             cursors[domain]![sub.id] === undefined ? {} : { [sub.id]: cursors[domain]![sub.id]! },
             undefined,
-            { batch: Effect.succeed(batch), now, forgeIntervalMs: MINUTE },
+            {
+              batch: Effect.succeed(batch),
+              now,
+              forgeIntervalMs: MINUTE,
+              listening: listened(sub),
+            },
           ).pipe(Effect.provide(fake.layer));
           Object.assign(cursors[domain]!, result.cursors);
           events.push(...result.events);
@@ -332,6 +351,12 @@ const simulate = (options: {
 
 const grown = (ids: number[]) => (n: number) =>
   n === 3 ? withComments(quiet, ids, "2025-01-03T00:00:00Z") : quiet;
+
+/** Checks pending until minute 20, then passing. */
+const pendingUntil20 = (_n: number, minute: number): Remote =>
+  minute < 20
+    ? { ...quiet, rollup: "PENDING" }
+    : { ...quiet, rollup: "SUCCESS", updatedAt: "2025-01-03T00:00:00Z" };
 
 const edited3 = (n: number): Remote =>
   n === 3
@@ -597,6 +622,39 @@ describe("forge request counts", () => {
       expect(run.events).toEqual([]);
       expect(run.calls.length).toBe(EXPECT.edit);
     }),
+  );
+
+  it.effect(
+    "20 PRs, 3 active with listeners: pending checks poll on events, not every minute",
+    () =>
+      Effect.gen(function* () {
+        // 17 PRs sit on the hourly idle cap; 3 are active with checks pending until minute 20.
+        const domains = { active: [1, 2, 3], idle: Array.from({ length: 17 }, (_, i) => i + 4) };
+        const polling = yield* simulate({
+          domains,
+          minutes: 60,
+          world: pendingUntil20,
+          shared: true,
+          idleDomains: ["idle"],
+        });
+        const listening = yield* simulate({
+          domains,
+          minutes: 60,
+          world: pendingUntil20,
+          shared: true,
+          idleDomains: ["idle"],
+          listening: { prs: [1, 2, 3], events: [20] },
+        });
+        count("hour, 20 PRs polled", polling.calls.length);
+        count(
+          "hour, 20 PRs, 3 listened, one check-suite event at minute 20",
+          listening.calls.length,
+        );
+        expect({ polling: polling.calls.length, listening: listening.calls.length }).toEqual({
+          polling: 14,
+          listening: 10,
+        });
+      }),
   );
 
   it.effect("does not poll merged PRs after the poll that saw them merge", () =>

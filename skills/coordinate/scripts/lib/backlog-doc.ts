@@ -532,6 +532,8 @@ export const prUnsubscribe = Effect.fn("prUnsubscribe")(function* (
  * `status` from it, else from the entry's baseline, with `statusSource` naming which.
  * @param cursors The watcher's cursor by subscription id; JSON adds each entry's `lastCheckedAt`,
  * `nextCheckAt` and `paceReason` from it (see {@link prWatchState}).
+ * @param listening The subscription ids a live watcher holds an event listener for; JSON marks each
+ * `listening: true` and reports its `paceReason` as "listening".
  * @returns Lines to print.
  */
 export const prList = Effect.fn("prList")(function* (
@@ -540,6 +542,7 @@ export const prList = Effect.fn("prList")(function* (
   asJson: boolean,
   latest: Readonly<Record<string, PrSubscription["baseline"]["status"]>> = {},
   cursors: Readonly<Record<string, WatchCursor | undefined>> = {},
+  listening: readonly string[] = [],
 ) {
   const { backlog } = yield* readDocument(config, domain);
   const subscriptions = backlog.prSubscriptions ?? [];
@@ -553,7 +556,13 @@ export const prList = Effect.fn("prList")(function* (
             ...entry,
             status: seen ?? entry.baseline.status,
             statusSource: seen === undefined ? "baseline" : "watch",
-            ...prWatchState(cursors[entry.id], entry.baseline.status, stale.has(entry.id)),
+            ...prWatchState(
+              cursors[entry.id],
+              entry.baseline.status,
+              stale.has(entry.id),
+              listening.includes(entry.id),
+            ),
+            ...(listening.includes(entry.id) ? { listening: true } : {}),
           };
         }),
       )

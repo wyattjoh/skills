@@ -1841,6 +1841,11 @@ test("prListOutput carries the watch state, and prWatchText renders it from abso
     full: "checked 4m ago · next in 56m · idle item (hourly)",
     idle: true,
   });
+  expect(prWatchLine({ checkedAt: at(0), nextAt: at(15), reason: "listening" }, at(4))).toEqual({
+    text: "4m ago · live",
+    full: "checked 4m ago · listening for events",
+    idle: false,
+  });
   expect(prWatchLine({ reason: "watching" }, at(0))).toBe(undefined);
   expect(prWatchLine(undefined, at(0))).toBe(undefined);
 });

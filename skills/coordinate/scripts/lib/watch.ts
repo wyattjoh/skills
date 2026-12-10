@@ -28,6 +28,14 @@ import type { Proc } from "./proc.ts";
 import { readSharedPassBatch } from "./forge-share.ts";
 import { staleSubscriptionIds } from "./item-staleness.ts";
 import {
+  clearListenStatus,
+  createPrListener,
+  listenStatusPath,
+  ListenSpawnService,
+  listenTargets,
+  writeListenStatus,
+} from "./pr-listen.ts";
+import {
   batchActivities,
   batchKey,
   fullRefreshMs,
@@ -79,7 +87,7 @@ import {
   sameDigest,
   type BacklogDigest,
 } from "./fleet-digest.ts";
-import { ProcessExit } from "./cli-runtime.ts";
+import { environment, ProcessExit } from "./cli-runtime.ts";
 
 /**
  * What the watcher remembers about one delegate terminal.
@@ -1507,6 +1515,8 @@ export type PollPass = {
   now: number;
   /** The configured forge interval: the fastest a PR is polled. */
   forgeIntervalMs: number;
+  /** Whether a healthy event listener holds this PR, so pending checks need no fast poll. */
+  listening?: boolean;
 };
 
 /**
@@ -1518,7 +1528,7 @@ const nextPollAt = (
   pass: PollPass,
   id: string,
 ): number | undefined => {
-  const delay = pollDelayMs(cursor, pass.forgeIntervalMs, id);
+  const delay = pollDelayMs(cursor, pass.forgeIntervalMs, id, pass.listening ?? false);
   return Number.isFinite(delay) ? pass.now + delay : undefined;
 };
 
@@ -1817,6 +1827,21 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
   yield* clearStale(config.stateDir, options.domain);
   const release = releaseLock(config.stateDir, options.domain, pid);
   let unfollow: () => void = noop;
+  let nudge: () => void = noop;
+  const listenPath = listenStatusPath(config.stateDir, options.domain);
+  const listener = createPrListener({
+    spawn: yield* ListenSpawnService,
+    env: yield* environment,
+    enabled: config.prListen,
+    max: config.prListenMax,
+    now: options.now ?? Date.now,
+    onWake: () => nudge(),
+    publish: (status) => writeListenStatus(listenPath, status),
+  });
+  const stopListening = () => {
+    listener.stop();
+    clearListenStatus(listenPath);
+  };
   const prJobs = new Map<string, Fiber.Fiber<void>>();
   const console = yield* Console.Console;
   const exitProcess = yield* ProcessExit;
@@ -1825,6 +1850,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     if (stopping) return;
     stopping = true;
     unfollow();
+    stopListening();
     void Effect.runPromise(Fiber.interruptAll(prJobs.values()))
       .catch(() => undefined)
       .finally(() => {
@@ -1885,6 +1911,10 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       ) ?? Effect.succeed(undefined)
     );
     unfollow = () => followed?.close();
+    nudge = () => {
+      changed = true;
+      wake?.();
+    };
     const pause = (ms: number) =>
       Effect.suspend(() =>
         changed
@@ -2489,6 +2519,13 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
             lines.push(watchEvent("pr-unavailable", { pr }, "", { error: conflict }));
           snapshot.prCursors[id] = { ...before, error: conflict };
         }
+        // Events and reconnects mark a PR due; the normal batch read below fetches it.
+        listener.sync(listenTargets(subscriptions, snapshot.prCursors, staleIds));
+        for (const id of listener.takeDue())
+          if (active.has(id) && !conflicted.has(id) && finishing === undefined)
+            pendingSubscriptions.add(id);
+        const listenNotice = listener.takeNotice();
+        if (listenNotice !== undefined) console.error(listenNotice);
         knownSubscriptions = active;
         for (const [id, fiber] of prJobs) {
           if (active.has(id) && !conflicted.has(id)) continue;
@@ -2569,6 +2606,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
                 batch: passBatch?.effect,
                 now: clock(),
                 forgeIntervalMs: options.forgeIntervalMs,
+                listening: listener.healthy(id),
               },
             ).pipe(
               Effect.exit,
@@ -3127,6 +3165,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         process.removeListener("SIGTERM", onSignal);
         process.removeListener("SIGINT", onSignal);
         unfollow();
+        stopListening();
         yield* Fiber.interruptAll(prJobs.values());
         yield* release;
       }),

@@ -14,6 +14,7 @@ import {
 import { CliConfig, CliError, Command, GlobalFlag } from "effect/cli";
 import { ChildProcessSpawner } from "effect/process";
 import { COORDINATE_VERSION } from "./lib/version.ts";
+import { ListenSpawnService, realListenSpawn } from "./lib/pr-listen.ts";
 import { Proc } from "./lib/proc.ts";
 import { HerdrDocs } from "./lib/herdr-docs.ts";
 import { CliExit, envProvider, OpenWatchScreen, ProcessExit } from "./lib/cli-runtime.ts";
@@ -146,7 +147,10 @@ export const runCli = (args: readonly string[]) =>
 /**
  * The real services the CLI runs on: subprocesses and Herdr documents through `hc`.
  */
-export const coordinateLayer = HerdrDocs.layer.pipe(Layer.provideMerge(Proc.layer));
+export const coordinateLayer = HerdrDocs.layer.pipe(
+  Layer.provideMerge(Proc.layer),
+  Layer.provideMerge(Layer.succeed(ListenSpawnService, realListenSpawn)),
+);
 
 if (import.meta.main) {
   const exit = await Effect.runPromiseExit(

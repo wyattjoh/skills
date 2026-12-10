@@ -493,12 +493,14 @@ const iso = (ms: number): string | undefined =>
  * @param cursor The subscription's cursor, when the watcher has one.
  * @param baseline The status captured at subscribe time, used while there is no cursor.
  * @param stale Whether every open item linking it is stale ({@link staleSubscriptionIds}).
+ * @param listening Whether a live watcher holds a healthy event listener for it.
  * @returns The watch state.
  */
 export const prWatchState = (
   cursor: WatchCursor | undefined,
   baseline: { state?: string } | undefined,
   stale: boolean,
+  listening = false,
 ): PrWatchState => {
   const error = cursor?.error ?? undefined;
   const state = cursor?.status?.state ?? baseline?.state ?? "open";
@@ -516,11 +518,13 @@ export const prWatchState = (
       ? "outage"
       : capped
         ? "idle item (hourly)"
-        : cursor.status?.checks === "pending"
-          ? "pending checks"
-          : (cursor.quiet ?? 0) >= 3
-            ? "quiet"
-            : "watching";
+        : listening
+          ? "listening"
+          : cursor.status?.checks === "pending"
+            ? "pending checks"
+            : (cursor.quiet ?? 0) >= 3
+              ? "quiet"
+              : "watching";
   return { ...lastField, ...nextField, paceReason };
 };
 
@@ -529,10 +533,12 @@ export const prWatchState = (
  * configured interval; an open PR with nothing new doubles its delay every three quiet polls, up
  * to fifteen minutes (or the interval, when that is slower); a merged or closed PR is never
  * polled again (infinity). A fixed per-subscription jitter of up to 10 percent spreads polls
- * apart.
+ * apart. While a healthy event listener holds the PR, pending checks do not poll at the interval:
+ * a check suite's completion arrives as an event, so they take the quiet cap instead.
  * @param cursor What the last poll found.
  * @param baseMs The configured forge interval.
  * @param id Subscription id.
+ * @param listening Whether a healthy event listener holds the PR.
  * @returns Milliseconds, or infinity.
  */
 export const pollDelayMs = (
@@ -543,13 +549,15 @@ export const pollDelayMs = (
   },
   baseMs: number,
   id: string,
+  listening = false,
 ): number => {
   const jitter = 1 + ((hash(id) % 21) - 10) / 100;
   const quiet = cursor.quiet ?? 0;
-  if (cursor.error !== undefined || cursor.status.checks === "pending")
+  const cap = Math.max(baseMs, QUIET_MAX_MS);
+  if (cursor.error !== undefined || (cursor.status.checks === "pending" && !listening))
     return Math.round(baseMs * jitter);
   if (cursor.status.state !== "open") return Number.POSITIVE_INFINITY;
-  const cap = Math.max(baseMs, QUIET_MAX_MS);
+  if (listening && cursor.status.checks === "pending") return Math.round(cap * jitter);
   const delay = quiet < 3 ? baseMs : Math.min(baseMs * 2 ** Math.floor(quiet / 3), cap);
   return Math.min(Math.round(delay * jitter), quiet < 3 ? Number.POSITIVE_INFINITY : cap);
 };

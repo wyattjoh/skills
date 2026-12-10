@@ -2851,6 +2851,9 @@ const spanText = (ms: number): string => {
 /** The pace reason of an item idle for an hour, which the panel shows as a snooze icon. */
 const IDLE_REASON = "idle item (hourly)";
 
+/** The pace reason of a PR a live event listener holds, which the panel shows as "live" in place of its next check. */
+const LIVE_REASON = "listening";
+
 /**
  * A subscription's watch state, computed from absolute times so it stays current at each render.
  * `text` is the compact line shown on the PR's row ("4m ago · next 11m", "due now" once the time
@@ -2867,7 +2870,9 @@ export const prWatchLine = (
 ): { text: string; full: string; idle: boolean } | undefined => {
   if (watch === undefined) return undefined;
   const idle = watch.reason === IDLE_REASON;
-  const reason = watch.reason === undefined || watch.reason === "watching" ? [] : [watch.reason];
+  const live = watch.reason === LIVE_REASON;
+  const reason =
+    watch.reason === undefined || watch.reason === "watching" || live ? [] : [watch.reason];
   const checked =
     watch.checkedAt === undefined
       ? undefined
@@ -2875,7 +2880,7 @@ export const prWatchLine = (
         ? "just now"
         : `${spanText(now - watch.checkedAt)} ago`;
   const next =
-    watch.nextAt === undefined
+    watch.nextAt === undefined || live
       ? undefined
       : watch.nextAt <= now
         ? "due now"
@@ -2883,11 +2888,13 @@ export const prWatchLine = (
   const compact = [
     ...(checked === undefined ? [] : [checked]),
     ...(next === undefined ? [] : [next === "due now" ? next : `next ${next}`]),
+    ...(live ? ["live"] : []),
     ...(idle ? [] : reason),
   ];
   const full = [
     ...(checked === undefined ? [] : [`checked ${checked}`]),
     ...(next === undefined ? [] : [next === "due now" ? next : `next in ${next}`]),
+    ...(live ? ["listening for events"] : []),
     ...reason,
   ];
   return full.length === 0

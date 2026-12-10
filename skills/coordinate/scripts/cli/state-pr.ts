@@ -3,6 +3,7 @@ import { Command } from "effect/cli";
 import { prList, prSubscribe, prUnsubscribe } from "../lib/backlog-doc.ts";
 import { answerDomain, resolveDomain } from "../lib/fleet.ts";
 import { migrateState } from "../lib/migrate.ts";
+import { listenStatusPath, readListeningIds } from "../lib/pr-listen.ts";
 import { latestPrStatuses, readPrCursors } from "../lib/watch.ts";
 import { argument, booleanFlag, choiceFlag, execute, optionalStringFlag } from "./common.ts";
 
@@ -73,9 +74,13 @@ const prListCommand = Command.make(
             ? Effect.all({
                 latest: latestPrStatuses(config, domain),
                 cursors: readPrCursors(config, domain),
+                listening: Effect.sync(() =>
+                  readListeningIds(listenStatusPath(config.stateDir, domain)),
+                ),
               })
-            : Effect.succeed({ latest: {}, cursors: {} }),
-          ({ latest, cursors }) => prList(config, domain, options.json, latest, cursors),
+            : Effect.succeed({ latest: {}, cursors: {}, listening: [] as string[] }),
+          ({ latest, cursors, listening }) =>
+            prList(config, domain, options.json, latest, cursors, listening),
         ),
       ),
     ),

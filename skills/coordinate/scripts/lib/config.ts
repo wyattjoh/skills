@@ -20,6 +20,10 @@ export type Config = {
   delegateClaudeArgs: string[];
   delegatePiArgs: string[];
   forges: Record<string, ForgeKind>;
+  /** Whether the watcher listens for GitHub PR events (`pr_listen`, default on). */
+  prListen: boolean;
+  /** The most PRs one watcher listens to at once (`pr_listen_max`, default 10); the rest poll. */
+  prListenMax: number;
   buildOutput: string[];
   quietHours: number;
   waitingIndicator: string;
@@ -72,6 +76,8 @@ const ConfigFile = Schema.Struct({
   delegate_claude_args: Schema.optionalKey(Strings),
   delegate_pi_args: Schema.optionalKey(Strings),
   forges: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(["github", "forgejo"]))),
+  pr_listen: Schema.optionalKey(Schema.Boolean),
+  pr_listen_max: Schema.optionalKey(Schema.Number),
   build_output: Schema.optionalKey(Strings),
   quiet_hours: Schema.optionalKey(Schema.Number),
   waiting_indicator: Schema.optionalKey(Schema.String),
@@ -91,6 +97,8 @@ const KNOWN_KEYS = new Set([
   "delegate_claude_args",
   "delegate_pi_args",
   "forges",
+  "pr_listen",
+  "pr_listen_max",
   "build_output",
   "quiet_hours",
   "waiting_indicator",
@@ -296,6 +304,8 @@ export const resolveConfig = Effect.fn("resolveConfig")(function* (
     delegateClaudeArgs: [...(file.delegate_claude_args ?? [])],
     delegatePiArgs: [...(file.delegate_pi_args ?? [])],
     forges: { ...DEFAULT_FORGES, ...file.forges },
+    prListen: file.pr_listen ?? true,
+    prListenMax: Math.max(0, Math.floor(file.pr_listen_max ?? 10)),
     buildOutput: [...DEFAULT_BUILD_OUTPUT, ...(file.build_output ?? [])],
     quietHours: file.quiet_hours ?? 24,
     waitingIndicator: file.waiting_indicator ?? "coordinate.indicator.waiting",
