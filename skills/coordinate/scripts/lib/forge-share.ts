@@ -135,7 +135,11 @@ const takeLock = async (path: string, waitMs: number): Promise<Lock | undefined>
         if (!hasCode(error, "EEXIST")) return undefined;
       }
       try {
-        if (await isStale(path)) await rename(path, `${path}.abandoned-${randomUUID()}`);
+        if (await isStale(path)) {
+          const aside = `${path}.abandoned-${randomUUID()}`;
+          await rename(path, aside);
+          await rm(aside, { recursive: true, force: true });
+        }
       } catch {
         // Released or taken over meanwhile: look again.
       }
@@ -180,7 +184,13 @@ const othersDue = async (
     try {
       const document = JSON.parse(
         await readFile(join(config.stateDir, "backlogs", name), "utf8"),
-      ) as { prSubscriptions?: { id?: unknown; pr?: unknown }[] };
+      ) as {
+        prSubscriptions?: {
+          id?: unknown;
+          pr?: unknown;
+          baseline?: { status?: { state?: unknown } };
+        }[];
+      };
       const watch = await readFile(join(config.stateDir, "watch", `${other}.json`), "utf8")
         .then(
           (text) =>
@@ -188,12 +198,13 @@ const othersDue = async (
               .prCursors ?? {},
         )
         .catch((): Record<string, Record<string, unknown>> => ({}));
-      for (const { id, pr } of document.prSubscriptions ?? []) {
+      for (const { id, pr, baseline } of document.prSubscriptions ?? []) {
         if (typeof id !== "string" || typeof pr !== "string") continue;
         const ref = parsePrRef(pr);
         if (ref === undefined || ref.host !== host || config.forges[host] !== "github") continue;
         const cursor = watch[id];
-        const state = (cursor?.status as { state?: unknown } | undefined)?.state;
+        const state =
+          (cursor?.status as { state?: unknown } | undefined)?.state ?? baseline?.status?.state;
         if ((state === "merged" || state === "closed") && cursor?.error === undefined) continue;
         if (typeof cursor?.nextAt === "number" && cursor.nextAt > now + passMs) continue;
         found.push(ref);

@@ -69,7 +69,7 @@ const setup = (backend: "files" | "herdr-doc" = "files") =>
 const domainFiles = (
   state: string,
   domain: string,
-  subscriptions: { id: string; pr: string }[],
+  subscriptions: { id: string; pr: string; baseline?: unknown }[],
   cursors: Record<string, unknown> = {},
 ) => {
   mkdirSync(join(state, "backlogs"), { recursive: true });
@@ -134,6 +134,7 @@ describe("shared forge reads", () => {
           { id: "b3", pr: pr(3) },
           { id: "b4", pr: pr(4) },
           { id: "b5", pr: pr(5) },
+          { id: "b6", pr: pr(6), baseline: { status: { state: "closed" } } },
         ],
         {
           b2: { status: { state: "merged" } },
