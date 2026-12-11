@@ -158,7 +158,7 @@ export const STATUS_MENU_WIDTH = 160;
 /**
  * The width and height cap of an item row's PR stack menu, which lists each PR with its title.
  */
-export const PR_MENU_WIDTH = 360;
+export const PR_MENU_WIDTH = 560;
 export const PR_MENU_MAX_HEIGHT = 240;
 
 /**
