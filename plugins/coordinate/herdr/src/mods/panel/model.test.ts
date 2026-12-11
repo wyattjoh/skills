@@ -1731,11 +1731,18 @@ test("itemPrLinks adds a PR's known state and prefers its fresh web URL", () => 
     {
       ref: "github.com/a/b#7",
       label: "#7",
+      short: "a/b#7",
       url: "https://github.com/a/b/pull/7?m=1",
       state: "merged",
     },
-    { ref: "github.com/a/b#8", label: "#8", url: "https://github.com/a/b/pull/8", state: "closed" },
-    { ref: "github.com/a/b#9", label: "#9", url: "https://github.com/a/b/pull/9" },
+    {
+      ref: "github.com/a/b#8",
+      label: "#8",
+      short: "a/b#8",
+      url: "https://github.com/a/b/pull/8",
+      state: "closed",
+    },
+    { ref: "github.com/a/b#9", label: "#9", short: "a/b#9", url: "https://github.com/a/b/pull/9" },
   ]);
 });
 
@@ -1758,6 +1765,30 @@ test("itemPrLinks and prListOutput carry a draft flag", () => {
   });
   expect(statuses.get("github.com/a/b#8")).toEqual({ state: "open", url: "https://x.test/8" });
   expect(itemPrLinks(backlog, item, statuses).map((pr) => pr.draft)).toEqual([true, undefined]);
+});
+
+test("itemPrLinks and prListOutput carry a PR's title, and leave it out when absent or empty", () => {
+  const backlog = emptyBacklog("alpha", null);
+  const item = {
+    ...addItem(backlog, { title: "x", now: "2026-11-23T00:00:00.000Z" }).value,
+    prs: ["github.com/a/b#7", "github.com/a/b#8"],
+  };
+  const statuses = prListOutput(
+    JSON.stringify([
+      {
+        pr: "github.com/a/b#7",
+        status: { state: "open", url: "https://x.test/7", title: "Fix it" },
+      },
+      { pr: "github.com/a/b#8", status: { state: "open", url: "https://x.test/8", title: "" } },
+    ]),
+  )!;
+  expect(statuses.get("github.com/a/b#7")).toEqual({
+    state: "open",
+    url: "https://x.test/7",
+    title: "Fix it",
+  });
+  expect(statuses.get("github.com/a/b#8")).toEqual({ state: "open", url: "https://x.test/8" });
+  expect(itemPrLinks(backlog, item, statuses).map((pr) => pr.title)).toEqual(["Fix it", undefined]);
 });
 
 test("prListOutput keeps each subscription's state by lowercased ref, and rejects invalid output", () => {
@@ -1787,8 +1818,8 @@ test("itemPrLinks lists an item's PRs in order with #number labels", () => {
     prs: ["github.com/a/b#7", "bad", "h.test/o/r#9"],
   };
   expect(itemPrLinks(backlog, item)).toEqual([
-    { ref: "github.com/a/b#7", label: "#7", url: "https://github.com/a/b/pull/7" },
-    { ref: "h.test/o/r#9", label: "#9", url: "https://h.test/o/r/pulls/9" },
+    { ref: "github.com/a/b#7", label: "#7", short: "a/b#7", url: "https://github.com/a/b/pull/7" },
+    { ref: "h.test/o/r#9", label: "#9", short: "o/r#9", url: "https://h.test/o/r/pulls/9" },
   ]);
   expect(itemPrLinks(backlog, { ...item, prs: undefined })).toEqual([]);
 });

@@ -483,6 +483,8 @@ export default class Panel extends View {
   recheckRun: { domain: string; running: boolean; error: string | undefined } | undefined;
 
   detailViewportHeight: number | undefined;
+  // The item whose PR stack menu is open on the domain page.
+  prMenuItem: string | undefined;
   statusChange:
     | {
         domain: string;
@@ -796,6 +798,7 @@ export default class Panel extends View {
 
   // Open a screen the trail or a link names, as a step Back returns from.
   go(screen: Screen, cx: Context) {
+    this.prMenuItem = undefined;
     this.history = visitScreen(this.history, this.shownScreen(), screen);
     this.show(screen, cx);
   }
@@ -2557,6 +2560,13 @@ export default class Panel extends View {
     };
   }
 
+  setPrMenuOpen(itemId: string, open: boolean, cx: Context) {
+    const next = open ? itemId : undefined;
+    if (this.prMenuItem === next || (!open && this.prMenuItem !== itemId)) return;
+    this.prMenuItem = next;
+    cx.notify();
+  }
+
   // The Popover owns the press and dismissal; the View owns the controlled open state.
   setStatusMenuOpen(domain: string, item: Item, open: boolean, cx: Context) {
     if (this.actionRunning() || statusTargets(item).length === 0) return;
@@ -3539,6 +3549,10 @@ export default class Panel extends View {
       outbox: domain === undefined ? [] : (this.outboxes.get(domain) ?? []),
       wiki: domain === undefined ? [] : (this.wikis.get(domain) ?? []),
       prStatuses: (domain === undefined ? undefined : this.prStatuses.get(domain)) ?? new Map(),
+      prMenu: {
+        openItem: this.prMenuItem,
+        setOpen: (itemId, open, cx) => this.setPrMenuOpen(itemId, open, cx),
+      },
       wikiPage,
       openWikiPage: (name, cx) => {
         if (domain !== undefined) this.go({ kind: "wiki-page", domain, name }, cx);

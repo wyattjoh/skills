@@ -10,6 +10,7 @@ import type { AnswerInputState } from "./textarea.ts";
 import {
   BUTTON_STYLE,
   CARD,
+  CHIP,
   GHOST_STYLE,
   LIT_STYLE,
   HERDR_ICONS,
@@ -17,6 +18,7 @@ import {
   PANEL,
   ROW,
   TEXT,
+  tint,
   menuPanel,
   menuRow,
   button,
@@ -91,6 +93,9 @@ import {
   QUEUED_TONE,
   STARTING_TONE,
   BLOCKED_TONE,
+  PR_STATE_TONES,
+  PR_MENU_MAX_HEIGHT,
+  PR_MENU_WIDTH,
   STATUS_MENU_WIDTH,
   STATUS_TONES,
 } from "./look.ts";
@@ -212,6 +217,7 @@ export type PanelModel = {
   // The shown domain's PR subscriptions' latest known status by lowercased ref; empty until read
   // and after a failed read, which leaves each PR badge muted.
   prStatuses: ReadonlyMap<string, PrStatus>;
+  prMenu: PrMenuModel;
   wikiPage: { page: WikiPage; body: string | undefined } | undefined;
   openWikiPage: (name: string, cx: Context) => void;
   // The active list page, or undefined while the domain's main list is shown.
@@ -293,6 +299,12 @@ export type FindingActionsModel = {
   error: string | undefined;
   approve: (cx: Context) => void;
   dismiss: (cx: Context) => void;
+};
+
+/** The item rows' PR stack menu: which item's menu is open, and what opens or closes it. */
+export type PrMenuModel = {
+  openItem: string | undefined;
+  setOpen: (itemId: string, open: boolean, cx: Context) => void;
 };
 
 /**
@@ -659,6 +671,102 @@ const prBadge = (t: Theme, item: Item, link: PrLink, links: IdLinks): Element =>
     stop: true,
   });
 
+const PR_STACK_MAX = 3;
+const PR_STACK_OVERLAP = -5;
+
+const prTone = (link: PrLink): string =>
+  link.state === undefined || link.draft === true ? "muted" : PR_STATE_TONES[link.state];
+
+// Several linked PRs share one compact badge: the git-branch icon, up to three layered tone edges
+// (each overlapping the last, ringed in the surface color) and the count. Its Popover owns the
+// press and lists every PR with its title; the wrapper keeps the press from opening the item.
+const prStack = (t: Theme, item: Item, prs: PrLink[], menu: PrMenuModel): Element => {
+  const open = menu.openItem === item.id;
+  const edges = prs.slice(0, PR_STACK_MAX);
+  const trigger = h_flex()
+    .id(`prs-${item.id}`)
+    .h(CHIP.height)
+    .flex_none()
+    .px(6)
+    .gap(4)
+    .items_center()
+    .rounded(4)
+    .text_size(CHIP.textSize)
+    .text_color(t.foreground)
+    .accessibility_label(`${prs.length} pull requests`)
+    .bg(tint(role(t, prTone(prs[0]!)), "26") as Color)
+    .cursor_pointer()
+    .hover((s) => s.bg(tint(role(t, prTone(prs[0]!)), "40") as Color))
+    .child(
+      svg(HERDR_ICONS.gitBranch)
+        .size(CHIP.iconSize)
+        .flex_none()
+        .text_color(role(t, prTone(prs[0]!))),
+    )
+    .child(
+      h_flex()
+        .id(`prs-${item.id}-edges`)
+        .flex_none()
+        .items_center()
+        .children(
+          edges.map((link, index) =>
+            div()
+              .id(`prs-${item.id}-edge-${index}`)
+              .size(CHIP.dotSize + 2)
+              .flex_none()
+              .rounded((CHIP.dotSize + 2) / 2)
+              .bg(role(t, prTone(link)))
+              .border_1()
+              .border_color(t.background)
+              .when(index > 0, (el) => el.ml(PR_STACK_OVERLAP)),
+          ),
+        ),
+    )
+    .child(div().id(`prs-${item.id}-count`).flex_none().child(String(prs.length)));
+  return div()
+    .id(`prs-${item.id}-wrap`)
+    .flex_none()
+    .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
+    .on_click((_event, cx) => cx.stop_propagation())
+    .child(
+      menuPopover({
+        id: `prs-${item.id}-menu`,
+        anchor: "bottom_right",
+        open,
+        onOpenChange: (next, cx) => menu.setOpen(item.id, next, cx),
+        trigger,
+        menu: () =>
+          menuPanel(t, PR_MENU_WIDTH)
+            .id(`prs-${item.id}-options`)
+            .role("menu")
+            .accessibility_label("Pull requests")
+            .child(
+              menuScrollList(
+                `prs-${item.id}-list`,
+                PR_MENU_MAX_HEIGHT,
+                prs.map((link, index) =>
+                  menuRow(t, {
+                    id: `prs-${item.id}-option-${link.ref}`,
+                    label: link.title === undefined ? link.short : `${link.short} ${link.title}`,
+                    leading: svg(HERDR_ICONS.gitBranch)
+                      .size(CHIP.iconSize)
+                      .flex_none()
+                      .text_color(role(t, prTone(link))),
+                    onClick: (cx) => {
+                      cx.stop_propagation();
+                      menu.setOpen(item.id, false, cx);
+                      cx.open_url(link.url);
+                    },
+                  })
+                    .role("menu_item")
+                    .set_position(index + 1, prs.length),
+                ),
+              ),
+            ),
+      }),
+    );
+};
+
 // The item id leads the title on the package row; its linked PRs' badges lead the Starting or
 // delegated item's chip, which stays at the end.
 const itemRow = (
@@ -670,6 +778,7 @@ const itemRow = (
   note: Element | undefined = undefined,
   prs: PrLink[] = [],
   links: IdLinks | undefined = undefined,
+  prMenu: PrMenuModel | undefined = undefined,
 ): Element => {
   const line = delegateLine(rows);
   const row = listRow(t, {
@@ -681,7 +790,11 @@ const itemRow = (
     height: ROW.compact,
     trailing: [
       ...(note === undefined ? [] : [note]),
-      ...(links === undefined ? [] : prs.map((link) => prBadge(t, item, link, links))),
+      ...(prs.length > 1 && prMenu !== undefined
+        ? [prStack(t, item, prs, prMenu)]
+        : links === undefined
+          ? []
+          : prs.map((link) => prBadge(t, item, link, links))),
       ...(item.startRequested === undefined ? [] : [startingChip(t, item)]),
       ...(line === undefined ? [] : [delegateChip(t, item, line)]),
     ],
@@ -729,6 +842,7 @@ const statusGroup = (
             : undefined,
         model.doc.kind === "loaded" ? itemPrLinks(model.doc.backlog, item, model.prStatuses) : [],
         model.links,
+        model.prMenu,
       );
     }),
     rowHeight: ROW.compact,

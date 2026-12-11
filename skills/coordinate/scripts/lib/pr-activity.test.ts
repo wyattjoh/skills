@@ -522,8 +522,15 @@ describe("PR activity", () => {
     Effect.gen(function* () {
       const gh = fakeProc((args) => {
         if (args[1] === "pr") {
-          expect(args.at(-1)).toBe("state,url,reviewDecision,statusCheckRollup,isDraft");
-          return ok(JSON.stringify({ ...JSON.parse(status), state: "OPEN", isDraft: true }));
+          expect(args.at(-1)).toBe("state,url,reviewDecision,statusCheckRollup,isDraft,title");
+          return ok(
+            JSON.stringify({
+              ...JSON.parse(status),
+              state: "OPEN",
+              isDraft: true,
+              title: "Add the thing",
+            }),
+          );
         }
         return ok(http([]));
       });
@@ -534,6 +541,7 @@ describe("PR activity", () => {
         review: "approved",
         checks: "none",
         draft: true,
+        title: "Add the thing",
       });
       const fj = fakeProc((args) =>
         args[3]!.endsWith("/pulls/9")
@@ -547,6 +555,7 @@ describe("PR activity", () => {
                     state: "open",
                     merged: false,
                     draft: true,
+                    title: "Forgejo thing",
                     html_url: "https://codeberg.org/a/b/pulls/9",
                     updated_at: "2025-01-02T03:04:05Z",
                     comments: 2,
@@ -566,6 +575,7 @@ describe("PR activity", () => {
         checks: "unknown",
         review: "none",
         draft: true,
+        title: "Forgejo thing",
       });
     }),
   );

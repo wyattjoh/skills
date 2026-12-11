@@ -7946,7 +7946,7 @@ test("shows an item's linked pull requests in its Details, one per row", async (
   expect(ids(render(), "fact-prs")).toEqual([]);
 });
 
-test("badges each linked pull request on an item row and opens it without opening the item", async () => {
+test("an item with one PR keeps a single badge that opens it without opening the item", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withPrLinks()));
   const { ctx, render } = await mount();
@@ -7954,48 +7954,99 @@ test("badges each linked pull request on an item row and opens it without openin
   Object.assign(ctx.cx, { open_url: (url: string) => opened.push(url) });
   const root = render();
   expect([
-    ids(root, "pr-i1-"),
-    text(get(root, "pr-i1-github.com/a/b#7")),
-    text(get(root, "pr-i1-github.com/a/b#9")),
     ids(root, "pr-i2-"),
+    text(get(root, "pr-i2-github.com/a/b#7")),
     ids(root, "pr-i3-"),
-  ]).toEqual([
-    [
-      "pr-i1-github.com/a/b#7-hover",
-      "pr-i1-github.com/a/b#7",
-      "pr-i1-github.com/a/b#9-hover",
-      "pr-i1-github.com/a/b#9",
-    ],
-    "#7",
-    "#9",
-    ["pr-i2-github.com/a/b#7-hover", "pr-i2-github.com/a/b#7"],
-    [],
-  ]);
+    ids(root, "prs-i2"),
+  ]).toEqual([["pr-i2-github.com/a/b#7-hover", "pr-i2-github.com/a/b#7"], "#7", [], []]);
   let stopped = 0;
   const cx = Object.assign(ctx.cx, { stop_propagation: () => (stopped += 1) });
-  press(root, "pr-i1-github.com/a/b#9", cx);
-  expect([opened, stopped]).toEqual([["https://github.com/a/b/pull/9"], 1]);
+  press(root, "pr-i2-github.com/a/b#7", cx);
+  expect([opened, stopped]).toEqual([["https://github.com/a/b/pull/7"], 1]);
 });
 
-test("tones each PR badge by the PR's state, and mutes it on a failed read", async () => {
+test("an item with several PRs draws one stacked badge with the count and no per-PR badges", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  watchData.set(
+    "prs:alpha",
+    JSON.stringify([
+      { pr: "github.com/a/b#7", status: { state: "merged", url: "https://x.test/7" } },
+      { pr: "github.com/a/b#9", status: { state: "closed", url: "https://x.test/9" } },
+    ]),
+  );
+  const { render } = await mount();
+  const root = render();
+  expect([
+    ids(root, "pr-i1-"),
+    text(get(root, "prs-i1")),
+    ids(root, "prs-i1-edge-"),
+    get(root, "prs-i1-edge-0").styles.bg,
+    get(root, "prs-i1-edge-1").styles.bg,
+    get(root, "prs-i1-menu").styles.open,
+    ids(root, "prs-i1-options"),
+  ]).toEqual([[], "2", ["prs-i1-edge-0", "prs-i1-edge-1"], "#f97316", "#ef4444", false, []]);
+});
+
+test("the PR stack menu lists each PR with its title and a row opens its page without opening the item", async () => {
+  focusDomain("alpha");
+  host.files.set(DOC, JSON.stringify(withPrLinks()));
+  watchData.set(
+    "prs:alpha",
+    JSON.stringify([
+      {
+        pr: "github.com/a/b#7",
+        status: { state: "open", url: "https://x.test/7", title: "Fix the thing" },
+      },
+    ]),
+  );
+  const { ctx, render } = await mount();
+  const opened: string[] = [];
+  let stopped = 0;
+  const cx = Object.assign(ctx.cx, {
+    open_url: (url: string) => opened.push(url),
+    stop_propagation: () => (stopped += 1),
+  });
+  const setOpen = (open: boolean) =>
+    (get(render(), "prs-i1-menu").styles.on_open_change as (open: boolean, cx: unknown) => void)(
+      open,
+      cx,
+    );
+  setOpen(true);
+  const root = render();
+  expect([
+    get(root, "prs-i1-menu").styles.open,
+    ids(root, "prs-i1-option-"),
+    text(get(root, "prs-i1-option-github.com/a/b#7")),
+    text(get(root, "prs-i1-option-github.com/a/b#9")),
+  ]).toEqual([
+    true,
+    ["prs-i1-option-github.com/a/b#7", "prs-i1-option-github.com/a/b#9"],
+    "a/b#7 Fix the thing",
+    "a/b#9",
+  ]);
+  press(root, "prs-i1-option-github.com/a/b#7", cx);
+  expect([opened, stopped >= 1, get(render(), "prs-i1-menu").styles.open]).toEqual([
+    ["https://x.test/7"],
+    true,
+    false,
+  ]);
+});
+
+test("tones a single PR badge by the PR's state, and mutes it on a failed read", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withPrLinks()));
   watchData.set(
     "prs:alpha",
     JSON.stringify([
       { pr: "github.com/a/b#7", status: { state: "merged", url: "https://x.test/p" } },
-      { pr: "github.com/a/b#9", status: { state: "closed", url: "https://x.test/p" } },
     ]),
   );
   const { ctx, render } = await mount();
   const opened: string[] = [];
   Object.assign(ctx.cx, { open_url: (url: string) => opened.push(url) });
-  const color = (id: string) => get(render(), id).styles.bg;
-  expect([color("pr-i1-github.com/a/b#7"), color("pr-i1-github.com/a/b#9")]).toEqual([
-    "#f9731626",
-    "#ef444426",
-  ]);
-  press(render(), "pr-i1-github.com/a/b#7", Object.assign(ctx.cx, { stop_propagation: () => {} }));
+  expect(get(render(), "pr-i2-github.com/a/b#7").styles.bg).toBe("#f9731626");
+  press(render(), "pr-i2-github.com/a/b#7", Object.assign(ctx.cx, { stop_propagation: () => {} }));
   expect(opened).toEqual(["https://x.test/p"]);
 });
 
@@ -8009,26 +8060,21 @@ test("tones an open PR badge green", async () => {
     ]),
   );
   const { render } = await mount();
-  expect(get(render(), "pr-i1-github.com/a/b#7").styles.bg).toBe("#22c55e26");
+  expect(get(render(), "pr-i2-github.com/a/b#7").styles.bg).toBe("#22c55e26");
 });
 
-test("tones an open draft PR badge muted, and a ready one green", async () => {
+test("tones an open draft PR badge muted", async () => {
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withPrLinks()));
   watchData.set(
     "prs:alpha",
     JSON.stringify([
       { pr: "github.com/a/b#7", status: { state: "open", url: "https://x.test/p", draft: true } },
-      { pr: "github.com/a/b#9", status: { state: "open", url: "https://x.test/p", draft: false } },
     ]),
   );
   const { render } = await mount();
-  const color = (id: string) => get(render(), id).styles.bg;
-  expect([color("pr-i1-github.com/a/b#7"), color("pr-i1-github.com/a/b#9")]).toEqual([
-    "#a3a3a326",
-    "#22c55e26",
-  ]);
-  expect(hoverText(render(), "pr-i1-github.com/a/b#7")).toContain("Draft draft");
+  expect(get(render(), "pr-i2-github.com/a/b#7").styles.bg).toBe("#a3a3a326");
+  expect(hoverText(render(), "pr-i2-github.com/a/b#7")).toContain("Draft draft");
 });
 
 test("keeps the muted PR badge when the PR read fails", async () => {
@@ -8036,7 +8082,7 @@ test("keeps the muted PR badge when the PR read fails", async () => {
   host.files.set(DOC, JSON.stringify(withPrLinks()));
   watchFailures.set("prs:alpha", { code: 1, stderr: "boom" });
   const { render } = await mount();
-  expect(get(render(), "pr-i1-github.com/a/b#7").styles.bg).toBe("#a3a3a326");
+  expect(get(render(), "pr-i2-github.com/a/b#7").styles.bg).toBe("#a3a3a326");
 });
 
 // The renderer's herdr mock reports /Users/test as the home folder.

@@ -117,6 +117,27 @@ describe("batched GitHub reads", () => {
     }),
   );
 
+  it.effect("reads the title and omits it when the answer has none", () =>
+    Effect.gen(function* () {
+      const fake = fakeProc(answer({ 1: pull(1, { title: "Add the thing" }), 2: pull(2) }));
+      const batch = yield* readGithubBatch("github.com", [ref(1), ref(2)], 0).pipe(
+        Effect.provide(fake.layer),
+      );
+      const titleOf = (n: number) => {
+        const entry = batch.entries.get(batchKey(ref(n)));
+        return entry?.kind === "ok" ? entry.status : undefined;
+      };
+      expect(titleOf(1)?.title).toBe("Add the thing");
+      expect(Object.keys(titleOf(2) ?? {}).toSorted()).toEqual([
+        "checks",
+        "review",
+        "state",
+        "url",
+      ]);
+      expect(fake.calls[0]!.argv.join(" ").includes("isDraft title")).toBe(true);
+    }),
+  );
+
   it.effect("splits more PRs than one query holds into several requests", () =>
     Effect.gen(function* () {
       const refs = Array.from({ length: BATCH_SIZE + 1 }, (_, i) => ref(i + 1));

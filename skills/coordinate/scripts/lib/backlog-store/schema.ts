@@ -621,6 +621,8 @@ export type PrSubscription = {
       url: string;
       /** Whether the PR is a draft; absent in baselines from before drafts were recorded. */
       draft?: boolean;
+      /** The PR's title, for display; absent in baselines from before titles were recorded. */
+      title?: string;
     };
     ids: string[];
   };
@@ -1035,6 +1037,8 @@ export const validateBacklog = (value: unknown): Validated => {
           errors.push(`${where}.baseline.status.review is invalid`);
         if ("draft" in status && typeof status.draft !== "boolean")
           errors.push(`${where}.baseline.status.draft must be a boolean when present`);
+        if ("title" in status && typeof status.title !== "string")
+          errors.push(`${where}.baseline.status.title must be a string when present`);
         nonEmpty(`${where}.baseline.status.url`, status.url);
       }
       const activityIds = entry.baseline.ids;

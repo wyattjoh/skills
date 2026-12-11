@@ -156,6 +156,12 @@ export const EDIT_CHIN_INSET = 2;
 export const STATUS_MENU_WIDTH = 160;
 
 /**
+ * The width and height cap of an item row's PR stack menu, which lists each PR with its title.
+ */
+export const PR_MENU_WIDTH = 360;
+export const PR_MENU_MAX_HEIGHT = 240;
+
+/**
  * The harness policy dialog Herdr opens over the window. A height is a maximum, so it covers the
  * tallest editor state: failure and reload rows above the action row.
  */

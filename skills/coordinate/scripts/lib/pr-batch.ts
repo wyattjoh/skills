@@ -57,7 +57,7 @@ export type PassBatch = {
 export const batchKey = (ref: Pick<PrRef, "key">): string => ref.key.toLowerCase();
 
 const FRAGMENT = `fragment F on PullRequest {
-  state url updatedAt reviewDecision isDraft
+  state url updatedAt reviewDecision isDraft title
   reviews(last: ${ACTIVITY_WINDOW}) {
     totalCount
     nodes {
@@ -301,6 +301,7 @@ const entryOf = (value: unknown, ref: PrRef): BatchEntry => {
         state: String(p.state).toLowerCase() as PullRequest["state"],
         url: link(p.url, ref, "github"),
         ...(typeof p.isDraft === "boolean" ? { draft: p.isDraft } : {}),
+        ...(typeof p.title === "string" && p.title !== "" ? { title: p.title } : {}),
         review:
           decision === "APPROVED"
             ? "approved"

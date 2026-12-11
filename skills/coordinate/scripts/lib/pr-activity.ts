@@ -72,6 +72,8 @@ export const forgeFailureDetail = (diagnostic: string): string =>
 export type PrStatus = Pick<PullRequest, "state" | "checks" | "review" | "url"> & {
   /** Whether the PR is a draft; absent when the forge did not say (older baselines never have it). */
   draft?: boolean | undefined;
+  /** The PR's title; absent when the forge did not say (older baselines never have it). Display only: a change never emits an event. */
+  title?: string | undefined;
 };
 
 type Obj = Record<string, unknown>;
@@ -348,7 +350,7 @@ export const readPr = Effect.fn("readPr")(function* (
         "-R",
         `${ref.host}/${ref.slug}`,
         "--json",
-        "state,url,reviewDecision,statusCheckRollup,isDraft",
+        "state,url,reviewDecision,statusCheckRollup,isDraft,title",
       ]);
       status = yield* decode((): PrStatus => {
         const p = obj(JSON.parse(raw));
@@ -408,6 +410,7 @@ export const readPr = Effect.fn("readPr")(function* (
           state: String(p.state).toLowerCase() as PullRequest["state"],
           url: link(p.url, ref, kind),
           ...(typeof p.isDraft === "boolean" ? { draft: p.isDraft } : {}),
+          ...(typeof p.title === "string" && p.title !== "" ? { title: p.title } : {}),
           review:
             p.reviewDecision === "APPROVED"
               ? "approved"
@@ -459,6 +462,7 @@ export const readPr = Effect.fn("readPr")(function* (
         state: p.merged ? "merged" : (p.state as "open" | "closed"),
         url: link(p.html_url, ref, kind),
         ...(typeof p.draft === "boolean" ? { draft: p.draft } : {}),
+        ...(typeof p.title === "string" && p.title !== "" ? { title: p.title } : {}),
         checks: "unknown",
         review: "none",
       };

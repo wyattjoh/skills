@@ -2822,6 +2822,10 @@ export type PrLink = {
   ref: string;
   /** The badge text, such as `#123`. */
   label: string;
+  /** The ref as `owner/repo#123`, for the stack menu. */
+  short: string;
+  /** The PR's title, when `pr list --json` reported one. */
+  title?: string;
   /** The web page the badge opens. */
   url: string;
   /** The PR's latest known state, when `pr list --json` reported one. */
@@ -2838,6 +2842,7 @@ export type PrStatus = {
   state: PrState;
   url: string;
   draft?: boolean;
+  title?: string;
   watch?: PrWatch;
 };
 
@@ -2915,6 +2920,12 @@ export const prWatchLine = (
 
 const PR_REF = /^([^/\s]+)\/([^/\s]+)\/([^/\s#]+)#(\d+)$/;
 
+// `owner/repo#n` for a PR ref, or the ref itself when it has another shape.
+const prShort = (ref: string): string => {
+  const match = PR_REF.exec(ref);
+  return match === null ? ref : `${match[2]}/${match[3]}#${match[4]}`;
+};
+
 /**
  * The web page of a linked pull request: the matching subscription's last seen status URL when it
  * has a web one (the ref matches ignoring case, as `subscriptionList` does), else one derived from
@@ -2982,7 +2993,9 @@ export const itemPrLinks = (
       {
         ref,
         label: `#${ref.slice(ref.lastIndexOf("#") + 1)}`,
+        short: prShort(ref),
         url,
+        ...(status?.title === undefined ? {} : { title: status.title }),
         ...(status === undefined ? {} : { state: status.state }),
         ...(status?.draft === true ? { draft: true } : {}),
       },
@@ -3021,7 +3034,7 @@ export const prListOutput = (text: string): Map<string, PrStatus> | undefined =>
   const statuses = new Map<string, PrStatus>();
   for (const entry of parsed) {
     if (!isRecord(entry) || typeof entry.pr !== "string" || !isRecord(entry.status)) continue;
-    const { state, url, draft } = entry.status;
+    const { state, url, draft, title } = entry.status;
     if (state !== "open" && state !== "merged" && state !== "closed") continue;
     const checkedAt = isoTime(entry.lastCheckedAt);
     const nextAt = isoTime(entry.nextCheckAt);
@@ -3035,6 +3048,7 @@ export const prListOutput = (text: string): Map<string, PrStatus> | undefined =>
       state,
       url: typeof url === "string" ? url : "",
       ...(draft === true ? { draft } : {}),
+      ...(typeof title === "string" && title !== "" ? { title } : {}),
       ...(Object.keys(watch).length === 0 ? {} : { watch }),
     });
   }

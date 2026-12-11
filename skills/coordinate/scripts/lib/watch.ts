@@ -104,6 +104,8 @@ export type SeenPr = {
   url: string;
   /** Absent in cursors and baselines from before drafts were recorded. */
   draft?: boolean | undefined;
+  /** The PR's title, for display only; `prEvents` ignores it. Absent in older cursors and baselines. */
+  title?: string | undefined;
 };
 
 /** A subscription generation's last complete read and current outage. */

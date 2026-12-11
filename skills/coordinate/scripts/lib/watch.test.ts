@@ -691,6 +691,17 @@ describe("prEvents", () => {
   });
 });
 
+describe("prEvents title", () => {
+  it("emits nothing when only the title changes", () => {
+    expect(
+      prEvents(
+        { "h/o/r#1": { ...seenPr("open"), title: "Old" } },
+        { "h/o/r#1": { ...seenPr("open"), title: "New" } },
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("prEvents draft", () => {
   it("fires ready-for-review when a draft is marked ready, and stays quiet for old cursors", () => {
     const draft = { ...seenPr("open"), draft: true };
