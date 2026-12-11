@@ -7980,12 +7980,9 @@ test("an item with several PRs draws one stacked badge with the count and no per
   expect([
     ids(root, "pr-i1-"),
     text(get(root, "prs-i1")),
-    ids(root, "prs-i1-edge-"),
-    get(root, "prs-i1-edge-0").styles.bg,
-    get(root, "prs-i1-edge-1").styles.bg,
     get(root, "prs-i1-menu").styles.open,
     ids(root, "prs-i1-options"),
-  ]).toEqual([[], "2", ["prs-i1-edge-0", "prs-i1-edge-1"], "#f97316", "#ef4444", false, []]);
+  ]).toEqual([[], "2", false, []]);
 });
 
 test("the PR stack menu lists each PR with its title and a row opens its page without opening the item", async () => {
@@ -8030,6 +8027,69 @@ test("the PR stack menu lists each PR with its title and a row opens its page wi
     ["https://x.test/7"],
     true,
     false,
+  ]);
+});
+
+const listed = (pr: string, number: number, title: string) => ({
+  id: "33333333-3333-4333-8333-333333333333",
+  pr,
+  baseline: {
+    status: {
+      state: "open",
+      url: `https://git.trex-neon.ts.net/wyattjoh/x/pulls/${number}`,
+      draft: false,
+      checks: "unknown",
+      review: "none",
+    },
+    ids: [],
+  },
+  linked: true,
+  status: {
+    state: "merged",
+    url: `https://git.trex-neon.ts.net/wyattjoh/x/pulls/${number}`,
+    draft: false,
+    checks: "unknown",
+    review: "none",
+    title,
+  },
+  statusSource: "watch",
+  lastCheckedAt: "2026-12-11T02:43:18.796Z",
+  paceReason: "not polled: merged",
+});
+
+test("the PR stack menu shows the titles of a real pr list --json output for a Forgejo domain", async () => {
+  focusDomain("alpha");
+  const refs = [
+    "git.trex-neon.ts.net/wyattjoh/tailscale#76",
+    "git.trex-neon.ts.net/wyattjoh/nix#179",
+  ];
+  const base = withPrLinks();
+  host.files.set(
+    DOC,
+    JSON.stringify({
+      ...base,
+      items: base.items.map((item) => (item.id === "i1" ? { ...item, prs: refs } : item)),
+    }),
+  );
+  watchData.set(
+    "prs:alpha",
+    JSON.stringify([
+      listed(refs[0]!, 76, "feat(policy): grant Strix access to the media MCP Service"),
+      listed(refs[1]!, 179, "feat(deepthought): retire the old Langfuse stack"),
+    ]),
+  );
+  const { ctx, render } = await mount();
+  (get(render(), "prs-i1-menu").styles.on_open_change as (open: boolean, cx: unknown) => void)(
+    true,
+    ctx.cx,
+  );
+  const root = render();
+  expect([
+    text(get(root, `prs-i1-option-${refs[0]}`)),
+    text(get(root, `prs-i1-option-${refs[1]}`)),
+  ]).toEqual([
+    "wyattjoh/tailscale#76 feat(policy): grant Strix access to the media MCP Service",
+    "wyattjoh/nix#179 feat(deepthought): retire the old Langfuse stack",
   ]);
 });
 

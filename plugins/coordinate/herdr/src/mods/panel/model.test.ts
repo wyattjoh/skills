@@ -1880,3 +1880,30 @@ test("prListOutput carries the watch state, and prWatchText renders it from abso
   expect(prWatchLine({ reason: "watching" }, at(0))).toBe(undefined);
   expect(prWatchLine(undefined, at(0))).toBe(undefined);
 });
+
+test("prListOutput takes a PR title from the fresh status, else the baseline's", () => {
+  const parsed = prListOutput(
+    JSON.stringify([
+      {
+        pr: "h/o/r#1",
+        baseline: { status: { state: "open", url: "u", title: "old" } },
+        status: { state: "merged", url: "u", title: "new" },
+      },
+      {
+        pr: "h/o/r#2",
+        baseline: { status: { state: "open", url: "u", title: "old" } },
+        status: { state: "merged", url: "u" },
+      },
+      {
+        pr: "h/o/r#3",
+        baseline: { status: { state: "open", url: "u" } },
+        status: { state: "merged", url: "u" },
+      },
+    ]),
+  );
+  expect([...(parsed?.values() ?? [])].map((status) => status.title)).toEqual([
+    "new",
+    "old",
+    undefined,
+  ]);
+});

@@ -3034,7 +3034,14 @@ export const prListOutput = (text: string): Map<string, PrStatus> | undefined =>
   const statuses = new Map<string, PrStatus>();
   for (const entry of parsed) {
     if (!isRecord(entry) || typeof entry.pr !== "string" || !isRecord(entry.status)) continue;
-    const { state, url, draft, title } = entry.status;
+    const { state, url, draft } = entry.status;
+    // The fresh status's title, else the baseline's.
+    const title = [
+      entry.status.title,
+      isRecord(entry.baseline) && isRecord(entry.baseline.status)
+        ? entry.baseline.status.title
+        : undefined,
+    ].find((candidate) => typeof candidate === "string" && candidate !== "");
     if (state !== "open" && state !== "merged" && state !== "closed") continue;
     const checkedAt = isoTime(entry.lastCheckedAt);
     const nextAt = isoTime(entry.nextCheckAt);

@@ -671,18 +671,14 @@ const prBadge = (t: Theme, item: Item, link: PrLink, links: IdLinks): Element =>
     stop: true,
   });
 
-const PR_STACK_MAX = 3;
-const PR_STACK_OVERLAP = -5;
-
 const prTone = (link: PrLink): string =>
   link.state === undefined || link.draft === true ? "muted" : PR_STATE_TONES[link.state];
 
-// Several linked PRs share one compact badge: the git-branch icon, up to three layered tone edges
-// (each overlapping the last, ringed in the surface color) and the count. Its Popover owns the
+// Several linked PRs share one compact badge: the git-branch icon and the count, tinted by the
+// first PR's tone. Its Popover owns the
 // press and lists every PR with its title; the wrapper keeps the press from opening the item.
 const prStack = (t: Theme, item: Item, prs: PrLink[], menu: PrMenuModel): Element => {
   const open = menu.openItem === item.id;
-  const edges = prs.slice(0, PR_STACK_MAX);
   const trigger = h_flex()
     .id(`prs-${item.id}`)
     .h(CHIP.height)
@@ -702,25 +698,6 @@ const prStack = (t: Theme, item: Item, prs: PrLink[], menu: PrMenuModel): Elemen
         .size(CHIP.iconSize)
         .flex_none()
         .text_color(role(t, prTone(prs[0]!))),
-    )
-    .child(
-      h_flex()
-        .id(`prs-${item.id}-edges`)
-        .flex_none()
-        .items_center()
-        .children(
-          edges.map((link, index) =>
-            div()
-              .id(`prs-${item.id}-edge-${index}`)
-              .size(CHIP.dotSize + 2)
-              .flex_none()
-              .rounded((CHIP.dotSize + 2) / 2)
-              .bg(role(t, prTone(link)))
-              .border_1()
-              .border_color(t.background)
-              .when(index > 0, (el) => el.ml(PR_STACK_OVERLAP)),
-          ),
-        ),
     )
     .child(div().id(`prs-${item.id}-count`).flex_none().child(String(prs.length)));
   return div()
