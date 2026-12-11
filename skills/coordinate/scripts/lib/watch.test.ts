@@ -43,7 +43,6 @@ import {
   cliEnv,
   cliState,
   commitFile,
-  eachBackend,
   g,
   gitAndFake,
   initRepo,
@@ -3182,7 +3181,7 @@ describe("watch answered events", () => {
 const answeredLine = (attrs: string, title: string, answer: string) =>
   `<event kind="answered" ${attrs}><title>${title}</title><answer>${answer}</answer></event>`;
 
-eachBackend("watch answered events after a status change or on a finding", () => {
+describe("watch answered events after a status change or on a finding", () => {
   it.live("fires an answer once when its item moved out of answered before the next read", () =>
     Effect.gen(function* () {
       const { config, arm, stateFile } = yield* dueDomain((dir) => cliState(dir));
@@ -4154,7 +4153,7 @@ describe("watch --follow", () => {
   );
 });
 
-eachBackend("watch --follow (CLI)", () => {
+describe("watch --follow (CLI)", () => {
   it.live("prints a line to stdout while the CLI keeps running", () =>
     Effect.gen(function* () {
       const { config } = yield* dueDomain((dir) => cliState(dir));
@@ -5200,7 +5199,7 @@ describe("watch coordinator lease", () => {
           .filter((line) => line.includes("lease-renewal-failed"))
           .map((line) => line.replace(/\s+/g, " ")),
       ).toEqual([
-        '<event kind="lease-renewal-failed" domain="app" failures="2"><error>SchemaError(Missing key at ["core"])</error>the coordinator lease is not being renewed and lapses after its TTL; check the state home, then re-arm the watcher</event>',
+        '<event kind="lease-renewal-failed" domain="app" failures="2"><error>SchemaError(Missing key at ["core"])</error>the coordinator lease is not being renewed and lapses after its TTL; check the local state directory, then re-arm the watcher</event>',
       ]);
     }),
   );
@@ -5670,50 +5669,6 @@ describe("watch --role manager", () => {
         yield* withProc(watch(config, options(emitted, { now: () => at })), fake.layer);
         expect(emitted.map(eventText)).toEqual([
           `<event kind="fleet-relay" source="terminal" address="t3" domain="app" machine="${FAKE_CORE}" state="blocked"><last-message>Ship it?</last-message><ask>i1: Ship it?</ask>the user left its tab 10m ago; relay its open asks and any question it shows, once</event>`,
-          "owner gone: t9 no longer runs; nothing will read these events",
-        ]);
-      }),
-  );
-
-  it.live(
-    "follows leases, keeping the last good ones through failed reads, and reports blind and cleared",
-    () =>
-      Effect.gen(function* () {
-        const config = yield* managerDomain();
-        const always: Array<[string, string]> = [
-          ["l:manager", "t9"],
-          ["l:web", "t3"],
-        ];
-        const readings: Array<Array<[string, string]> | "down"> = [
-          [...always, ["l:app", "t1"]],
-          [...always, ["l:app", "t1"], ["l:ops", "nigelsheldon/t4"]],
-          "down",
-          "down",
-          "down",
-          [...always, ["l:ops", "nigelsheldon/t4"]],
-        ];
-        let read = 0;
-        const leases = Effect.suspend(() => {
-          const reading = readings[Math.min(read, readings.length - 1)];
-          read += 1;
-          return reading === "down" || reading === undefined
-            ? Effect.fail(new Error("homebase is unreachable"))
-            : Effect.succeed(new Map(reading));
-        });
-        const fake = fleetHc([[{ address: "t3", status: "idle" }]], readings.length);
-        const emitted: string[] = [];
-        yield* withProc(
-          watch(
-            config,
-            options(emitted, { fleetLeases: { read: leases, everyMs: 0, home: "homebase" } }),
-          ),
-          fake.layer,
-        );
-        expect(emitted.map(eventText)).toEqual([
-          '<event kind="fleet-arrived" source="lease" domain="ops" address="nigelsheldon/t4" machine="nigelsheldon">a coordinator this machine does not list; verify it and read it through the home</event>',
-          '<event kind="fleet-blind" home="homebase" reads="3"><error>homebase is unreachable</error>lease entries are from the last good read; treat every lease-only coordinator as stale</event>',
-          '<event kind="fleet-blind-cleared" home="homebase">lease entries are current again; rediscover the fleet</event>',
-          `<event kind="fleet-departed" source="lease" domain="app" address="t1" machine="${FAKE_CORE}">its lease lapsed; report it</event>`,
           "owner gone: t9 no longer runs; nothing will read these events",
         ]);
       }),

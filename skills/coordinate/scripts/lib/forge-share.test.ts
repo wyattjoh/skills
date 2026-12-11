@@ -50,7 +50,7 @@ const numbers = (calls: string[][]) =>
       .toSorted((a, b) => a - b),
   );
 
-const setup = (backend: "files" | "herdr-doc" = "files") =>
+const setup = () =>
   Effect.gen(function* () {
     const state = tempDir("coordinate-forge-share-");
     made.push(state);
@@ -58,7 +58,6 @@ const setup = (backend: "files" | "herdr-doc" = "files") =>
       {
         state_dir: state,
         forges: { "github.com": "github" },
-        ...(backend === "herdr-doc" ? { state_backend: "herdr-doc", state_home: "home" } : {}),
       },
       "/c",
     );
@@ -146,18 +145,6 @@ describe("shared forge reads", () => {
         Effect.provide(fake.layer),
       );
       expect(numbers(calls)).toEqual([[1, 4, 5]]);
-    }),
-  );
-
-  it.effect("reads only its own PRs on the herdr-doc backend", () =>
-    Effect.gen(function* () {
-      const { state, config, calls, fake } = yield* setup("herdr-doc");
-      domainFiles(state, "a", [{ id: "a1", pr: pr(1) }]);
-      domainFiles(state, "b", [{ id: "b2", pr: pr(2) }]);
-      yield* readSharedPassBatch(config, [{ pr: pr(1) }], NOW, share("a")).pipe(
-        Effect.provide(fake.layer),
-      );
-      expect(numbers(calls)).toEqual([[1]]);
     }),
   );
 

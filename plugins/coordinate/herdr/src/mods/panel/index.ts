@@ -26,11 +26,7 @@ import {
   LIST_SCRIPT,
   answerCommand,
   answerFailure,
-  backlogListCommand,
-  backlogListOutput,
   coordinatorTerminal,
-  stateBackendOf,
-  referencedSessions,
   backlogIds,
   canDismissItem,
   dismissCommand,
@@ -127,8 +123,6 @@ import type {
   MachineSelection,
   HarnessPolicyDraftEntry,
   ItemGroup,
-  ListedBacklog,
-  StateBackend,
   DomainOrder,
   DomainPresence,
   ItemOrder,
@@ -214,11 +208,6 @@ const readCliProcess = (command: string, args: string[]) => {
   return pending;
 };
 
-const emptyAttentionSummary = (): AttentionSummary => ({
-  counts: { asks: 0, delegates: 0, queued: 0, unreachable: 0 },
-  domains: [],
-});
-
 const flowAskId = (entry: WaitingAsk): string =>
   (entry.record.asks?.length ?? 1) === 1 ? entry.record.id : (entry.ask.id ?? entry.record.id);
 
@@ -272,8 +261,6 @@ const flowItemFor = (backlog: Backlog, id: string): Item | undefined => {
 
 type DomainRead = {
   document: DocumentState;
-  // On the herdr-doc backend, the ended records the CLI read gave with the document.
-  ended: (readonly [string, string | null | undefined])[] | undefined;
   text: string | null | undefined;
 };
 
@@ -393,18 +380,10 @@ export default class Panel extends View {
   // no live terminal then, and which sessions those were, so a delegate that loses its terminal
   // between document changes is looked up again.
   stateDir: string | undefined;
-  // Where the CLI keeps shared state, from the same config: on herdr-doc every backlog, listing
-  // and ended-record read goes through the CLI, and no folder is watched.
-  backend: StateBackend = "files";
-  // On herdr-doc, the terminal each domain's lease names from this machine, from the CLI's read.
-  coordinators = new Map<string, string | null>();
-  coordinatorLeasesLive = new Map<string, boolean>();
   // Each domain's capacity queue and undelivered watcher events, read through the CLI after each
   // backlog load. A failed or invalid read leaves the domain with none.
   queues = new Map<string, QueuedEntry[]>();
   outboxes = new Map<string, OutboxEvent[]>();
-  // The herdr-doc summary from one read-only Coordinate CLI command; files use shared attention inputs.
-  attention: AttentionSummary = emptyAttentionSummary();
   // Each domain's wiki pages, read with the queue and outbox, and the body of each page opened,
   // keyed by domain and name, read when it opens; a failed read leaves no body.
   wikis = new Map<string, WikiPage[]>();
@@ -548,13 +527,9 @@ export default class Panel extends View {
     this.load(cx);
     cx.timer.every(FOLLOW_MS, (tick) => this.follow(tick));
     cx.timer.every(REFRESH_MS, (tick) => {
-      if (this.backend === "herdr-doc") this.refresh(tick);
-      else if (this.stateDir !== undefined)
-        this.refreshFileSnapshot(this.stateDir, this.target(), tick);
+      if (this.stateDir !== undefined) this.refreshFileSnapshot(this.stateDir, this.target(), tick);
     });
-    cx.timer.every(FILE_FALLBACK_MS, (tick) => {
-      if (this.backend === "files") this.refresh(tick);
-    });
+    cx.timer.every(FILE_FALLBACK_MS, (tick) => this.refresh(tick));
   }
 
   // The domain focus names now.
@@ -603,9 +578,8 @@ export default class Panel extends View {
     return true;
   }
 
-  // Files-backed snapshots refresh in-process every 30 seconds and fall back to the CLI every
-  // five minutes; herdr-doc keeps its existing 30-second CLI read. The policy dialog retains its
-  // own 30-second CLI refresh.
+  // File snapshots refresh in-process every 30 seconds and fall back to the CLI every five
+  // minutes. The policy dialog retains its own 30-second CLI refresh.
   refresh(cx: AsyncContext) {
     if (this.policyDialog === undefined) {
       this.load(cx, true);
@@ -620,10 +594,9 @@ export default class Panel extends View {
   // CLI reports for its scope, and each listed domain's scoped policy for the override tags.
   loadPolicyDialog(cx: Context) {
     cx.spawn(async (task) => {
-      const { stateDir, backend } = await this.readConfig();
+      const { stateDir } = await this.readConfig();
       this.stateDir = stateDir;
-      this.backend = backend;
-      if (backend === "files") this.watchHarnessPolicy(stateDir, task);
+      this.watchHarnessPolicy(stateDir, task);
       this.loadHarnessPolicy(stateDir, this.target(), task);
       this.loadPolicyDomains(stateDir, task);
     });
@@ -707,21 +680,17 @@ export default class Panel extends View {
 
   loadPolicyDomains(stateDir: string, cx: Context) {
     cx.spawn(async (task) => {
-      if (this.backend === "herdr-doc") {
-        const listed = await this.readCli(backlogListCommand(home(), undefined), backlogListOutput);
-        this.policyDomains = listed.map((row) => row.domain);
-      } else
-        try {
-          const listed = await exec("sh", [
-            "-c",
-            LIST_SCRIPT,
-            "coordinate-panel",
-            backlogsDir(stateDir),
-          ]);
-          this.policyDomains = listed.code === 0 ? parseListing(listed.stdout) : [];
-        } catch {
-          this.policyDomains = [];
-        }
+      try {
+        const listed = await exec("sh", [
+          "-c",
+          LIST_SCRIPT,
+          "coordinate-panel",
+          backlogsDir(stateDir),
+        ]);
+        this.policyDomains = listed.code === 0 ? parseListing(listed.stdout) : [];
+      } catch {
+        this.policyDomains = [];
+      }
       task.notify();
       this.loadPolicyOverrides(task);
     });
@@ -757,8 +726,7 @@ export default class Panel extends View {
       this.load(cx);
       return;
     }
-    if (this.doc.kind !== "loaded" || this.stateDir === undefined || this.backend !== "files")
-      return;
+    if (this.doc.kind !== "loaded" || this.stateDir === undefined) return;
     const missing = missingSessions(this.doc.backlog, terminals());
     if (missing.join("\0") !== this.endedFor) this.lookUpEnded(this.stateDir, missing, cx);
   }
@@ -888,19 +856,17 @@ export default class Panel extends View {
       this.revealedRows.clear();
     }
     cx.spawn(async (task) => {
-      const { stateDir, backend } = await this.readConfig();
+      const { stateDir } = await this.readConfig();
       if (generation !== this.generation) return;
-      if ((this.stateDir !== undefined && this.stateDir !== stateDir) || this.backend !== backend) {
+      if (this.stateDir !== undefined && this.stateDir !== stateDir) {
         this.docs.clear();
         this.rawDocs.clear();
         this.dirtyDocs.clear();
         this.queues.clear();
         this.outboxes.clear();
         this.prStatuses.clear();
-        this.attention = emptyAttentionSummary();
         this.wikis.clear();
         this.wikiBodies.clear();
-        this.coordinators.clear();
         this.fileFallbackAt = 0;
         this.knownDomains = undefined;
         this.attentionDomainNames = [];
@@ -913,11 +879,8 @@ export default class Panel extends View {
         this.snapshotStateWatched = undefined;
       }
       this.stateDir = stateDir;
-      this.backend = backend;
-      if (backend === "files") {
-        this.watchBacklogs(backlogsDir(stateDir), task);
-        this.watchSnapshotState(stateDir, task);
-      }
+      this.watchBacklogs(backlogsDir(stateDir), task);
+      this.watchSnapshotState(stateDir, task);
       if (domain !== this.domain) {
         this.domain = domain;
         // A record picked in the new domain (a blocker link to another backlog) stays open.
@@ -943,8 +906,7 @@ export default class Panel extends View {
       this.loadPanelSnapshot(stateDir, domain, task, refresh);
       if (read.document.kind !== "loaded") return;
       this.loadPrStatuses(domain, task);
-      if (read.ended !== undefined) this.ended = mergeEnded(this.ended, read.ended);
-      else this.lookUpEnded(stateDir, missingSessions(read.document.backlog, terminals()), task);
+      this.lookUpEnded(stateDir, missingSessions(read.document.backlog, terminals()), task);
       this.loadBlockerDomains(stateDir, read.document.backlog, refresh, task);
     });
   }
@@ -987,19 +949,14 @@ export default class Panel extends View {
     const generation = ++this.fileReadGeneration;
     cx.spawn(async (task) => {
       const files = await this.readFileSnapshot(stateDir, domain);
-      if (
-        generation !== this.fileReadGeneration ||
-        this.backend !== "files" ||
-        this.stateDir !== stateDir
-      )
-        return;
+      if (generation !== this.fileReadGeneration || this.stateDir !== stateDir) return;
       this.applyFileSnapshot(domain, files);
       task.notify();
     });
   }
 
-  // Herdr-doc keeps the 30-second snapshot command. Files-backed state is read from the watched
-  // Coordinate files and current Herdr terminals, with the CLI providing startup and fallback data.
+  // State is read from the watched Coordinate files and current Herdr terminals, with the CLI
+  // providing startup and fallback data.
   loadPanelSnapshot(
     stateDir: string,
     domain: string | undefined,
@@ -1009,52 +966,33 @@ export default class Panel extends View {
     const generation = ++this.watchDataGeneration;
     this.fileReadGeneration += 1;
     cx.spawn(async (task) => {
-      if (this.backend === "files") {
-        const needsCliRead =
-          forceFallback ||
-          this.fileFallbackAt === 0 ||
-          Date.now() - this.fileFallbackAt >= FILE_FALLBACK_MS;
-        let snapshot: PanelSnapshot | undefined;
-        if (needsCliRead) {
-          this.fileFallbackAt = Date.now();
-          [snapshot] = await this.readCli(panelSnapshotCommand(home(), domain), (text) => {
-            const parsed = panelSnapshotOutput(text, domain);
-            return parsed === undefined ? undefined : [parsed];
-          });
-          if (generation !== this.watchDataGeneration || this.stateDir !== stateDir) return;
-          if (snapshot !== undefined) {
-            this.attention = snapshot.attention ?? this.attention;
-            if (snapshot.attention !== undefined)
-              this.attentionDomainNames = snapshot.attention.domains.map(
-                ({ domain: name }) => name,
-              );
-            if (domain !== undefined) {
-              this.queues.set(domain, snapshot.queue ?? []);
-              this.outboxes.set(domain, snapshot.outbox ?? []);
-              this.wikis.set(domain, snapshot.wiki ?? []);
-            }
+      const needsCliRead =
+        forceFallback ||
+        this.fileFallbackAt === 0 ||
+        Date.now() - this.fileFallbackAt >= FILE_FALLBACK_MS;
+      let snapshot: PanelSnapshot | undefined;
+      if (needsCliRead) {
+        this.fileFallbackAt = Date.now();
+        [snapshot] = await this.readCli(panelSnapshotCommand(home(), domain), (text) => {
+          const parsed = panelSnapshotOutput(text, domain);
+          return parsed === undefined ? undefined : [parsed];
+        });
+        if (generation !== this.watchDataGeneration || this.stateDir !== stateDir) return;
+        if (snapshot !== undefined) {
+          if (snapshot.attention !== undefined)
+            this.attentionDomainNames = snapshot.attention.domains.map(({ domain: name }) => name);
+          if (domain !== undefined) {
+            this.queues.set(domain, snapshot.queue ?? []);
+            this.outboxes.set(domain, snapshot.outbox ?? []);
+            this.wikis.set(domain, snapshot.wiki ?? []);
           }
         }
-        const files = await this.readFileSnapshot(stateDir, domain);
-        if (generation !== this.watchDataGeneration || this.stateDir !== stateDir) return;
-        this.applyFileSnapshot(domain, files);
-        if (domain !== undefined && !this.wikis.has(domain)) this.loadWikiList(domain, task);
-        task.notify();
-        return;
       }
-
-      const [snapshot] = await this.readCli(panelSnapshotCommand(home(), domain), (text) => {
-        const parsed = panelSnapshotOutput(text, domain);
-        return parsed === undefined ? undefined : [parsed];
-      });
+      const files = await this.readFileSnapshot(stateDir, domain);
       if (generation !== this.watchDataGeneration || this.stateDir !== stateDir) return;
-      this.attention = snapshot?.attention ?? emptyAttentionSummary();
-      if (domain !== undefined) {
-        this.queues.set(domain, snapshot?.queue ?? []);
-        this.outboxes.set(domain, snapshot?.outbox ?? []);
-        this.wikis.set(domain, snapshot?.wiki ?? []);
-      }
-      if (domain === undefined || this.target() === domain) task.notify();
+      this.applyFileSnapshot(domain, files);
+      if (domain !== undefined && !this.wikis.has(domain)) this.loadWikiList(domain, task);
+      task.notify();
     });
   }
 
@@ -1088,9 +1026,7 @@ export default class Panel extends View {
   }
 
   currentAttention(): AttentionSummary {
-    return this.backend === "files"
-      ? summarizeFleetAttention(this.attentionInputs, terminals())
-      : this.attention;
+    return summarizeFleetAttention(this.attentionInputs, terminals());
   }
 
   // Read an opened wiki page's body through the CLI. Only the latest open's read lands, and a
@@ -1235,86 +1171,19 @@ export default class Panel extends View {
   // One domain's document. A rejected read (permissions, too large) is unreadable.
   async readDomain(stateDir: string, domain: string, refresh: boolean): Promise<DomainRead> {
     const cached = this.docs.get(domain);
-    // On herdr-doc no folder watch marks a cached document stale, so every load asks the CLI.
-    if (this.backend === "herdr-doc") {
-      const listed = await this.listCli(domain);
-      if (listed.kind === "unreadable")
-        return {
-          document: { kind: "unreadable", reason: listed.reason },
-          text: undefined,
-          ended: undefined,
-        };
-      const row = listed.rows.find((candidate) => candidate.domain === domain);
-      return this.listedRead(
-        row ?? {
-          domain,
-          text: null,
-          unreadable: null,
-          coordinator: null,
-          coordinatorLive: false,
-          ended: [],
-        },
-      );
-    }
     if (!refresh && !this.dirtyDocs.has(domain) && cached !== undefined)
-      return { document: cached, text: this.rawDocs.get(domain), ended: undefined };
+      return { document: cached, text: this.rawDocs.get(domain) };
     try {
       const text = await readTextFile(documentPath(stateDir, domain));
       if (cached !== undefined && this.rawDocs.has(domain) && this.rawDocs.get(domain) === text)
-        return { document: cached, text, ended: undefined };
-      return { document: readDocument(text), text, ended: undefined };
+        return { document: cached, text };
+      return { document: readDocument(text), text };
     } catch (error) {
       return {
         document: { kind: "unreadable", reason: String(error) },
         text: undefined,
-        ended: undefined,
       };
     }
-  }
-
-  // The domain list or one domain through `backlog list`; a failed or invalid read is unreadable,
-  // with the CLI's message.
-  async listCli(
-    domain: string | undefined,
-  ): Promise<{ kind: "loaded"; rows: ListedBacklog[] } | { kind: "unreadable"; reason: string }> {
-    try {
-      const { command, args } = backlogListCommand(home(), domain);
-      const ran = await exec(command, args);
-      if (ran.code !== 0)
-        return { kind: "unreadable", reason: ran.stderr.trim() || `coordinate exited ${ran.code}` };
-      const rows = backlogListOutput(ran.stdout);
-      return rows === undefined
-        ? { kind: "unreadable", reason: "coordinate printed no backlog listing" }
-        : { kind: "loaded", rows };
-    } catch (error) {
-      return { kind: "unreadable", reason: `could not run coordinate: ${String(error)}` };
-    }
-  }
-
-  // One listed domain as a read: its lease's terminal is kept, and every session its delegate
-  // refs name is looked up in the ended records that came with it.
-  listedRead(row: ListedBacklog): DomainRead {
-    this.coordinators.set(row.domain, row.coordinator);
-    this.coordinatorLeasesLive.set(row.domain, row.coordinatorLive);
-    if (row.unreadable !== null)
-      return {
-        document: { kind: "unreadable", reason: row.unreadable },
-        text: undefined,
-        ended: [],
-      };
-    const cached = this.docs.get(row.domain);
-    const document =
-      cached !== undefined && this.rawDocs.get(row.domain) === row.text
-        ? cached
-        : readDocument(row.text);
-    const found = new Map(row.ended);
-    const ended =
-      document.kind === "loaded"
-        ? referencedSessions(document.backlog).map(
-            (session) => [session, found.get(session)] as const,
-          )
-        : [];
-    return { document, text: row.text, ended };
   }
 
   // A domain's backlog as last read, while it reads as a valid document.
@@ -1350,17 +1219,11 @@ export default class Panel extends View {
   // The coordinator terminal Open coordinator focuses for the shown domain, if any.
   coordinatorOf(domain: string | undefined, doc: DocumentState): string | undefined {
     if (domain === undefined || doc.kind !== "loaded") return undefined;
-    const leased =
-      this.backend === "herdr-doc"
-        ? (this.coordinators.get(domain) ?? null)
-        : (doc.backlog.lease?.address ?? null);
-    return coordinatorTerminal(leased, terminals());
+    return coordinatorTerminal(doc.backlog.lease?.address ?? null, terminals());
   }
 
-  // Whether the domain has a live coordinator for answered-item labeling. A herdr-doc listing
-  // carries leases across machines, so its non-null terminal is live globally even if not local.
+  // Whether the domain has a live coordinator for answered-item labeling.
   hasLiveCoordinator(domain: string, doc: DocumentState): boolean {
-    if (this.backend === "herdr-doc") return this.coordinatorLeasesLive.get(domain) === true;
     return this.coordinatorOf(domain, doc) !== undefined;
   }
 
@@ -1386,28 +1249,9 @@ export default class Panel extends View {
     this.dirtyDocs.delete(domain);
   }
 
-  // Every domain document, listed through the shell, each read and summarized on its own so
-  // one bad document only marks its own row.
+  // Every domain document is read and summarized on its own so one bad document only marks its
+  // own row.
   async list(stateDir: string, refresh: boolean, generation: number): Promise<ListingState> {
-    if (this.backend === "herdr-doc") {
-      const listed = await this.listCli(undefined);
-      if (listed.kind === "unreadable") return listed;
-      const live = terminals();
-      const rows = listed.rows.map((row) => {
-        const read = this.listedRead(row);
-        if (generation === this.generation) this.cacheDomain(row.domain, read);
-        if (read.ended !== undefined) this.ended = mergeEnded(this.ended, read.ended);
-        const agents =
-          read.document.kind === "loaded"
-            ? countLiveDelegates(joinDelegates(read.document.backlog, live, this.ended, row.domain))
-            : 0;
-        return summarize(row.domain, read.document, agents);
-      });
-      return {
-        kind: "loaded",
-        domains: rows.filter((row): row is DomainSummary => row !== undefined),
-      };
-    }
     let names = this.knownDomains === undefined || refresh ? undefined : [...this.knownDomains];
     if (names === undefined) {
       try {
@@ -1490,7 +1334,6 @@ export default class Panel extends View {
               this.cacheDomain(domain, {
                 document: readDocument(text),
                 text,
-                ended: undefined,
               });
             }
             this.attentionDomainNames = sortedNames(attentionNames);
@@ -1672,10 +1515,10 @@ export default class Panel extends View {
     this.policyWatch?.cancel();
   }
 
-  // The state folder and backend the coordinate config names.
-  async readConfig(): Promise<{ stateDir: string; backend: StateBackend }> {
+  // The state folder the coordinate config names.
+  async readConfig(): Promise<{ stateDir: string }> {
     const text = await this.read(configPath(home()));
-    return { stateDir: stateDirOf(text, home()), backend: stateBackendOf(text) };
+    return { stateDir: stateDirOf(text, home()) };
   }
 
   // A config that can't be read counts as absent.

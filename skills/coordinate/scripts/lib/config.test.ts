@@ -22,7 +22,6 @@ describe("resolveConfig", () => {
       expect(config.maxFleetDelegates).toBe(2);
       expect(config.maxFleetDelegatesOverride).toBe(undefined);
       expect(config.maxFleetDelegatesByMachine).toEqual({});
-      expect([config.stateBackend, config.stateHome]).toEqual(["files", undefined]);
     }),
   );
 
@@ -47,55 +46,12 @@ describe("resolveConfig", () => {
     }),
   );
 
-  it.effect("selects the herdr-doc backend with its home machine", () =>
+  it.effect("clearly refuses configuration that selects the removed herdr-doc backend", () =>
     Effect.gen(function* () {
-      const config = yield* resolve({ state_backend: "herdr-doc", state_home: "finbar" });
-      expect([config.stateBackend, config.stateHome]).toEqual(["herdr-doc", "finbar"]);
-    }),
-  );
-
-  it.effect("takes the home's state dir as an absolute path, refusing a relative one", () =>
-    Effect.gen(function* () {
-      const config = yield* resolve({
-        state_backend: "herdr-doc",
-        state_home: "finbar",
-        home_state_dir: "/Users/someone/.local/state/coordinate",
-      });
-      expect([config.homeStateDir, (yield* resolve({})).homeStateDir]).toEqual([
-        "/Users/someone/.local/state/coordinate",
-        undefined,
-      ]);
-      expect((yield* fail({ home_state_dir: "state" })).message).toBe(
-        "home_state_dir must be an absolute path on the home machine",
+      const error = yield* fail({ state_backend: "herdr-doc", state_home: "finbar" });
+      expect(error.message).toBe(
+        'state_backend "herdr-doc" is no longer supported; remove state_backend and use the local state directory',
       );
-    }),
-  );
-
-  it.effect(
-    "prefixes herdr-doc document names with cs. unless state_prefix names a test namespace",
-    () =>
-      Effect.gen(function* () {
-        const [defaulted, chosen] = yield* Effect.all([
-          resolve({}),
-          resolve({ state_prefix: "ct1a2b3c." }),
-        ]);
-        expect([defaulted.statePrefix, chosen.statePrefix]).toEqual(["cs.", "ct1a2b3c."]);
-        expect((yield* fail({ state_prefix: "Test." })).message).toBe(
-          "state_prefix must start valid Herdr document names: Test.domains is not a Herdr document name (a-z 0-9 - _ . starting with a letter or digit)",
-        );
-      }),
-  );
-
-  it.effect("refuses the herdr-doc backend without a home, and an unknown backend", () =>
-    Effect.gen(function* () {
-      const invalid = yield* Effect.all([
-        fail({ state_backend: "herdr-doc" }),
-        fail({ state_backend: "sqlite" }),
-      ]);
-      expect(invalid[0]?.message).toBe(
-        "state_backend herdr-doc needs state_home, the Herdr machine name of the home that holds shared state",
-      );
-      expect(invalid[1]?.constructor.name).toBe("ConfigError");
     }),
   );
 

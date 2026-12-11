@@ -102,38 +102,17 @@ A finding has `kind` (`issue` or `opportunity`), `title`, `detail`, `path`, `fro
 
 A retro records a retro delegate apart from the items: its subject (`item`, `session`, or both), `reason` (`problem`, `resumes`, `every-5th` or `manual`), the delegate's ref, `status` (`running`, `done` or `dismissed`), `createdAt` and `closedAt`, the `wiki` page written from it, its `findings` and an `outcomeMarkdown` once closed. `delegate --retro <subject>` creates it ([retro.md](retro.md)); a finding added with source `retro:<delegate name>` is linked to that delegate's running retro. `retro close <id> --outcome-md ... [--wiki <page>] [--dismissed]` closes it, and ending its delegate marks a running one done (a later `retro close` still adds the outcome and page). One session is filed under one item or one retro, never both. A retro's delegate counts as filed: the panel shows it on its retro's row, never as unfiled, and it adds no delegate attention. `backlog show` lists running retros under Retros (every retro with `--done`) once a document has any; `retro list`, `retro show` and the MCP `retro_list` and `retro_close` tools read and close them. Retros are never archived.
 
-## Storage backends
+## Local state
 
 `waiting_indicator` in `~/.config/coordinate/config.json` selects the Herdr terminal label key used for the optional waiting indicator. It defaults to `coordinate.indicator.waiting`; set it to `finbar.indicator.coordinate-waiting` to keep using the personal finbar mod. Without a mod that reads the label, it has no effect.
 
-`state_backend` in the config picks where the shared documents (backlogs, the harness policy, capacity queues and claims, ended records) live:
-
-- `files`, the default: everything under this machine's `state_dir`.
-- `herdr-doc`: the document store of one home Herdr core, named by `state_home` (its Herdr machine name; `local` means this core). Session state, the wiki lint clock and watcher files stay local; archives stay files on the home (under `home_state_dir`, or this machine's `state_dir` path relative to the home user's HOME), and `backlog rename` must run on the home.
-
-On `herdr-doc`:
-
-- Writes are version-checked, not locked. A write that loses a race reruns on the fresh document; after three lost races it exits 1: run it again.
-- A domain name long enough to push a document name past Herdr's 32-character limit is refused.
-- A capacity claim from a dead coordinator on another host frees itself 15 minutes after it was taken.
-- An unreachable home makes every command exit 2, naming the home; nothing is queued or read stale. The watcher stays quiet while the home is unreachable and reports `blind: state home <home> unreachable 3 times: ...` after three ticks.
-- `coordinate start` first checks this machine has `bun` on its login-shell PATH and a Herdr route to the home, and refuses by name what is missing. That setup belongs to this machine's own domain: file it there instead of installing it from here.
-
-**Migration** is fragile; follow this order:
-
-1. Set `state_home` in the config (`state_backend` may still say `files`).
-2. On the home, with no watcher, live delegate or claimed queued retry in any domain, run `coordinate state migrate --to herdr-doc` (`--to files` moves back).
-3. Read the report: every document with its old and new location (`(already there)` after an interrupted run), ending with the `state_backend` line to set. Migrate never edits the config, so set that line straight away.
-
-It refuses an unreadable source and a target that already holds a different document. The source is retired: files move read-only into `<state_dir>/files-backup-<UTC stamp>/`, which stays for manual recovery (moving back copies from the home, not that backup); home documents are set to null.
-
 ### Coordinator leases
 
-Each backlog carries a `lease` (`{ machine, address, expiry }`) naming the coordinator that holds the domain. `coordinate start` takes it for its terminal, and `coordinate spawn` for the coordinator it launches. The watcher renews it every minute; it expires three minutes after the last renewal. Both state backends serialize competing lifecycle commands and use version-checked lease writes.
+Each backlog carries a `lease` (`{ machine, address, expiry }`) naming the coordinator that holds the domain. `coordinate start` takes it for its terminal, and `coordinate spawn` for the coordinator it launches. The watcher renews it every minute; it expires three minutes after the last renewal. Competing lifecycle commands are serialized with version-checked lease writes.
 
 Start refuses another live coordinator label or live lease, naming its terminal. It can recover an expired lease with no live foreign label or watcher, or a lease on this core whose terminal Herdr confirms has gone and whose watcher has exited. A foreign-core lease cannot be declared abandoned early. Expiry compares clocks across machines, so they must stay in sync. Use [`coordinate takeover <domain>`](takeover.md) for a same-core handoff between live terminals; timeout or an unverified lease, label or watcher is not success.
 
-`coordinate backlog list [--domain <d>] [--json]` lists every domain with its lease, whether it is live, and the terminal address to reach its holder from this machine; read-only, from any machine. `--documents` adds each stored document and why any is unreadable.
+`coordinate backlog list [--domain <d>] [--json]` lists each domain in the local state directory with its lease, whether it is live, and the holder's terminal address; read-only. `--documents` adds each stored document and why any is unreadable.
 
 ## Rename
 

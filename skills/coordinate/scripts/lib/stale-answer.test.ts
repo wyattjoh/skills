@@ -1,11 +1,11 @@
-import { afterAll, expect, it } from "@effect/vitest";
+import { describe, afterAll, expect, it } from "@effect/vitest";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { seedDocument } from "./backlog-doc.ts";
 import { cli } from "./cli-fixture.ts";
 import { resolveConfig } from "./config.ts";
-import { cliEnv, cliState, eachBackend, readState, tempDir, withProc, inEnv } from "./fixture.ts";
+import { cliEnv, cliState, readState, tempDir, withProc, inEnv } from "./fixture.ts";
 import { keys } from "./state-store.ts";
 import { start } from "./lifecycle.ts";
 import { fakeProc, ok } from "./proc.ts";
@@ -44,7 +44,7 @@ const started = () =>
     return { state, run };
   });
 
-eachBackend("coordinate stale answer protection", () => {
+describe("coordinate stale answer protection", () => {
   it.effect("refuses an answer bound to an older question without clearing the current ask", () =>
     Effect.gen(function* () {
       const { state, run } = yield* started();

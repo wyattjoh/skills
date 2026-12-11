@@ -20,7 +20,6 @@ import { resolveConfig } from "./config.ts";
 import {
   cliEnv,
   cliState,
-  eachBackend,
   FINDING_DETAIL,
   readState,
   withProc,
@@ -557,7 +556,7 @@ describe("renderBacklog with Markdown", () => {
   });
 });
 
-eachBackend("coordinate CLI Markdown flags", () => {
+describe("coordinate CLI Markdown flags", () => {
   it.effect("writes each -md flag to its sibling and refuses a flag beside its text form", () =>
     Effect.gen(function* () {
       const state = tempDir();

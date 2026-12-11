@@ -2,7 +2,6 @@ import { Cause, Console, Effect, Exit, Option } from "effect";
 import { Argument, Flag } from "effect/cli";
 import { join } from "node:path";
 import { loadConfig, MissingFolder, type Config } from "../lib/config.ts";
-import { useStateBackend } from "../lib/state.ts";
 import { StoreConflict } from "../lib/state-store.ts";
 import {
   DELEGATE_HARNESSES,
@@ -16,7 +15,6 @@ import {
 import { Refused } from "../lib/fleet.ts";
 import { watcherBanner } from "../lib/banner.ts";
 import { Proc } from "../lib/proc.ts";
-import { HerdrDocs } from "../lib/herdr-docs.ts";
 import { CliExit, envVar, OpenWatchScreen, type WatchScreen } from "../lib/cli-runtime.ts";
 import { createWatchViewWriter } from "../lib/watch-terminal.ts";
 import type { WatchView } from "../lib/watch-terminal.ts";
@@ -64,13 +62,12 @@ export const refuse = (message: string) =>
  * @param banner Check for the watcher-down banner.
  */
 export const execute = <E extends { message: string }>(
-  build: (config: Config) => Effect.Effect<readonly string[] | LinesWithExit, E, Proc | HerdrDocs>,
+  build: (config: Config) => Effect.Effect<readonly string[] | LinesWithExit, E, Proc>,
   banner = true,
 ) =>
   Effect.gen(function* () {
     const exit = yield* Effect.exit(
       loadConfig().pipe(
-        Effect.tap(useStateBackend),
         Effect.flatMap((config) =>
           build(config).pipe(
             Effect.ensuring(

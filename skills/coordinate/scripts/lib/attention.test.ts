@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { addItem, emptyBacklog } from "./backlog-store/ops.ts";
-import type { Config } from "./config.ts";
+import { resolveConfig } from "./config.ts";
 import { readFleetAttention } from "./attention.ts";
 import { Proc } from "./proc.ts";
 
@@ -57,7 +57,7 @@ it.effect("reads fleet attention from an injected terminal source", () =>
       );
 
       let terminalReads = 0;
-      const config = { stateDir, stateBackend: "files" } as Config;
+      const config = yield* resolveConfig({ state_dir: stateDir }, "/c");
       const summary = yield* readFleetAttention(config, () =>
         Effect.sync(() => {
           terminalReads += 1;

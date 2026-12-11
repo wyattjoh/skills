@@ -9,7 +9,6 @@ import { resolveConfig } from "./config.ts";
 import {
   cliEnv,
   cliState,
-  eachBackend,
   g,
   gitAndFake,
   initRepo,
@@ -772,7 +771,7 @@ describe("one session, one item", () => {
   });
 });
 
-eachBackend("coordinate item attach and detach CLI", () => {
+describe("coordinate item attach and detach CLI", () => {
   it.effect("exits 0 when filed and 1 when refused", () =>
     Effect.gen(function* () {
       const { state } = yield* started((made) => cliState(made));

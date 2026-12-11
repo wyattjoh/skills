@@ -92,11 +92,9 @@ import { stateStore } from "./state.ts";
 import {
   BacklogError,
   keys,
-  optionUnlessOffline,
   runCommand,
   type CommandStep,
   type StateStore,
-  type StoreOffline,
   type StoreUnreadable,
 } from "./state-store.ts";
 import { environment, homeOf } from "./cli-runtime.ts";
@@ -152,16 +150,11 @@ const missing = (location: string, domain: string) =>
 const command = <A>(
   config: Config,
   domain: string,
-  step: (
-    current: unknown,
-    path: string,
-  ) => Effect.Effect<CommandStep<A>, BacklogError | Refused | StoreOffline>,
-): Effect.Effect<A, BacklogError | Refused | StoreOffline> => {
+  step: (current: unknown, path: string) => Effect.Effect<CommandStep<A>, BacklogError | Refused>,
+): Effect.Effect<A, BacklogError | Refused> => {
   const store = storeOf(config);
   const key = keys.backlog(domain);
   const path = store.location(key);
-  const refusal = store.refusal(key);
-  if (refusal !== undefined) return Effect.fail(new Refused({ message: refusal }));
   return runCommand(store, key, (current) => step(current.value, path)).pipe(
     Effect.mapError((error) => (error._tag === "StoreUnreadable" ? unreadable(error) : error)),
   );
@@ -178,10 +171,7 @@ type Outcome<A> = { ok: false; reason: string } | { ok: true; value: A };
  * @param domain Domain.
  * @returns True when present.
  */
-export const documentExists = (
-  config: Config,
-  domain: string,
-): Effect.Effect<boolean, StoreOffline> =>
+export const documentExists = (config: Config, domain: string): Effect.Effect<boolean> =>
   storeOf(config)
     .read(keys.backlog(domain))
     .pipe(
@@ -194,7 +184,7 @@ export const documentExists = (
  * @param config Config.
  * @returns Domain names.
  */
-export const listDomains = (config: Config): Effect.Effect<string[], StoreOffline> =>
+export const listDomains = (config: Config): Effect.Effect<string[]> =>
   storeOf(config)
     .list("backlog")
     .pipe(
@@ -649,9 +639,9 @@ const withEdit = <A>(
 };
 
 /**
- * The backlog with the closed items its archive holds added back, for `--done`. The archive is
- * read on the home (herdr-doc). A line repeated by a retried write counts once, a record the
- * document still holds is not doubled, and an archive that does not validate is left out.
+ * The backlog with the closed items its archive holds added back, for `--done`. A line repeated
+ * by a retried write counts once, a record the document still holds is not doubled, and an archive
+ * that does not validate is left out.
  */
 const withArchivedItems = Effect.fn("withArchivedItems")(function* (
   config: Config,
@@ -1697,7 +1687,7 @@ export const releaseDelegate = Effect.fn("releaseDelegate")(function* (
  * @returns Session ids.
  */
 export const refSessions = Effect.fn("refSessions")(function* (config: Config, domain: string) {
-  const read = yield* readDocument(config, domain).pipe(optionUnlessOffline);
+  const read = yield* readDocument(config, domain).pipe(Effect.option);
   if (Option.isNone(read)) return new Set<string>();
   return new Set([
     ...read.value.backlog.items.flatMap((item) => item.delegates.map((ref) => ref.session)),

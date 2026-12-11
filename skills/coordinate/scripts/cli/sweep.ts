@@ -1,7 +1,6 @@
 import { Console, Effect, Option } from "effect";
 import { Argument, Command } from "effect/cli";
 import { absolutePath, type Config } from "../lib/config.ts";
-import { isOffline } from "../lib/state-store.ts";
 import { Refused, resolveDomain } from "../lib/fleet.ts";
 import { environment } from "../lib/cli-runtime.ts";
 import { domainRepos } from "../lib/status.ts";
@@ -49,8 +48,7 @@ const reposFor = (paths: readonly string[], domain: string | undefined, config: 
 
 /**
  * The checkouts on other machines the domain's Boundary records for these repos (all of them when
- * repos is undefined). No resolvable domain means none. An unreachable state home fails like any
- * other offline read; a backlog that cannot be read otherwise gives none and a warning line.
+ * repos is undefined). No resolvable domain means none. A backlog that cannot be read gives none and a warning line.
  * @param config Config.
  * @param domain `--domain`, else this coordinator's label.
  * @param repos Main checkouts here.
@@ -69,14 +67,10 @@ const domainRemotes = (
     Effect.flatMap((resolved) =>
       remoteCheckouts(config, resolved, repos).pipe(
         Effect.map((remotes): FoundRemotes => ({ remotes, warning: undefined })),
-        Effect.catch((error) =>
-          isOffline(error)
-            ? Effect.fail(error)
-            : noRemotes(`warning: remote checkouts skipped: ${error.message}`),
-        ),
+        Effect.catch((error) => noRemotes(`warning: remote checkouts skipped: ${error.message}`)),
       ),
     ),
-    Effect.catch((error) => (isOffline(error) ? Effect.fail(error) : noRemotes())),
+    Effect.catch(() => noRemotes()),
   );
 };
 

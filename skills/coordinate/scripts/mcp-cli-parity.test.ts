@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, ConfigProvider } from "effect";
+import { Effect, ConfigProvider } from "effect";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { cli, stubDocs, stubProc } from "./lib/cli-fixture.ts";
+import { cli, stubProc } from "./lib/cli-fixture.ts";
 import { envProvider } from "./lib/cli-runtime.ts";
 import { cliEnv, removeAfterAll, tempDir } from "./lib/fixture.ts";
 import { createCoordinateMcpServer, type McpRuntime } from "./mcp-server.ts";
@@ -36,7 +36,7 @@ describe("MCP tools and CLI leaves", () => {
       const env = cliEnv(state, {}, undefined, {});
       const runtime: McpRuntime = (effect) =>
         effect.pipe(
-          Effect.provide(Layer.merge(stubProc(env), stubDocs(env))),
+          Effect.provide(stubProc(env)),
           Effect.provideService(ConfigProvider.ConfigProvider, envProvider(env)),
         );
       const listed = yield* Effect.promise(async () => {

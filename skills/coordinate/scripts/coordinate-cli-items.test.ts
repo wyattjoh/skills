@@ -1,11 +1,11 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { cli } from "./lib/cli-fixture.ts";
-import { cliEnv, COORDINATOR, eachBackend, removeAfterAll, tempDir } from "./lib/fixture.ts";
+import { cliEnv, COORDINATOR, removeAfterAll, tempDir } from "./lib/fixture.ts";
 
 const made = removeAfterAll();
 
-eachBackend("coordinate CLI answer notes", () => {
+describe("coordinate CLI answer notes", () => {
   it.effect("accepts notes for answer and update, renders them, and preserves Discuss", () =>
     Effect.gen(function* () {
       const state = tempDir("coordinate-note-cli-");
@@ -82,7 +82,7 @@ eachBackend("coordinate CLI answer notes", () => {
   );
 });
 
-eachBackend("coordinate CLI Done history", () => {
+describe("coordinate CLI Done history", () => {
   it.effect("hides closed items from text views unless --done and keeps JSON unchanged", () =>
     Effect.gen(function* () {
       const state = tempDir("coordinate-done-cli-");

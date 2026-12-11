@@ -9,7 +9,6 @@ import {
   summarize,
   answerCommand,
   attentionCommand,
-  backlogListCommand,
   boundaryOutput,
   canDismissItem,
   dismissCommand,
@@ -1555,80 +1554,52 @@ test("keeps an id joined by an escaped - or _ plain, so a second pass links noth
   expect(linkProse(once, KNOWN)).toEqual(once);
 });
 
-test("passes the hc the build baked to every CLI call, and nothing when none was baked", () => {
+test("passes the baked hc path to CLI reads and answer commands when set", () => {
   const home = "/Users/test";
   const cli = "/Users/test/.claude/skills/coordinate/scripts/coordinate.ts";
-  const scopeCli = globalThis as { COORDINATE_CLI?: string };
-  scopeCli.COORDINATE_CLI = cli;
+  const scope = globalThis as { COORDINATE_CLI?: string; COORDINATE_HC?: string };
+  scope.COORDINATE_CLI = cli;
   try {
-    expect(backlogListCommand(home, "alpha").args.slice(0, 4)).toEqual([
+    expect(attentionCommand(home).args.slice(0, 4)).toEqual(["-u", "HC_TERMINAL_ID", "bun", cli]);
+    scope.COORDINATE_HC = "/Users/test/.local/bin/hc";
+    expect(attentionCommand(home).args.slice(0, 5)).toEqual([
       "-u",
       "HC_TERMINAL_ID",
+      "COORDINATE_HC=/Users/test/.local/bin/hc",
       "bun",
       cli,
     ]);
-    const scope = globalThis as { COORDINATE_HC?: string };
-    scope.COORDINATE_HC = "/Users/test/.local/bin/hc";
-    try {
-      expect([
-        backlogListCommand(home, "alpha").args.slice(0, 5),
-        answerCommand(
-          home,
-          "alpha",
-          "i1",
-          "a",
-          undefined,
-          '{"question":"Exact question?"}',
-          "a1",
-        ).args.slice(-8),
-      ]).toEqual([
-        ["-u", "HC_TERMINAL_ID", "COORDINATE_HC=/Users/test/.local/bin/hc", "bun", cli],
-        [
-          "alpha",
-          "--ask-id",
-          "a1",
-          "--expected-ask",
-          '{"question":"Exact question?"}',
-          "--",
-          "i1",
-          "a",
-        ],
-      ]);
-      expect(
-        answerCommand(
-          home,
-          "alpha",
-          "f2",
-          "No",
-          undefined,
-          '{"id":"a3","question":"Exact finding question?"}',
-          "a3",
-          "finding",
-        ).args,
-      ).toEqual([
-        "-u",
-        "HC_TERMINAL_ID",
-        "COORDINATE_HC=/Users/test/.local/bin/hc",
-        "bun",
-        cli,
-        "finding",
-        "answer",
-        "--domain",
+    expect(
+      answerCommand(
+        home,
         "alpha",
-        "--ask-id",
-        "a3",
-        "--expected-ask",
-        '{"id":"a3","question":"Exact finding question?"}',
-        "--answer=No",
         "f2",
-      ]);
-    } finally {
-      delete scope.COORDINATE_HC;
-      delete scopeCli.COORDINATE_CLI;
-    }
-  } catch (error) {
-    delete scopeCli.COORDINATE_CLI;
-    throw error;
+        "No",
+        undefined,
+        '{"id":"a3","question":"Exact finding question?"}',
+        "a3",
+        "finding",
+      ).args,
+    ).toEqual([
+      "-u",
+      "HC_TERMINAL_ID",
+      "COORDINATE_HC=/Users/test/.local/bin/hc",
+      "bun",
+      cli,
+      "finding",
+      "answer",
+      "--domain",
+      "alpha",
+      "--ask-id",
+      "a3",
+      "--expected-ask",
+      '{"id":"a3","question":"Exact finding question?"}',
+      "--answer=No",
+      "f2",
+    ]);
+  } finally {
+    delete scope.COORDINATE_CLI;
+    delete scope.COORDINATE_HC;
   }
 });
 

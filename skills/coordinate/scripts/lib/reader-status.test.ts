@@ -1,11 +1,11 @@
-import { afterAll, expect, it } from "@effect/vitest";
+import { describe, afterAll, expect, it } from "@effect/vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { readDocument } from "./backlog-doc.ts";
 import { resolveConfig } from "./config.ts";
-import { cliState, eachBackend, writeState } from "./fixture.ts";
+import { cliState, writeState } from "./fixture.ts";
 import { ITEM_STATUSES } from "./backlog-store/schema.ts";
 import { keys } from "./state-store.ts";
 
@@ -50,11 +50,11 @@ const backlogFor = (status: (typeof ITEM_STATUSES)[number]) => ({
   nextPolicyId: 1,
 });
 
-eachBackend("reader accepts CLI-writable item statuses", (backend) => {
+describe("reader accepts CLI-writable item statuses", () => {
   it.effect("reads every current status", () =>
     Effect.gen(function* () {
       const state = stateDir();
-      cliState(state, backend);
+      cliState(state);
       const config = yield* resolveConfig(
         { backlog_dir: join(state, "md"), state_dir: state },
         "/c",

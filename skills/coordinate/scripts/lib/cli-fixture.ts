@@ -4,9 +4,7 @@ import { format } from "node:util";
 import { ConfigProvider, Console, Effect, Layer } from "effect";
 import { runCli } from "../coordinate.ts";
 import { CliExit, envProvider, Stdin, StdoutLine } from "./cli-runtime.ts";
-import { backendSandbox, type CliResult, stubSpecOf, type StubSpec } from "./fixture.ts";
-import { HerdrDocs } from "./herdr-docs.ts";
-import { fileDocTransport, serveDocFile } from "./herdr-docs-fake.ts";
+import { cliSandbox, type CliResult, stubSpecOf, type StubSpec } from "./fixture.ts";
 import { FAKE_CORE, Platform, Proc, realProc, type RunOutput } from "./proc.ts";
 
 /**
@@ -42,8 +40,8 @@ const record = (path: string, argv: readonly string[]): void =>
   appendFileSync(path, `${argv.slice(1).join(" ")}\n`);
 
 // The `hc` stub `cliEnv` writes, answered in-process: `get`, `ls`, `run`, `file`, `server`,
-// `machine` and `connect` (served from the fake cores file) as the script answers them.
-const hcAnswer = (spec: StubSpec, argv: readonly string[], stdin: string | undefined) =>
+// `machine` and `connect`.
+const hcAnswer = (spec: StubSpec, argv: readonly string[]) =>
   Effect.promise(async (): Promise<RunOutput> => {
     record(join(spec.bin, "calls.log"), argv);
     const args = argv.slice(1);
@@ -79,7 +77,7 @@ const hcAnswer = (spec: StubSpec, argv: readonly string[], stdin: string | undef
           ? answer("", 1, '{"error":{"kind":"not_found","message":"no such file"}}')
           : answer("{}");
       case "connect":
-        return answer(await serveDocFile(spec.docs, stdin ?? ""));
+        return answer("{}");
       case "server":
         return answer(JSON.stringify({ core: { id: "0", name: FAKE_CORE } }));
       case "machine":
@@ -115,7 +113,7 @@ export const stubProc = (env: Record<string, string>): Layer.Layer<Proc> => {
       Proc,
       Proc.of({
         run: (argv, options) => {
-          if (argv[0] === "hc") return hcAnswer(spec, argv, options?.stdin);
+          if (argv[0] === "hc") return hcAnswer(spec, argv);
           if (argv[0] === "herdr-app") return Effect.sync(() => appAnswer(spec, argv));
           if (argv[0] === "lsof") return Effect.succeed(answer("p1\ncinit\nn/\n"));
           if (argv[0] === "ps" && argv.some((arg) => arg.includes("lstart")))
@@ -161,24 +159,9 @@ export const stubProcWith = (
   );
 
 /**
- * `HerdrDocs` over `cliEnv`'s fake cores file, in this process: the same documents the fixture's
- * `readState` and `writeState` see. Subscriptions are refused, so readers poll.
- * @param env An environment `cliEnv` returned.
- * @returns The layer.
- */
-export const stubDocs = (env: Record<string, string>): Layer.Layer<HerdrDocs> =>
-  Layer.succeed(
-    HerdrDocs,
-    HerdrDocs.of({
-      transport: fileDocTransport(stubSpecOf(env).docs),
-      subscribe: () => ({ ready: Promise.resolve(false), close: () => undefined }),
-    }),
-  );
-
-/**
  * Run one coordinate command in this process, as the spawned CLI would with `env`: Config reads
- * `env`, output is captured, `hc` and `herdr-app` answer as `cliEnv`'s stubs, documents come from
- * its fake cores, and the exit code comes back instead of ending the process.
+ * `env`, output is captured, `hc` and `herdr-app` answer as `cliEnv`'s stubs, and the exit code
+ * comes back instead of ending the process.
  * @param args Arguments after the program name.
  * @param env An environment `cliEnv` returned.
  * @param options `stdin`: what the command reads from stdin; `proc`: a `Proc` in place of the stubs.
@@ -194,7 +177,7 @@ export const cli = (
     const exit = yield* runCli(args).pipe(
       Effect.as(0),
       Effect.catchTag("CliExit", (failure: CliExit) => Effect.succeed(failure.code)),
-      Effect.provide(Layer.merge(options.proc ?? stubProc(env), stubDocs(env))),
+      Effect.provide(options.proc ?? stubProc(env)),
       Effect.provideService(Console.Console, captured.console),
       Effect.provideService(Stdin, Effect.succeed(options.stdin ?? "")),
       Effect.provideService(StdoutLine, (line) => Promise.resolve(captured.console.log(line))),
@@ -204,13 +187,13 @@ export const cli = (
   });
 
 /**
- * `backendSandbox` with its commands run in this process through `cli`: `run` and
+ * `cliSandbox` with its commands run in this process through `cli`: `run` and
  * `startOtherDomain` return the run as an Effect instead of spawning the CLI.
  * @param made The calling test file's `removeAfterAll` list, which gets each state dir.
- * @returns A sandbox factory taking what `backendSandbox`'s does.
+ * @returns A sandbox factory taking what `cliSandbox`'s does.
  */
 export const inProcessSandbox = (made: string[]) => {
-  const sandbox = backendSandbox(made);
+  const sandbox = cliSandbox(made);
   return (...setup: Parameters<typeof sandbox>) => {
     const box = sandbox(...setup);
     const run = (args: string[], commandEnv: Record<string, string> = box.env) =>

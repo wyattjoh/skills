@@ -1,14 +1,13 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FAKE_CORE, Proc } from "./lib/proc.ts";
+import { Proc } from "./lib/proc.ts";
 import { cli, stubProc, stubProcWith } from "./lib/cli-fixture.ts";
 import {
   cliEnv,
   COORDINATOR,
-  eachBackend,
   removeAfterAll,
   tempDir,
   readState,
@@ -32,7 +31,7 @@ const status = {
   url: "https://github.com/a/b/pull/7",
 } as const;
 
-eachBackend("PR subscriptions", () => {
+describe("PR subscriptions", () => {
   it.effect(
     "captures a baseline, preserves it through mutations and rename, and creates a new generation on readd",
     () =>
@@ -40,9 +39,6 @@ eachBackend("PR subscriptions", () => {
         const state = tempDir("coordinate-pr-subscriptions-");
         made.push(state);
         const env = cliEnv(state, COORDINATOR);
-        const configPath = join(state, "config.json");
-        const config = JSON.parse(readFileSync(configPath, "utf8"));
-        writeFileSync(configPath, JSON.stringify({ ...config, state_home: FAKE_CORE }));
         let calls = 0;
         let fail = false;
         const proc = stubProcWith(env, (argv) => {
@@ -387,7 +383,7 @@ it("validates old records and subscription identities and baselines", () => {
   expect(removePrSubscription(conflicting, valid.pr, true).ok).toBe(false);
 });
 
-eachBackend("PR recheck", () => {
+describe("PR recheck", () => {
   it.effect("records the request on the backlog and confirms the count", () =>
     Effect.gen(function* () {
       const state = tempDir("coordinate-pr-recheck-");
@@ -405,7 +401,7 @@ eachBackend("PR recheck", () => {
   );
 });
 
-eachBackend("PR recheck subscribes unsubscribed item links", () => {
+describe("PR recheck subscribes unsubscribed item links", () => {
   it.effect("subscribes a linked PR without one, and records the rest when a fetch fails", () =>
     Effect.gen(function* () {
       const state = tempDir("coordinate-pr-recheck-links-");

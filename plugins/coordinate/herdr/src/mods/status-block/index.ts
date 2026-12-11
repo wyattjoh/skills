@@ -5,15 +5,12 @@ import { checking, exec, home, readTextFile, terminals, watchFolder } from "herd
 import type { AttentionSummary } from "../../lib/attention.ts";
 import { summarizeFleetAttention } from "../../lib/attention.ts";
 import { attentionInputsFromFiles, readCoordinateFileDomains } from "../../lib/coordinate-files.ts";
-import { attentionCommand, configPath, stateBackendOf, stateDirOf } from "../panel/model.ts";
+import { attentionCommand, configPath, stateDirOf } from "../panel/model.ts";
 import { attentionOutput, coalesceAttentionRead } from "./model.ts";
 
 const REFRESH_MS = 30_000;
 const FILE_FALLBACK_MS = 5 * 60_000;
 const STATE_FOLDERS = ["backlogs", "capacity", "watch"] as const;
-
-const EMPTY_COUNTS = { asks: 0, delegates: 0, queued: 0, unreachable: 0 } as const;
-const emptySnapshot = (): AttentionSummary => ({ counts: { ...EMPTY_COUNTS }, domains: [] });
 
 const loadSnapshot = async (): Promise<AttentionSummary | undefined> => {
   try {
@@ -107,8 +104,6 @@ const backlogDomainsIn = (paths: readonly string[], directory: string): string[]
 
 /** Compact fleet-wide attention counts for a Herdr status-row block. */
 export default class StatusBlock extends View {
-  snapshot: AttentionSummary = emptySnapshot();
-  backend: "files" | "herdr-doc" = "files";
   stateDir = "";
   domains: string[] = [];
   attentionInputs = [] as ReturnType<typeof attentionInputsFromFiles>;
@@ -119,36 +114,19 @@ export default class StatusBlock extends View {
   init(_props: unknown, cx: AsyncContext) {
     if (checking()) return;
     this.refresh(cx);
-    cx.timer.every(REFRESH_MS, (tick) => {
-      if (this.backend === "herdr-doc") this.refresh(tick);
-      else this.refreshFileSnapshot(tick);
-    });
-    cx.timer.every(FILE_FALLBACK_MS, (tick) => {
-      if (this.backend === "files") this.refresh(tick);
-    });
+    cx.timer.every(REFRESH_MS, (tick) => this.refreshFileSnapshot(tick));
+    cx.timer.every(FILE_FALLBACK_MS, (tick) => this.refresh(tick));
   }
 
   refresh(cx: Context) {
     cx.spawn(async (task) => {
       const userHome = home();
       const configText = await readConfig(configPath(userHome));
-      this.backend = stateBackendOf(configText);
       this.stateDir = stateDirOf(configText, userHome);
       const snapshot = await loadSnapshot();
-      if (snapshot !== undefined) {
-        this.snapshot = snapshot;
-        this.domains = snapshot.domains.map(({ domain }) => domain);
-      } else if (this.backend === "herdr-doc") {
-        this.snapshot = emptySnapshot();
-      }
-      if (this.backend === "files") {
-        await this.refreshFiles();
-        this.watchState(this.stateDir, cx);
-      } else {
-        for (const watch of this.stateWatches.values()) watch.cancel();
-        this.stateWatches.clear();
-        this.watchedStateDir = "";
-      }
+      if (snapshot !== undefined) this.domains = snapshot.domains.map(({ domain }) => domain);
+      await this.refreshFiles();
+      this.watchState(this.stateDir, cx);
       task.notify();
     });
   }
@@ -162,10 +140,9 @@ export default class StatusBlock extends View {
   }
 
   refreshFileSnapshot(cx: Context) {
-    if (this.backend !== "files") return;
     cx.spawn(async (task) => {
       await this.refreshFiles();
-      if (this.backend === "files") task.notify();
+      task.notify();
     });
   }
 
@@ -233,9 +210,7 @@ export default class StatusBlock extends View {
   }
 
   currentSnapshot(): AttentionSummary {
-    return this.backend === "files"
-      ? summarizeFleetAttention(this.attentionInputs, terminals())
-      : this.snapshot;
+    return summarizeFleetAttention(this.attentionInputs, terminals());
   }
 
   render(): Element {

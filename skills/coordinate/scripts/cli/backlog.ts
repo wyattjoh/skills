@@ -91,7 +91,7 @@ const backlogListCommand = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "list every domain with a backlog and its coordinator lease; read-only, works from any coordinator machine",
+    "list the domains with backlogs in the local state directory and their coordinator leases; read-only",
   ),
 );
 

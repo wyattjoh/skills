@@ -16,7 +16,6 @@ import { ChildProcessSpawner } from "effect/process";
 import { COORDINATE_VERSION } from "./lib/version.ts";
 import { ListenSpawnService, realListenSpawn } from "./lib/pr-listen.ts";
 import { Proc } from "./lib/proc.ts";
-import { HerdrDocs } from "./lib/herdr-docs.ts";
 import { CliExit, envProvider, OpenWatchScreen, ProcessExit } from "./lib/cli-runtime.ts";
 import { normalizeArgs, reportedFailure, stdoutWatchScreen } from "./cli/common.ts";
 import {
@@ -44,7 +43,7 @@ import { retroCommand } from "./cli/retro.ts";
 import { wikiCommand } from "./cli/wiki.ts";
 import { attentionCommand, panelCommand, queueCommand, watchCommand } from "./cli/watch.ts";
 import { sweepCommand } from "./cli/sweep.ts";
-import { prCommand, stateCommand } from "./cli/state-pr.ts";
+import { prCommand } from "./cli/state-pr.ts";
 
 const program = Command.make("coordinate")
   .pipe(
@@ -84,7 +83,6 @@ const program = Command.make("coordinate")
       attentionCommand,
       panelCommand,
       sweepCommand,
-      stateCommand,
     ]),
   );
 
@@ -145,10 +143,9 @@ export const runCli = (args: readonly string[]) =>
   );
 
 /**
- * The real services the CLI runs on: subprocesses and Herdr documents through `hc`.
+ * The real subprocess service the CLI uses for commands such as `hc`.
  */
-export const coordinateLayer = HerdrDocs.layer.pipe(
-  Layer.provideMerge(Proc.layer),
+export const coordinateLayer = Proc.layer.pipe(
   Layer.provideMerge(Layer.succeed(ListenSpawnService, realListenSpawn)),
 );
 

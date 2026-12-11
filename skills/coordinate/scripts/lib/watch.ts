@@ -63,21 +63,16 @@ import {
 import { DEFAULT_DELEGATE_ROLES, resolveEffectiveHarnessPolicy } from "./harness-policy.ts";
 import { stateStore } from "./state.ts";
 import { updateWaitingIndicatorBestEffort } from "./waiting-indicator.ts";
-import { isMinimumReaderVersionError, isOffline, keys, type StoreOffline } from "./state-store.ts";
+import { isMinimumReaderVersionError } from "./state-store.ts";
 import { outboxPath } from "./remote-launch.ts";
 import { lastLint, LINT_INTERVAL_DAYS, settledWikiPages, wikiCreated } from "./wiki.ts";
 import { renewWatchedLease } from "./lease.ts";
 import {
   fleetEvents,
   fleetSummary,
-  joinFleet,
-  LEASE_BLIND_READS,
-  LEASE_INTERVAL_MS,
   readFleet,
-  readLeaseFleet,
   unattendedAnswerEvents,
   type FleetSnapshot,
-  type LeaseSource,
 } from "./fleet-watch.ts";
 import { markSettled, readSession, retroDue, type RetroMarker } from "./sessions.ts";
 import {
@@ -1478,8 +1473,7 @@ export const drainOutboxes = Effect.fn("drainOutboxes")(function* (
         now: at,
       }).pipe(Effect.result);
       if (Result.isSuccess(added)) continue;
-      // An unreachable home is retried next tick like an unwritable backlog, never skipped.
-      if (added.failure._tag === "BacklogError" || added.failure._tag === "StoreOffline") {
+      if (added.failure._tag === "BacklogError") {
         stopped = index;
         break;
       }
@@ -1725,11 +1719,7 @@ export type WatchOptions = {
   domain: string;
   /** Defaults to `coordinator`. */
   role?: WatchRole;
-  /**
-   * Where a manager reads coordinator leases (tests inject it); defaults to the home store on
-   * herdr-doc and none on files, where labels alone find the fleet.
-   */
-  fleetLeases?: LeaseSource;
+  /** Interval between manager fleet observations. */
   intervalMs: number;
   forgeIntervalMs: number;
   /** One-shot deadline: unfinished PR reads are cancelled and retried on the next arm. */
@@ -1838,7 +1828,6 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
   // A marker an earlier watcher left when it went stale no longer describes the lock holder.
   yield* clearStale(config.stateDir, options.domain);
   const release = releaseLock(config.stateDir, options.domain, pid);
-  let unfollow: () => void = noop;
   let nudge: () => void = noop;
   const listenPath = listenStatusPath(config.stateDir, options.domain);
   const listener = createPrListener({
@@ -1861,7 +1850,6 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
   const onSignal = () => {
     if (stopping) return;
     stopping = true;
-    unfollow();
     stopListening();
     void Effect.runPromise(Fiber.interruptAll(prJobs.values()))
       .catch(() => undefined)
@@ -1912,20 +1900,9 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     }
     const clock = options.now ?? Date.now;
     const sleep = options.sleep ?? ((ms: number) => Effect.sleep(ms));
-    // On the home (herdr-doc), a change to a shared document this watcher reads ends the wait
-    // between ticks early. Every tick still reads them, so polling alone sees the same changes.
+    // Nudge the polling loop without waiting for the next tick.
     let changed = false;
     let wake: (() => void) | undefined;
-    const followed = yield* (
-      stateStore(config.stateDir).follow?.(
-        [keys.backlog(options.domain), keys.policy(), keys.queue(options.domain)],
-        () => {
-          changed = true;
-          wake?.();
-        },
-      ) ?? Effect.succeed(undefined)
-    );
-    unfollow = () => followed?.close();
     nudge = () => {
       changed = true;
       wake?.();
@@ -1975,47 +1952,16 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     const log: WatchLogEntry[] = [];
     let failures = 0;
     let failureMessage = "";
-    // Consecutive ticks whose shared-state reads found the home unreachable (herdr-doc backend).
-    let homeFailures = 0;
-    let homeMessage = "";
-    let homeDown: StoreOffline | undefined;
-    // A read of shared state that gives `fallback` and marks this tick blind when the home is
-    // unreachable; any other failure is the read's own.
-    const homeRead = <A, E, R>(effect: Effect.Effect<A, E, R>, fallback: A) =>
-      effect.pipe(
-        Effect.catch((error) => {
-          if (!isOffline(error)) return Effect.fail(error as Exclude<E, StoreOffline>);
-          homeDown = error;
-          return Effect.succeed(fallback);
-        }),
-      );
     let first = saved === undefined;
     // A manager also watches the coordinator fleet. Its first good reading is a silent baseline in
     // each watcher process, as is a coordinator entering working.
     const manager = options.role === "manager";
-    const leaseSource: LeaseSource | undefined = !manager
-      ? undefined
-      : (options.fleetLeases ??
-        (config.stateBackend !== "herdr-doc" || config.stateHome === undefined
-          ? undefined
-          : {
-              read: Effect.suspend(() =>
-                Effect.flatMap(localMachine(), (reader) =>
-                  readLeaseFleet(stateStore(config.stateDir), reader, clock()),
-                ),
-              ),
-              everyMs: LEASE_INTERVAL_MS,
-              home: config.stateHome,
-            }));
     const fleetExclude: ReadonlySet<string> = new Set(options.owner ? [options.owner] : []);
     let fleet: FleetSnapshot | undefined;
-    let fleetLeases: FleetSnapshot = new Map();
     const fleetDomains = new Map<string, string>();
     // Addresses whose lookup succeeded (a terminal that is gone counts); a failed one is retried.
     const fleetLooked = new Set<string>();
     let fleetMachine: string | undefined;
-    let lastLeaseRead = Number.NEGATIVE_INFINITY;
-    let leaseFailures = 0;
     // Consecutive failed renewals of the owner's coordinator lease; one warning per outage.
     let renewFailures = 0;
     // Each domain's backlog digest as of the manager's last wake about it, and each coordinator's tab.
@@ -2109,7 +2055,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
     };
 
     if (options.deliver && options.render !== undefined)
-      repos = yield* homeRead(domainRepos(config, options.domain), repos);
+      repos = yield* domainRepos(config, options.domain);
     renderView([]);
 
     let sendInFlight = false;
@@ -2219,7 +2165,6 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         }
         return [notice];
       }
-      homeDown = undefined;
       const snapshot: WatchSnapshot = {
         delegates: state.delegates,
         prs: state.prs,
@@ -2254,7 +2199,6 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       const policy = yield* resolveEffectiveHarnessPolicy(config, options.domain).pipe(
         Effect.result,
       );
-      if (Result.isFailure(policy) && isOffline(policy.failure)) homeDown = policy.failure;
       const policySignature = Result.isSuccess(policy)
         ? JSON.stringify({
             enabled: policy.success.selection.enabled,
@@ -2279,11 +2223,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               : { roles: policy.success.selection.roles }),
           })
         : `error:${policy.failure.message}`;
-      if (
-        homeDown === undefined &&
-        snapshot.harnessPolicy !== undefined &&
-        snapshot.harnessPolicy !== policySignature
-      ) {
+      if (snapshot.harnessPolicy !== undefined && snapshot.harnessPolicy !== policySignature) {
         if (Result.isSuccess(policy)) {
           const enabled = policy.success.selection.enabled.join(", ") || "none";
           const machines = policy.success.selection.machines;
@@ -2334,7 +2274,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           );
         }
       }
-      if (homeDown === undefined) snapshot.harnessPolicy = policySignature;
+      snapshot.harnessPolicy = policySignature;
       const polled = yield* snapshotDelegates(options.domain).pipe(Effect.result);
       if (Result.isFailure(polled)) {
         failures += 1;
@@ -2463,30 +2403,22 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               watchEvent(
                 "lease-renewal-failed",
                 { domain: options.domain, failures: String(renewFailures) },
-                "the coordinator lease is not being renewed and lapses after its TTL; check the state home, then re-arm the watcher",
+                "the coordinator lease is not being renewed and lapses after its TTL; check the local state directory, then re-arm the watcher",
                 { error: renewal.message },
               ),
             );
         } else if (renewal.outcome !== "skipped") renewFailures = 0;
       }
       // The local backlog is read every tick, so an answer wakes within one interval, not forge cadence.
-      const document =
-        homeDown === undefined
-          ? yield* homeRead(
-              readDocument(config, options.domain).pipe(
-                Effect.map(Option.some),
-                Effect.catch((error) =>
-                  isMinimumReaderVersionError(error) || isOffline(error)
-                    ? Effect.fail(error)
-                    : Effect.succeed(Option.none()),
-                ),
-              ),
-              Option.none(),
-            )
-          : Option.none();
+      const document = yield* readDocument(config, options.domain).pipe(
+        Effect.map(Option.some),
+        Effect.catch((error) =>
+          isMinimumReaderVersionError(error) ? Effect.fail(error) : Effect.succeed(Option.none()),
+        ),
+      );
       if (Option.isSome(document)) {
         if (options.deliver && options.render !== undefined)
-          repos = yield* homeRead(domainRepos(config, options.domain), repos);
+          repos = yield* domainRepos(config, options.domain);
         const subscriptions = document.value.backlog.prSubscriptions ?? [];
         const active = new Set(subscriptions.map(({ id }) => id));
         snapshot.prCursors = Object.fromEntries(
@@ -2688,8 +2620,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           prJobs.set(id, fiber);
         }
       }
-      // With the home unreachable, reminders wait: the backlog that would suppress them is unread.
-      if (Result.isSuccess(polled) && homeDown === undefined) {
+      if (Result.isSuccess(polled)) {
         const details: Record<string, IdleDetail> = {};
         // A delegate on a machine that is down is neither asked about nor reminded of; its
         // reminder waits for the machine to reconnect.
@@ -2790,15 +2721,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       );
       lines.push(...lint.events);
       snapshot.lintDue = lint.fired;
-      const readQueue =
-        homeDown === undefined
-          ? yield* readCapacityQueue(config, options.domain).pipe(Effect.result)
-          : undefined;
-      if (readQueue !== undefined && Result.isFailure(readQueue) && isOffline(readQueue.failure))
-        homeDown = readQueue.failure;
-      if (readQueue === undefined || homeDown !== undefined) {
-        // The queue lives on the home: capacity is checked once it answers again.
-      } else if (Result.isFailure(readQueue)) {
+      const readQueue = yield* readCapacityQueue(config, options.domain).pipe(Effect.result);
+      if (Result.isFailure(readQueue)) {
         lines.push(
           watchEvent("capacity-unavailable", {}, "capacity was not checked", {
             error: readQueue.failure.message,
@@ -2812,10 +2736,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
               .filter((item) => !CLOSED.has(item.status))
               .map((item) => item.id),
           );
-          const removed = yield* homeRead(
-            pruneCapacityWaits(config, options.domain, keep),
-            [] as readonly CapacityWait[],
-          );
+          const removed = yield* pruneCapacityWaits(config, options.domain, keep);
           lines.push(
             ...removed.map((entry) =>
               watchEvent(
@@ -2826,9 +2747,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
             ),
           );
           if (removed.length > 0)
-            waits = yield* homeRead(
-              readCapacityQueue(config, options.domain).pipe(Effect.map((queue) => queue.entries)),
-              waits,
+            waits = yield* readCapacityQueue(config, options.domain).pipe(
+              Effect.map((queue) => queue.entries),
             );
           const eligibleItems = new Set(
             document.value.backlog.items
@@ -2893,46 +2813,13 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         }
       }
       if (manager) {
-        if (leaseSource !== undefined && clock() - lastLeaseRead >= leaseSource.everyMs) {
-          lastLeaseRead = clock();
-          const read = yield* leaseSource.read.pipe(Effect.result);
-          if (Result.isSuccess(read)) {
-            if (leaseFailures >= LEASE_BLIND_READS)
-              lines.push(
-                watchEvent(
-                  "fleet-blind-cleared",
-                  { home: leaseSource.home },
-                  "lease entries are current again; rediscover the fleet",
-                ),
-              );
-            leaseFailures = 0;
-            fleetLeases = read.success;
-          } else {
-            // An unreachable home also counts toward the watcher's own blind ticks.
-            if (isOffline(read.failure)) homeDown ??= read.failure;
-            leaseFailures += 1;
-            if (leaseFailures === LEASE_BLIND_READS)
-              lines.push(
-                watchEvent(
-                  "fleet-blind",
-                  { home: leaseSource.home, reads: String(LEASE_BLIND_READS) },
-                  "lease entries are from the last good read; treat every lease-only coordinator as stale",
-                  { error: failureText(read.failure) },
-                ),
-              );
-          }
-        }
         // A failed or empty reading keeps the last good one.
-        const labelled = yield* readFleet(fleetExclude).pipe(Effect.option);
-        const current = Option.map(labelled, (listed) =>
-          joinFleet(listed, fleetLeases, fleetExclude),
-        );
+        const current = yield* readFleet(fleetExclude).pipe(Effect.option);
         let lookupFailed = false;
-        if (Option.isSome(current) && leaseFailures === 0) {
+        if (Option.isSome(current)) {
           const liveDomains = new Set<string>([options.domain]);
           for (const [key] of current.value)
-            if (key.startsWith("l:")) liveDomains.add(key.slice(2));
-            else if (key.startsWith("t:")) {
+            if (key.startsWith("t:")) {
               const address = key.slice(2);
               let domain = fleetDomains.get(address);
               if (domain === undefined && !fleetLooked.has(address)) {
@@ -2975,7 +2862,6 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           }
         }
         if (Option.isSome(current) && current.value.size > 0) {
-          for (const [key, address] of fleetLeases) fleetDomains.set(address, key.slice(2));
           for (const key of current.value.keys()) {
             const address = key.slice(2);
             if (!key.startsWith("t:") || fleetDomains.has(address) || fleetLooked.has(address))
@@ -3047,9 +2933,6 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       }
       const wasFirst = first;
       first = false;
-      homeFailures = homeDown === undefined ? 0 : homeFailures + 1;
-      homeMessage = homeDown?.message ?? "";
-
       const owner = yield* ownerState();
       if (
         Option.isSome(document) &&
@@ -3164,11 +3047,8 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
       if (ownerGone) return options.follow ? [] : [ownerNotice ?? "owner gone"];
       if (!options.follow && (pending || events.length > 0)) finishing = [];
 
-      if (failures >= 3 || homeFailures >= 3) {
-        const blind =
-          failures >= 3
-            ? `blind: herdr-core unreadable 3 times: ${failureMessage}; re-arm the watcher`
-            : `blind: state home ${homeDown?.home ?? "?"} unreachable 3 times: ${homeMessage}; re-arm the watcher`;
+      if (failures >= 3) {
+        const blind = `blind: herdr-core unreadable 3 times: ${failureMessage}; re-arm the watcher`;
         if (!options.deliver) {
           if (options.follow) {
             yield* Effect.promise(async () => options.emit(blind));
@@ -3177,12 +3057,7 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
           return [blind];
         }
         // Stay alive through Herdr restarts, backing off to at most one retry per minute.
-        yield* sleep(
-          Math.min(
-            options.intervalMs * 2 ** (Math.max(failures, homeFailures) - 1),
-            MAX_RETRY_DELAY_MS,
-          ),
-        );
+        yield* sleep(Math.min(options.intervalMs * 2 ** (failures - 1), MAX_RETRY_DELAY_MS));
         continue;
       }
       if (options.follow) {
@@ -3216,7 +3091,6 @@ export const watch = Effect.fn("watch")(function* (config: Config, options: Watc
         process.removeListener("SIGINT", onSignal);
         process.removeListener("SIGHUP", onSignal);
         process.removeListener("exit", stopListening);
-        unfollow();
         stopListening();
         yield* Fiber.interruptAll(prJobs.values());
         yield* release;

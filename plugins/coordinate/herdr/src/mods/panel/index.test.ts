@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, expect, mock, test } from "bun:test";
 import { Input, InputState } from "gpui-base";
 import {
   addFinding,
@@ -92,7 +92,6 @@ const {
 } = await import("./model.ts");
 
 const STATE = "/Users/test/.local/state/coordinate";
-const CONFIG_PATH = "/Users/test/.config/coordinate/config.json";
 const DOC = `${STATE}/backlogs/alpha.json`;
 const NOW = "2026-11-17T12:00:00.000Z";
 type PolicyMachines = { enabled: "any" | string[]; default: string | null };
@@ -194,8 +193,6 @@ const watchReadKey = (args: string[]): string | undefined => {
   if (args.includes("wiki") && args.includes("list")) return `wiki:${domain}`;
   if (args.includes("pr") && args.includes("list")) return `prs:${domain}`;
   if (args.includes("wiki") && args.includes("show")) return `wiki-show:${domain}:${args.at(-1)}`;
-  if (args.includes("backlog") && args.includes("list"))
-    return `list:${args.includes("--domain") ? domain : "*"}`;
   return undefined;
 };
 // The shared renderer's own exec, for every other call: record it, then answer from the host.
@@ -223,10 +220,6 @@ const watchAwareExec = (command: string, args: string[] = []) => {
   if (kind === "wiki-show")
     return stored === undefined
       ? { code: 1, stdout: "", stderr: `refused: no page [[${name}]] in the ${domain} wiki` }
-      : { code: 0, stdout: stored, stderr: "" };
-  if (kind === "list")
-    return stored === undefined
-      ? { code: 2, stdout: "", stderr: "could not check: the state home finbar is unreachable" }
       : { code: 0, stdout: stored, stderr: "" };
   if (kind === "snapshot") {
     const summary = JSON.parse(
@@ -870,11 +863,12 @@ test("one panel snapshot supplies attention, queue, outbox and wiki per refresh"
 
   expect(calls).toHaveLength(1);
   expect(calls[0]?.slice(-5)).toEqual(["panel", "snapshot", "--json", "--domain", "alpha"]);
-  expect(view.attention.counts).toEqual({ asks: 1, delegates: 0, queued: 2, unreachable: 1 });
+  expect(view.queues.get("alpha")).toEqual([]);
+  expect(view.outboxes.get("alpha")).toEqual([]);
+  expect(view.wikis.get("alpha")).toEqual([]);
 });
 
 test("breadcrumb sits directly above the panel body with fleet attention", async () => {
-  host.files.set(CONFIG_PATH, JSON.stringify({ state_backend: "herdr-doc", state_home: "finbar" }));
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withAsk()));
   const { view, render } = await mount();
@@ -7240,7 +7234,6 @@ test("shows a visible error when a CLI read reports that hc cannot run", async (
 });
 
 test("keeps healthy snapshot sources when another source fails", async () => {
-  host.files.set(CONFIG_PATH, JSON.stringify({ state_backend: "herdr-doc", state_home: "finbar" }));
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withQueue()));
   watchData.set("queue:alpha", JSON.stringify({ ok: false, error: "queue unavailable" }));
@@ -7248,19 +7241,19 @@ test("keeps healthy snapshot sources when another source fails", async () => {
   watchData.set("wiki:alpha", JSON.stringify({ domain: "alpha", pages: [], invalid: [] }));
   const { view } = await mount();
   expect(view.queues.get("alpha")).toEqual([]);
-  expect(view.outboxes.get("alpha")).toHaveLength(2);
+  expect(view.outboxes.get("alpha")).toEqual([]);
   expect(view.wikis.get("alpha")).toEqual([]);
   expect(watchReads.filter((args) => args.includes("snapshot"))).toHaveLength(1);
 });
 
 test("reads queue, outbox and wiki in one CLI snapshot after each domain load", async () => {
-  host.files.set(CONFIG_PATH, JSON.stringify({ state_backend: "herdr-doc", state_home: "finbar" }));
   focusDomain("alpha");
   host.files.set(DOC, JSON.stringify(withQueue()));
   const { ctx, view } = await mount();
   expect(watchReads.filter((args) => args.includes("snapshot"))).toEqual([
     [...cliPrefix.slice(1), "panel", "snapshot", "--json", "--domain", "alpha"],
   ]);
+  view.fileFallbackAt = 0;
   view.load(ctx.cx);
   await settle();
   expect(watchReads.filter((args) => args.includes("snapshot"))).toHaveLength(2);
@@ -8638,6 +8631,68 @@ test("a closed finding's outcome shows a chin with Edit", async () => {
   ]);
 });
 
+test("groups domains by presence, folds either group, and sorts within them", async () => {
+  const now = Date.now() - 10_000;
+  const date = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  const backlog = (domain: string, minutes: number) =>
+    add(emptyBacklog(domain, null), "Open work", { createdAt: date(minutes) });
+  const zeta = {
+    ...backlog("zeta", 2),
+    lease: { machine: "test", address: "t1", expiry: new Date(now + 180_000).toISOString() },
+  };
+  for (const document of [
+    backlog("alpha", 30),
+    backlog("beta", 4),
+    emptyBacklog("gamma", null),
+    zeta,
+  ])
+    host.files.set(`${STATE}/backlogs/${document.domain}.json`, JSON.stringify(document));
+  host.terminals.push({
+    address: "t1",
+    state: "live",
+    labels: { "fleet.role": "coordinator", "fleet.domain": "zeta" },
+  });
+  const { ctx, render } = await mount();
+  const root = render();
+  expect(text(get(root, "group-domain-online-toggle"))).toBe("Online 1");
+  expect(text(get(root, "group-domain-offline-toggle"))).toBe("Offline 3");
+  expect(ids(root, "domain-")).toEqual([
+    "domain-zeta",
+    "domain-alpha",
+    "domain-beta",
+    "domain-gamma",
+  ]);
+  expect(text(get(root, "activity-beta"))).toBe("4m ago");
+  expect(text(get(root, "activity-gamma"))).toBe("No activity recorded");
+  expect(ids(get(root, "domains-header"), "domains-")).toEqual(["domains-header", "domains-order"]);
+  expect(text(get(root, "domains-order"))).toBe("A-Z");
+
+  get(root, "group-domain-offline-toggle").click!({}, ctx.cx);
+  expect(get(render(), "domains-group-domain-offline-body").styles.h).toBe(0);
+  get(render(), "domains-order").click!({}, ctx.cx);
+  expect(text(get(render(), "domains-order"))).toBe("Recent");
+  expect(get(render(), "domains-group-domain-offline-body").styles.h).toBe(0);
+  get(render(), "group-domain-offline-toggle").click!({}, ctx.cx);
+  get(render(), "group-domain-online-toggle").click!({}, ctx.cx);
+  expect(get(render(), "domains-group-domain-offline-body").styles.h).toBe(
+    3 * get(render(), "domain-alpha").styles.h,
+  );
+  expect(get(render(), "domains-group-domain-online-body").styles.h).toBe(0);
+  expect(ids(render(), "domain-")).toEqual([
+    "domain-zeta",
+    "domain-beta",
+    "domain-alpha",
+    "domain-gamma",
+  ]);
+  get(render(), "domains-order").click!({}, ctx.cx);
+  expect(ids(render(), "domain-")).toEqual([
+    "domain-zeta",
+    "domain-alpha",
+    "domain-beta",
+    "domain-gamma",
+  ]);
+});
+
 test("a Boundary path's Edit saves through boundary replace", async () => {
   focusDomain("alpha");
   host.files.set(
@@ -8657,288 +8712,6 @@ test("a Boundary path's Edit saves through boundary replace", async () => {
   expect(host.execs.map(({ args }) => args.slice(4))).toEqual([
     ["backlog", "boundary", "replace", "--domain", "alpha", "--adjacent", "--", "/repo", "/repo2"],
   ]);
-});
-
-// The panel's herdr-doc read of every domain, or one, with its document and lease.
-const listArgs = (domain?: string) => [
-  "-u",
-  "HC_TERMINAL_ID",
-  "bun",
-  "/Users/test/.claude/skills/coordinate/scripts/coordinate.ts",
-  "backlog",
-  "list",
-  "--json",
-  "--documents",
-  ...(domain === undefined ? [] : ["--domain", domain]),
-];
-
-// On the herdr-doc backend the panel reads backlogs, the domain list and ended records through
-// `coordinate backlog list --json --documents` on its own machine, never from files.
-describe("on the herdr-doc backend", () => {
-  const CONFIG = "/Users/test/.config/coordinate/config.json";
-  const LIVE = "2099-01-01T00:00:00.000Z";
-  type Row = { domain: string; document: unknown; lease?: unknown; ended?: Record<string, string> };
-  const listing = (rows: Row[]) =>
-    JSON.stringify({
-      machine: "strix",
-      domains: rows.map(({ domain, document, lease = null, ended = {} }) => ({
-        domain,
-        lease,
-        document,
-        unreadable: null,
-        ended,
-      })),
-    });
-  const strixLease = {
-    machine: "finbar",
-    address: "t3",
-    expiry: LIVE,
-    live: true,
-    terminal: "finbar/t3",
-  };
-  const useHerdrDoc = () =>
-    host.files.set(CONFIG, JSON.stringify({ state_backend: "herdr-doc", state_home: "finbar" }));
-
-  test("lists every domain from the CLI and watches no folder", async () => {
-    useHerdrDoc();
-    const alpha = add(emptyBacklog("alpha", null), "Open work");
-    watchData.set(
-      "list:*",
-      listing([
-        { domain: "alpha", document: alpha },
-        { domain: "beta", document: emptyBacklog("beta", null) },
-      ]),
-    );
-    const { render } = await mount();
-    const root = render();
-    expect(ids(root, "domain-")).toEqual(["domain-alpha", "domain-beta"]);
-    expect(watchReads).toEqual([
-      listArgs(),
-      [...cliPrefix.slice(1), "panel", "snapshot", "--json"],
-    ]);
-    expect([host.reads, host.watches, host.execs]).toEqual([[CONFIG], [], []]);
-  });
-
-  test("groups domains by presence, folds either group, and sorts within them", async () => {
-    useHerdrDoc();
-    const now = Date.now() - 10_000;
-    const date = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
-    const backlog = (domain: string, minutes: number) =>
-      add(emptyBacklog(domain, null), "Open work", { createdAt: date(minutes) });
-    watchData.set(
-      "list:*",
-      listing([
-        { domain: "alpha", document: backlog("alpha", 30) },
-        { domain: "beta", document: backlog("beta", 4) },
-        { domain: "gamma", document: emptyBacklog("gamma", null) },
-        { domain: "zeta", document: backlog("zeta", 2), lease: strixLease },
-      ]),
-    );
-    const { ctx, render } = await mount();
-    const root = render();
-    expect(text(get(root, "group-domain-online-toggle"))).toBe("Online 1");
-    expect(text(get(root, "group-domain-offline-toggle"))).toBe("Offline 3");
-    expect(ids(root, "domain-")).toEqual([
-      "domain-zeta",
-      "domain-alpha",
-      "domain-beta",
-      "domain-gamma",
-    ]);
-    expect(text(get(root, "activity-beta"))).toBe("4m ago");
-    expect(text(get(root, "activity-gamma"))).toBe("No activity recorded");
-    expect(ids(get(root, "domains-header"), "domains-")).toEqual([
-      "domains-header",
-      "domains-order",
-    ]);
-    expect(text(get(root, "domains-order"))).toBe("A-Z");
-
-    get(root, "group-domain-offline-toggle").click!({}, ctx.cx);
-    expect(get(render(), "domains-group-domain-offline-body").styles.h).toBe(0);
-    get(render(), "domains-order").click!({}, ctx.cx);
-    expect(text(get(render(), "domains-order"))).toBe("Recent");
-    expect(get(render(), "domains-group-domain-offline-body").styles.h).toBe(0);
-    get(render(), "group-domain-offline-toggle").click!({}, ctx.cx);
-    get(render(), "group-domain-online-toggle").click!({}, ctx.cx);
-    expect(get(render(), "domains-group-domain-offline-body").styles.h).toBe(
-      3 * get(render(), "domain-alpha").styles.h,
-    );
-    expect(get(render(), "domains-group-domain-online-body").styles.h).toBe(0);
-    expect(ids(render(), "domain-")).toEqual([
-      "domain-zeta",
-      "domain-beta",
-      "domain-alpha",
-      "domain-gamma",
-    ]);
-    get(render(), "domains-order").click!({}, ctx.cx);
-    expect(ids(render(), "domain-")).toEqual([
-      "domain-zeta",
-      "domain-alpha",
-      "domain-beta",
-      "domain-gamma",
-    ]);
-  });
-
-  test("does not label a remotely leased answered item offline", async () => {
-    useHerdrDoc();
-    focusDomain("alpha");
-    const backlog = add(emptyBacklog("alpha", null), "Answered", { status: "answered" });
-    watchData.set(
-      "list:alpha",
-      listing([{ domain: "alpha", document: backlog, lease: strixLease }]),
-    );
-    const { render } = await mount();
-    expect(text(get(render(), "group-answered-toggle"))).toBe(
-      "Answered, waiting for coordinator 1",
-    );
-  });
-
-  test("labels answered items offline when the herdr-doc lease is stale", async () => {
-    useHerdrDoc();
-    focusDomain("alpha");
-    const backlog = add(emptyBacklog("alpha", null), "Answered", { status: "answered" });
-    watchData.set(
-      "list:alpha",
-      listing([{ domain: "alpha", document: backlog, lease: { ...strixLease, live: false } }]),
-    );
-    const { render } = await mount();
-    expect(text(get(render(), "group-answered-toggle"))).toBe("Answered, coordinator offline 1");
-  });
-
-  test("labels answered items offline when the herdr-doc listing has no lease", async () => {
-    useHerdrDoc();
-    focusDomain("alpha");
-    const backlog = add(emptyBacklog("alpha", null), "Answered", { status: "answered" });
-    watchData.set("list:alpha", listing([{ domain: "alpha", document: backlog }]));
-    const { render } = await mount();
-    expect(text(get(render(), "group-answered-toggle"))).toBe("Answered, coordinator offline 1");
-  });
-
-  test("shows a domain read through the CLI, with ended records from the same read", async () => {
-    useHerdrDoc();
-    focusDomain("alpha");
-    let backlog = add(emptyBacklog("alpha", null), "Finished work", {
-      status: "delegated",
-      delegates: [ref("closer", "s-end")],
-    });
-    backlog = add(backlog, "Lost work", {
-      status: "delegated",
-      delegates: [ref("lost", "s-lost")],
-    });
-    watchData.set(
-      "list:alpha",
-      listing([
-        { domain: "alpha", document: backlog, ended: { "s-end": "2026-11-16T08:00:00.000Z" } },
-      ]),
-    );
-    const { render } = await mount();
-    const root = render();
-    expect([lineOf(root, "i1"), lineOf(root, "i2")]).toEqual([
-      ["ended", "#737373"],
-      ["gone", "#eab308"],
-    ]);
-    expect(watchReads.filter((args) => args.includes("backlog"))).toEqual([listArgs("alpha")]);
-    expect([host.reads, host.watches, host.execs]).toEqual([[CONFIG], [], []]);
-  });
-
-  test("shows the CLI's refusal when the home cannot be read", async () => {
-    useHerdrDoc();
-    focusDomain("alpha");
-    const { render } = await mount();
-    expect(text(get(render(), "unreadable"))).toContain(
-      "could not check: the state home finbar is unreachable",
-    );
-  });
-
-  test("rereads the domain through the CLI on the slow refresh", async () => {
-    useHerdrDoc();
-    focusDomain("alpha");
-    watchData.set(
-      "list:alpha",
-      listing([{ domain: "alpha", document: emptyBacklog("alpha", null) }]),
-    );
-    const { ctx, render } = await mount();
-    expect(ids(render(), "item-")).toEqual([]);
-    watchData.set(
-      "list:alpha",
-      listing([
-        { domain: "alpha", document: add(emptyBacklog("alpha", null), "Answered elsewhere") },
-      ]),
-    );
-    ctx.tick(30_000);
-    await settle();
-    expect(ids(render(), "item-i1")).toEqual(["item-i1"]);
-  });
-
-  test("asks the CLI again when focus returns to a domain it showed before", async () => {
-    useHerdrDoc();
-    focusDomain("alpha");
-    host.terminals.push({
-      address: "t2",
-      state: "live",
-      labels: { "fleet.role": "coordinator", "fleet.domain": "beta" },
-    });
-    watchData.set(
-      "list:alpha",
-      listing([{ domain: "alpha", document: emptyBacklog("alpha", null) }]),
-    );
-    watchData.set("list:beta", listing([{ domain: "beta", document: emptyBacklog("beta", null) }]));
-    const { ctx, render } = await mount();
-    expect(ids(render(), "item-")).toEqual([]);
-    host.focused = { space: "s1", tab: "tab1", pane: "p2", terminal: "t2" };
-    ctx.tick(1_000);
-    await settle();
-    watchData.set(
-      "list:alpha",
-      listing([{ domain: "alpha", document: add(emptyBacklog("alpha", null), "Added elsewhere") }]),
-    );
-    host.focused = { space: "s1", tab: "tab1", pane: "p1", terminal: "t1" };
-    ctx.tick(1_000);
-    await settle();
-    expect(ids(render(), "item-i1")).toEqual(["item-i1"]);
-  });
-
-  test("Open coordinator focuses the lease holder's terminal on another machine", async () => {
-    useHerdrDoc();
-    focusDomain("alpha");
-    host.terminals.push({ address: "finbar/t3", state: "live", labels: {} });
-    watchData.set(
-      "list:alpha",
-      listing([{ domain: "alpha", document: emptyBacklog("alpha", null), lease: strixLease }]),
-    );
-    const { ctx, render } = await mount();
-    press(render(), "coordinator-open", ctx.cx);
-    expect(host.runs).toEqual([{ command: "agent.focus", args: { terminal: "finbar/t3" } }]);
-  });
-
-  test("offers no Open coordinator while the lease holder's terminal is not live here", async () => {
-    useHerdrDoc();
-    focusDomain("alpha");
-    watchData.set(
-      "list:alpha",
-      listing([{ domain: "alpha", document: emptyBacklog("alpha", null), lease: strixLease }]),
-    );
-    const { render } = await mount();
-    expect(ids(get(render(), "toolbar"), "coordinator-")).toEqual([]);
-  });
-
-  test("the policy dialog lists its domains through the CLI", async () => {
-    useHerdrDoc();
-    watchData.set(
-      "list:*",
-      listing([
-        { domain: "alpha", document: emptyBacklog("alpha", null) },
-        { domain: "beta", document: emptyBacklog("beta", null) },
-      ]),
-    );
-    useRenderer({
-      herdr: {
-        props: () => dialogPropsFor(policyDialogSpec(undefined), "overlay-1"),
-        exec: watchAwareExec,
-      },
-    });
-    const { view } = await mount(true);
-    expect([view.policyDomains, host.watches]).toEqual([["alpha", "beta"], []]);
-  });
 });
 
 test("Recheck PR subscriptions shows with a subscription and runs pr recheck for the focused domain", async () => {

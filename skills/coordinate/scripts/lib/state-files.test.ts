@@ -23,7 +23,6 @@ storeConformance("files", () =>
           yield* Effect.promise(() => mkdir(dirname(path), { recursive: true }));
           yield* Effect.promise(() => writeFile(path, JSON.stringify(value)));
         }),
-      offline: undefined,
       // Two coordinators on this host share the state directory; mkdir decides the race.
       rivals: () => [filesStore(stateDir), filesStore(stateDir)],
     };

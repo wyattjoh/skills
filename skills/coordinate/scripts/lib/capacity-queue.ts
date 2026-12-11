@@ -21,7 +21,6 @@ import {
   runCommand,
   type StateStore,
   type StoreUnreadable,
-  type StoreOffline,
 } from "./state-store.ts";
 
 const ELIGIBLE_STATUSES: ReadonlySet<ItemStatus> = new Set(["open", "building", "delegated"]);
@@ -62,7 +61,7 @@ const changeQueue = <A>(
   config: Config,
   domain: string,
   step: (queue: CapacityQueue) => { next: CapacityQueue | undefined; value: A },
-): Effect.Effect<A, BacklogError | Refused | StoreOffline> => {
+): Effect.Effect<A, BacklogError | Refused> => {
   const key = keys.queue(domain);
   const path = store(config).location(key);
   return runCommand(store(config), key, (current) =>

@@ -5,19 +5,10 @@ import { Effect } from "effect";
 import { createDocument, itemAdd, readDocument } from "./backlog-doc.ts";
 import { cli } from "./cli-fixture.ts";
 import { configPath, resolveConfig } from "./config.ts";
-import {
-  cliEnv,
-  eachBackend,
-  failureIn,
-  hostRun,
-  readState,
-  withProc,
-  tempDir,
-  writeState,
-} from "./fixture.ts";
+import { cliEnv, failureIn, hostRun, readState, withProc, tempDir, writeState } from "./fixture.ts";
 import { Refused } from "./fleet.ts";
 import { capacityQueuePath, enqueueCapacityWait, readCapacityQueue } from "./capacity-queue.ts";
-import { FAKE_CORE, fakeProc, ok, type RunOutput } from "./proc.ts";
+import { fakeProc, ok, type RunOutput } from "./proc.ts";
 import { type RenameOptions, renameDomain } from "./rename.ts";
 import { keys } from "./state-store.ts";
 
@@ -338,30 +329,28 @@ describe("backlog rename", () => {
 const command = (env: Record<string, string>, args: string[]) =>
   Effect.map(cli(args, env), (done) => [done.exit, done.stdout + done.stderr]);
 
-// On herdr-doc the home is this machine: rename refuses anywhere else (state-backend-rename.test.ts).
-eachBackend("coordinate backlog rename (CLI)", (backend) => {
+describe("coordinate backlog rename (CLI)", () => {
   it.effect("renames this coordinator's domain by default and exits 0", () =>
     Effect.gen(function* () {
       const state = dir();
-      const env = cliEnv(state, COORDINATOR.labels, undefined, {}, {}, backend, FAKE_CORE);
+      const env = cliEnv(state, COORDINATOR.labels);
       yield* withProc(createDocument(yield* config(state), "tracked-prs"));
       expect(yield* command(env, ["backlog", "rename", "clerk"])).toEqual([
         0,
-        `renamed tracked-prs to clerk: backlog ${backend === "files" ? join(state, "backlogs", "clerk.json") : `herdr-doc://${FAKE_CORE}/cs.b.clerk`}\n`,
+        `renamed tracked-prs to clerk: backlog ${join(state, "backlogs", "clerk.json")}\n`,
       ]);
       expect([
         readState(state, keys.backlog("tracked-prs")),
         readState(state, keys.backlog("clerk")).domain,
       ]).toEqual([null, "clerk"]);
-      // Files only: no backlog file of the old name is left beside the new one.
-      if (backend === "files") expect(listing(join(state, "backlogs"))).toEqual(["clerk.json"]);
+      expect(listing(join(state, "backlogs"))).toEqual(["clerk.json"]);
     }),
   );
 
   it.effect("points other domains' blocker refs at the new name", () =>
     Effect.gen(function* () {
       const state = dir();
-      const env = cliEnv(state, COORDINATOR.labels, undefined, {}, {}, backend, FAKE_CORE);
+      const env = cliEnv(state, COORDINATOR.labels);
       const cfg = yield* config(state);
       for (const [domain, title] of [
         ["tracked-prs", "watch PR 12"],
@@ -382,7 +371,7 @@ eachBackend("coordinate backlog rename (CLI)", (backend) => {
       expect(yield* command(env, ["backlog", "rename", "clerk"])).toEqual([
         0,
         [
-          `renamed tracked-prs to clerk: backlog ${backend === "files" ? join(state, "backlogs", "clerk.json") : `herdr-doc://${FAKE_CORE}/cs.b.clerk`}`,
+          `renamed tracked-prs to clerk: backlog ${join(state, "backlogs", "clerk.json")}`,
           "  blocker refs now clerk: web:i1",
           "  warning: could not read broken's backlog, so its blocker refs to tracked-prs were not rewritten",
           "",
@@ -400,7 +389,7 @@ eachBackend("coordinate backlog rename (CLI)", (backend) => {
   it.effect("exits 1 with the cause when refused", () =>
     Effect.gen(function* () {
       const state = dir();
-      const env = cliEnv(state, COORDINATOR.labels, undefined, {}, {}, backend, FAKE_CORE);
+      const env = cliEnv(state, COORDINATOR.labels);
       yield* withProc(createDocument(yield* config(state), "tracked-prs"));
       expect(yield* command(env, ["backlog", "rename", "tracked-prs"])).toEqual([
         1,

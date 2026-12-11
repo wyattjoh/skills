@@ -162,7 +162,7 @@ export const watchCommand = Command.make(
     owner: optionalStringFlag("owner", "coordinator terminal address (required with --deliver)"),
     role: stringFlag(
       "role",
-      "coordinator, or manager to also watch the coordinator fleet (labels, plus leases on herdr-doc)",
+      "coordinator, or manager to also watch the coordinator fleet by its live labels",
     ).pipe(Flag.withDefault("coordinator")),
     interval: stringFlag("interval", "herdr-core poll interval").pipe(Flag.withDefault("5")),
     forgeInterval: stringFlag(

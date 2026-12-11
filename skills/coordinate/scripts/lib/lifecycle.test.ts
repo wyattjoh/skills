@@ -33,7 +33,6 @@ import {
 } from "./fixture.ts";
 import { writeEnded } from "./fleet.ts";
 import { setHarnessPolicy } from "./harness-policy.ts";
-import { HerdrError } from "./herdr.ts";
 import {
   delegate,
   endDelegate,
@@ -101,206 +100,23 @@ describe("sendTo", () => {
   );
 });
 
-// A manager on fake-remote whose shared state lives on the home, homebase.
-const remoteConfig = (stateBackend: "files" | "herdr-doc") =>
-  resolveConfig(
-    {
-      state_dir: "/s",
-      backlog_dir: "/s/md",
-      ...(stateBackend === "herdr-doc"
-        ? { state_backend: "herdr-doc", state_home: "homebase" }
-        : {}),
-    },
-    "/c",
-  );
-
-const executed = (stdout: string, code = 0): RunOutput =>
-  ok(
-    JSON.stringify({
-      code,
-      stdout: Buffer.from(stdout).toString("base64"),
-      stderr: "",
-      timed_out: false,
-    }),
-  );
-
-const coordinatorOn = (address: string, state: string) =>
-  terminal({
-    address,
-    name: "coordinator",
-    status: { state },
-    labels: { "fleet.role": "coordinator", "fleet.domain": "ops" },
-  });
-
-// The relayed argv: hc exec's own flags, then the program run on the home.
-const relayed = (argv: readonly string[]) =>
-  argv[1] === "exec" ? [...argv.slice(0, 7), ...argv.slice(13)] : [...argv];
-
-const fleet = (machines: Array<{ name: string; state: string }>, get: string, sendCode = 0) =>
-  fakeProc(
-    (argv) => {
-      if (argv[1] === "ls") return ok(JSON.stringify({ machines, terminals: [] }));
-      if (argv[1] === "exec") return argv[14] === "get" ? executed(get) : executed("{}", sendCode);
-      if (argv[1] === "get") return ok(get);
-      return ok("{}");
-    },
-    { core: "fake-remote" },
-  );
-
-describe("sendTo through the home", () => {
-  const hostile = "it's $HOME `id` done\nsecond line";
-
-  it.effect("relays to a coordinator on a machine this core cannot reach, through the home", () =>
+describe("sendTo a remote terminal", () => {
+  it.effect("sends directly to the machine without a relay", () =>
     Effect.gen(function* () {
-      const fake = fleet([{ name: "homebase", state: "connected" }], coordinatorOn("t4", "idle"));
-      const lines = yield* withProc(
-        sendTo("nigelsheldon/t4", hostile, yield* remoteConfig("herdr-doc")),
-        fake.layer,
+      const target = "nigelsheldon/t4";
+      const message = "it's $HOME `id` done\nsecond line";
+      const fake = fakeProc((argv) =>
+        argv[1] === "get"
+          ? ok(terminal({ address: target, name: "coordinator", status: { state: "idle" } }))
+          : ok("{}"),
       );
-      expect(lines).toEqual(["sent to coordinator (nigelsheldon/t4 through homebase, idle)"]);
-      expect(fake.calls.map((call) => relayed(call.argv))).toEqual([
-        ["hc", "server", "status", "--json"],
-        ["hc", "ls", "--json"],
-        [
-          "hc",
-          "exec",
-          "--on",
-          "homebase",
-          "--json",
-          "--timeout",
-          "30",
-          "hc",
-          "get",
-          "nigelsheldon/t4",
-          "--json",
-        ],
-        [
-          "hc",
-          "exec",
-          "--on",
-          "homebase",
-          "--json",
-          "--timeout",
-          "120",
-          "hc",
-          "send",
-          "nigelsheldon/t4",
-          hostile,
-          "--json",
-        ],
+      expect(yield* withProc(sendTo(target, message), fake.layer)).toEqual([
+        "sent to coordinator (nigelsheldon/t4, idle)",
       ]);
-    }),
-  );
-
-  it.effect("relays to a coordinator on the home by its bare address there", () =>
-    Effect.gen(function* () {
-      const fake = fleet([], coordinatorOn("t7", "working"));
-      const lines = yield* withProc(
-        sendTo("homebase/t7", "refresh focus", yield* remoteConfig("herdr-doc")),
-        fake.layer,
-      );
-      expect(lines).toEqual(["sent to coordinator (homebase/t7 through homebase, working)"]);
-      expect(fake.calls.slice(2).map((call) => relayed(call.argv))).toEqual([
-        [
-          "hc",
-          "exec",
-          "--on",
-          "homebase",
-          "--json",
-          "--timeout",
-          "30",
-          "hc",
-          "get",
-          "t7",
-          "--json",
-        ],
-        [
-          "hc",
-          "exec",
-          "--on",
-          "homebase",
-          "--json",
-          "--timeout",
-          "120",
-          "hc",
-          "send",
-          "t7",
-          "refresh focus",
-          "--json",
-        ],
-      ]);
-    }),
-  );
-
-  it.effect("refuses a relayed coordinator blocked on a dialog, and sends nothing", () =>
-    Effect.gen(function* () {
-      const fake = fleet([], coordinatorOn("t4", "blocked"));
-      const error = yield* failureIn(
-        sendTo("nigelsheldon/t4", "hi", yield* remoteConfig("herdr-doc")),
-        fake.layer,
-      );
-      expect(messageOf(error)).toBe(
-        "nigelsheldon/t4 is blocked on a dialog in \"nigelsheldon/t4\"; read it with hc exec --on homebase -- sh -lc 'hc read nigelsheldon/t4'. For a question dialog resolved by the brief, policy or item decisions, use coordinate answer-dialog; permission and folder-trust dialogs are the user's to answer.",
-      );
-      expect(fake.calls.length).toBe(3);
-    }),
-  );
-
-  it.effect("fails rather than reporting sent when the relayed send fails on the home", () =>
-    Effect.gen(function* () {
-      const fake = fleet([], coordinatorOn("t4", "idle"), 5);
-      const error = yield* failureIn(
-        sendTo("nigelsheldon/t4", "hi", yield* remoteConfig("herdr-doc")),
-        fake.layer,
-      );
-      expect(error instanceof HerdrError).toBe(true);
-    }),
-  );
-
-  it.effect("sends directly to a machine this core reaches", () =>
-    Effect.gen(function* () {
-      const fake = fleet(
-        [{ name: "nigelsheldon", state: "connected" }],
-        coordinatorOn("nigelsheldon/t4", "idle"),
-      );
-      yield* withProc(
-        sendTo("nigelsheldon/t4", "hi", yield* remoteConfig("herdr-doc")),
-        fake.layer,
-      );
       expect(fake.calls.map((call) => call.argv)).toEqual([
-        ["hc", "server", "status", "--json"],
-        ["hc", "ls", "--json"],
-        ["hc", "get", "nigelsheldon/t4", "--json"],
-        ["hc", "send", "nigelsheldon/t4", "hi", "--json"],
+        ["hc", "get", target, "--json"],
+        ["hc", "send", target, message, "--json"],
       ]);
-    }),
-  );
-
-  it.effect("never relays on the home itself or on the files backend", () =>
-    Effect.gen(function* () {
-      const onHome = fakeProc(
-        (argv) => (argv[1] === "get" ? ok(coordinatorOn("fake-remote/t4", "idle")) : ok("{}")),
-        { core: "homebase" },
-      );
-      yield* withProc(
-        sendTo("fake-remote/t4", "hi", yield* remoteConfig("herdr-doc")),
-        onHome.layer,
-      );
-      const files = fleet([], coordinatorOn("nigelsheldon/t4", "idle"));
-      yield* withProc(sendTo("nigelsheldon/t4", "hi", yield* remoteConfig("files")), files.layer);
-      expect([onHome.calls.map((call) => call.argv), files.calls.map((call) => call.argv)]).toEqual(
-        [
-          [
-            ["hc", "server", "status", "--json"],
-            ["hc", "get", "fake-remote/t4", "--json"],
-            ["hc", "send", "fake-remote/t4", "hi", "--json"],
-          ],
-          [
-            ["hc", "get", "nigelsheldon/t4", "--json"],
-            ["hc", "send", "nigelsheldon/t4", "hi", "--json"],
-          ],
-        ],
-      );
     }),
   );
 });

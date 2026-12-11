@@ -21,7 +21,6 @@ import { resolveConfig } from "./config.ts";
 import {
   cliEnv,
   cliState,
-  eachBackend,
   failureIn,
   FINDING_DETAIL,
   readState,
@@ -1514,7 +1513,7 @@ describe("backlog policies", () => {
   );
 });
 
-eachBackend("backlog policies (CLI)", () => {
+describe("backlog policies (CLI)", () => {
   it.effect("adds, lists, replaces and removes policies by id, refusing unknown ids", () =>
     Effect.gen(function* () {
       const { state } = yield* started((made) => cliState(made));
@@ -1582,7 +1581,7 @@ eachBackend("backlog policies (CLI)", () => {
   );
 });
 
-eachBackend("retros (CLI)", () => {
+describe("retros (CLI)", () => {
   it.effect(
     "lists, shows and closes a retro, links its findings and shows it in backlog show",
     () =>
@@ -2076,7 +2075,7 @@ describe("backlog-store", () => {
   });
 });
 
-eachBackend("backlog reader version", () => {
+describe("backlog reader version", () => {
   it.effect("reads current and legacy documents as reader version 1", () =>
     Effect.gen(function* () {
       const { state, cfg } = yield* started((made) => cliState(made));
@@ -2108,7 +2107,7 @@ eachBackend("backlog reader version", () => {
   );
 });
 
-eachBackend("coordinate CLI", () => {
+describe("coordinate CLI", () => {
   it.effect("exits 1 with the reason on invalid input, and 0 for backlog show --json", () =>
     Effect.gen(function* () {
       const { state } = yield* started((made) => cliState(made));
@@ -2261,7 +2260,7 @@ const prepared = () =>
     return { state, cfg };
   });
 
-eachBackend("single-record CLI reads and refusals", () => {
+describe("single-record CLI reads and refusals", () => {
   it.effect("renders items and findings and shares the single-record JSON view with MCP", () =>
     Effect.gen(function* () {
       const { state, cfg } = yield* prepared();
@@ -2342,7 +2341,7 @@ const mutations = (): string[][] => [
   ["finding", "promote", "f2"],
 ];
 
-eachBackend("coordinator-only mutations", () => {
+describe("coordinator-only mutations", () => {
   it.effect("refuses every mutation but finding add from a delegate, even with --domain", () =>
     Effect.gen(function* () {
       const { state } = yield* prepared();

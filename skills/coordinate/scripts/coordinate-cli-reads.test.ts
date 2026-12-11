@@ -3,22 +3,23 @@ import { Effect } from "effect";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inProcessSandbox } from "./lib/cli-fixture.ts";
-import type { StateBackend } from "./lib/config.ts";
-import { FAKE_HOME, removeAfterAll, stateSnapshot, writeState } from "./lib/fixture.ts";
+import { removeAfterAll, stateSnapshot, writeState } from "./lib/fixture.ts";
 import { keys } from "./lib/state-store.ts";
 import { FAKE_CORE } from "./lib/proc.ts";
 
 const sandbox = inProcessSandbox(removeAfterAll());
 
-describe.each<StateBackend>(["files", "herdr-doc"])("backlog list on %s", (backend) => {
+describe("coordinate CLI backlog list", () => {
   it.effect(
     "lists every domain with its lease, composed for this machine, and changes nothing",
     () =>
       Effect.gen(function* () {
-        const box = sandbox(backend, `coordinate-list-${backend}-`);
+        const box = sandbox("coordinate-list-");
         expect((yield* box.run(["start", "app"])).exit).toBe(0);
         expect((yield* box.startOtherDomain("web")).exit).toBe(0);
-        const before = backend === "herdr-doc" ? JSON.stringify(box.cores().docs) : "";
+        const before = ["app", "web"].map((domain) =>
+          stateSnapshot(box.state, keys.backlog(domain)),
+        );
         const shown = yield* box.run(["backlog", "list", "--json"], box.outside);
         const app = JSON.parse(
           (yield* box.run(["backlog", "show", "--json", "--domain", "app"])).stdout,
@@ -80,12 +81,14 @@ describe.each<StateBackend>(["files", "herdr-doc"])("backlog list on %s", (backe
             },
           ],
         });
-        if (backend === "herdr-doc") expect(JSON.stringify(box.cores().docs)).toBe(before);
+        expect(
+          ["app", "web"].map((domain) => stateSnapshot(box.state, keys.backlog(domain))),
+        ).toEqual(before);
       }),
   );
 });
 
-describe.each<StateBackend>(["files", "herdr-doc"])("attention on %s", (backend) => {
+describe("coordinate CLI attention", () => {
   it.effect(
     "returns one read-only fleet summary from documents, queues, watcher state and live delegates",
     () =>
@@ -121,7 +124,7 @@ describe.each<StateBackend>(["files", "herdr-doc"])("attention on %s", (backend)
           parent: "t1",
           where: "local",
         }));
-        const box = sandbox(backend, `coordinate-attention-${backend}-`, terminals, {
+        const box = sandbox("coordinate-attention-", terminals, {
           "=ls --json": listed,
         });
         expect((yield* box.run(["start", "app"])).exit).toBe(0);
@@ -192,7 +195,6 @@ describe.each<StateBackend>(["files", "herdr-doc"])("attention on %s", (backend)
 
         const beforeBacklog = stateSnapshot(box.state, keys.backlog("app"));
         const beforeQueue = stateSnapshot(box.state, keys.queue("app"));
-        const beforeDocs = backend === "herdr-doc" ? JSON.stringify(box.cores().docs) : undefined;
         const beforeWatcher = readFileSync(join(box.state, "watch", "app.json"), "utf8");
         const callsBefore = readFileSync(join(box.state, "bin", "calls.log"), "utf8")
           .toString()
@@ -217,49 +219,6 @@ describe.each<StateBackend>(["files", "herdr-doc"])("attention on %s", (backend)
         expect(stateSnapshot(box.state, keys.backlog("app"))).toBe(beforeBacklog);
         expect(stateSnapshot(box.state, keys.queue("app"))).toBe(beforeQueue);
         expect(readFileSync(join(box.state, "watch", "app.json"), "utf8")).toBe(beforeWatcher);
-        if (beforeDocs !== undefined) expect(JSON.stringify(box.cores().docs)).toBe(beforeDocs);
-      }),
-  );
-});
-
-describe("backlog list off the home", () => {
-  it.effect(
-    "names another machine's lease holder by machine and address, and exits 2 when the home is down",
-    () =>
-      Effect.gen(function* () {
-        const box = sandbox("herdr-doc", "coordinate-list-remote-");
-        expect((yield* box.run(["start", "app"])).exit).toBe(0);
-        box.setCores((current) => {
-          const stored = current.docs[FAKE_HOME]?.["cs.b.app"];
-          if (stored === undefined) throw new Error("app has no backlog on the home");
-          stored.value = {
-            ...(stored.value as Record<string, unknown>),
-            lease: { machine: "fake-remote", address: "t1fn", expiry: "2099-01-01T00:00:00.000Z" },
-          };
-          stored.version += 1;
-        });
-        const shown = yield* box.run(["backlog", "list", "--json"], box.outside);
-        expect(JSON.parse(shown.stdout)).toEqual({
-          machine: FAKE_CORE,
-          domains: [
-            {
-              domain: "app",
-              lease: {
-                machine: "fake-remote",
-                address: "t1fn",
-                expiry: "2099-01-01T00:00:00.000Z",
-                live: true,
-                terminal: "fake-remote/t1fn",
-              },
-            },
-          ],
-        });
-        box.setCores((current) => {
-          current.machines[FAKE_HOME] = "down";
-        });
-        const down = yield* box.run(["backlog", "list", "--json"], box.outside);
-        expect([down.exit, down.stdout]).toEqual([2, ""]);
-        expect(down.stderr.includes(`the state home ${FAKE_HOME} is unreachable`)).toBe(true);
       }),
   );
 });

@@ -121,9 +121,7 @@ expect(yield * runCli(["member-dir", "--member", "nope", "--workspace", root])).
 
 Keep about one real-process smoke test per top-level command group, spawning
 `bun <cli>.ts` with the existing stubs and an explicit `env`; every other CLI test
-runs in-process. Coordinate's smoke tests run on both backends; elsewhere in
-coordinate, `eachBackend` wraps only blocks whose outcome depends on storage
-(reads, writes, renames, migration, parity), and other blocks run once on `files`.
+runs in-process. Coordinate tests use isolated file-backed state fixtures.
 
 Effect tests use `it.effect`, `it.live` and `layer` from `@effect/vitest`; a
 test file calls `Effect.runPromise` or `Effect.runSync` nowhere. Each skill keeps

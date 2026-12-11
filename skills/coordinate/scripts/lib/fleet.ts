@@ -360,7 +360,7 @@ export type EndedRecord = typeof EndedRecordSchema.Type;
  */
 export const readEnded = Effect.fn("readEnded")(function* (stateDir: string) {
   const store = stateStore(stateDir);
-  // An unreadable listing reads as no records; an unreachable home still refuses.
+  // An unreadable listing reads as no records.
   const ids = yield* store
     .list("ended")
     .pipe(Effect.catchTag("StoreUnreadable", () => Effect.succeed([] as readonly string[])));

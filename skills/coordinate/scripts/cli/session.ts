@@ -27,14 +27,13 @@ import {
   start,
   stopCoordinator,
 } from "../lib/lifecycle.ts";
-import { environment, terminalId } from "../lib/cli-runtime.ts";
+import { terminalId } from "../lib/cli-runtime.ts";
 import { localMachine } from "../lib/delegate-capacity.ts";
 import { inspectPlacement, placementLines } from "../lib/placement.ts";
 import { domainStatus, domainStatusJson } from "../lib/status.ts";
 import { fetchRemoteBranch } from "../lib/remote-fetch.ts";
 import { verifyDelegate } from "../lib/sessions.ts";
 import { pathWrapper } from "../lib/path-wrapper.ts";
-import { preflightStart } from "../lib/preflight.ts";
 import {
   LinesWithExit,
   SKILL_DIR,
@@ -56,7 +55,6 @@ export const startCommand = Command.make(
   ({ domain }) =>
     execute((config) =>
       Effect.gen(function* () {
-        yield* preflightStart(config, domain, yield* environment);
         const lines = [...(yield* start(config, domain))];
         lines.push("", ...(yield* domainStatus(config, domain, false, Date.now())));
         lines.push(
@@ -82,7 +80,6 @@ export const takeoverCommand = Command.make(
     execute(
       (config) =>
         Effect.gen(function* () {
-          yield* preflightStart(config, domain, yield* environment);
           return yield* takeover(config, domain, yield* terminalId);
         }),
       false,
@@ -347,10 +344,10 @@ export const sendCommand = Command.make(
     target: argument("target", "delegate name or address (<machine>/<address> on another machine)"),
     text: argument("text", "message"),
   },
-  ({ target, text }) => execute((config) => sendTo(target, text, config)),
+  ({ target, text }) => execute(() => sendTo(target, text)),
 ).pipe(
   Command.withDescription(
-    "send a delegate or coordinator a message; refuses a terminal blocked on a dialog, waits for the user's draft; on herdr-doc, off the home, a <machine>/<address> this machine's Herdr does not reach is relayed through the home",
+    "send a delegate or coordinator a message; refuses a terminal blocked on a dialog and waits for the user's draft",
   ),
 );
 

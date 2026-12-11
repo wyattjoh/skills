@@ -13,7 +13,7 @@ $`bun "$SKILL_DIR/scripts/coordinate.ts" watch`
   .then((out) => log(out.stdout));
 ```
 
-Events arrive as the same `<event>` elements as from the watcher terminal. Control lines are plain text: `alive` (nothing happened before the time limit), `blind` (Herdr, or the herdr-doc state home, could not be read three times), `owner gone` (the coordinator no longer runs).
+Events arrive as the same `<event>` elements as from the watcher terminal. Control lines are plain text: `alive` (nothing happened before the time limit), `blind` (Herdr could not be read three times), `owner gone` (the coordinator no longer runs).
 
 ## Questions
 

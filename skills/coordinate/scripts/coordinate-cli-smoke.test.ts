@@ -1,32 +1,25 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { cli } from "./lib/cli-fixture.ts";
-import {
-  asFileAddresses,
-  backendSandbox,
-  coordinateCli,
-  eachBackend,
-  FINDING_DETAIL,
-  removeAfterAll,
-} from "./lib/fixture.ts";
+import { cliSandbox, coordinateCli, FINDING_DETAIL, removeAfterAll } from "./lib/fixture.ts";
 
-// One real `bun coordinate.ts` process per command group, on both backends, through the hc stub:
+// One real `bun coordinate.ts` process per command group through the hc stub:
 // argv parsing, the entry point's exit codes, real stdio and the real transport. Every other CLI
 // test runs in-process (cli-fixture.ts). State a group needs is seeded in-process first.
 const made = removeAfterAll();
-const sandbox = backendSandbox(made);
+const sandbox = cliSandbox(made);
 const SPAWN_TIMEOUT_MS = 60_000;
 
-const started = (prefix: string, backend: Parameters<typeof sandbox>[0]) =>
+const started = (prefix: string) =>
   Effect.gen(function* () {
-    const box = sandbox(backend, prefix);
+    const box = sandbox(prefix);
     expect((yield* cli(["start", "app"], box.env)).exit).toBe(0);
     return box;
   });
 
-eachBackend("coordinate CLI smoke", (backend) => {
+describe("coordinate CLI smoke", () => {
   it("parses argv: help exits 0, an unknown subcommand exits 1", () => {
-    const { run } = sandbox(backend, "coordinate-smoke-argv-");
+    const { run } = sandbox("coordinate-smoke-argv-");
     const help = run(["--help"]);
     expect([help.exit, help.stdout.split("\n")[0], help.stderr]).toEqual([0, "DESCRIPTION", ""]);
     const unknown = run(["nope"]);
@@ -40,7 +33,7 @@ eachBackend("coordinate CLI smoke", (backend) => {
     "item: adds an item and refuses an answer with neither text nor --md",
     () =>
       Effect.gen(function* () {
-        const { run } = yield* started("coordinate-smoke-item-", backend);
+        const { run } = yield* started("coordinate-smoke-item-");
         expect(run(["item", "add", "first task", "--domain", "app"])).toEqual({
           args: ["item", "add", "first task", "--domain", "app"],
           exit: 0,
@@ -61,7 +54,7 @@ eachBackend("coordinate CLI smoke", (backend) => {
     "finding: adds a finding",
     () =>
       Effect.gen(function* () {
-        const { run } = yield* started("coordinate-smoke-finding-", backend);
+        const { run } = yield* started("coordinate-smoke-finding-");
         const args = [
           "finding",
           "add",
@@ -82,7 +75,7 @@ eachBackend("coordinate CLI smoke", (backend) => {
     "backlog: sets the focus and refuses a focus with nothing to set",
     () =>
       Effect.gen(function* () {
-        const { run } = yield* started("coordinate-smoke-backlog-", backend);
+        const { run } = yield* started("coordinate-smoke-backlog-");
         expect(run(["backlog", "focus", "shipping", "--domain", "app"]).stdout).toBe(
           "focus: shipping\n",
         );
@@ -100,7 +93,7 @@ eachBackend("coordinate CLI smoke", (backend) => {
     "ask: records an ask, and the question hook blocks a question it does not match",
     () =>
       Effect.gen(function* () {
-        const box = yield* started("coordinate-smoke-ask-", backend);
+        const box = yield* started("coordinate-smoke-ask-");
         expect((yield* cli(["item", "add", "choose", "--domain", "app"], box.env)).exit).toBe(0);
         const ask = box.run([
           "ask",
@@ -142,7 +135,7 @@ eachBackend("coordinate CLI smoke", (backend) => {
     "delegate lifecycle: refuses a delegate with no brief or skill, and reports status",
     () =>
       Effect.gen(function* () {
-        const { run } = yield* started("coordinate-smoke-delegate-", backend);
+        const { run } = yield* started("coordinate-smoke-delegate-");
         const refused = run(["delegate", "d1", "--task", "t", "--domain", "app"]);
         expect([refused.exit, refused.stdout, refused.stderr]).toEqual([
           1,
@@ -158,7 +151,7 @@ eachBackend("coordinate CLI smoke", (backend) => {
     "wiki: lists no pages and refuses to lint a wiki that does not exist",
     () =>
       Effect.gen(function* () {
-        const { run, state } = yield* started("coordinate-smoke-wiki-", backend);
+        const { run, state } = yield* started("coordinate-smoke-wiki-");
         expect(run(["wiki", "list", "--domain", "app"]).stdout).toBe(
           `no pages in the app wiki (${state}/wiki/app)\n`,
         );
@@ -172,9 +165,9 @@ eachBackend("coordinate CLI smoke", (backend) => {
   );
 
   it("harness-policy: shows the global policy", () => {
-    const { run, state } = sandbox(backend, "coordinate-smoke-policy-");
+    const { run, state } = sandbox("coordinate-smoke-policy-");
     const shown = run(["harness-policy", "show"]);
-    expect([shown.exit, asFileAddresses(shown.stdout, state), shown.stderr]).toEqual([
+    expect([shown.exit, shown.stdout, shown.stderr]).toEqual([
       0,
       `harness policy revision 0 (${state}/delegate-harness-policy.json)\nglobal (legacy): enabled pi, claude; default none\n`,
       "",

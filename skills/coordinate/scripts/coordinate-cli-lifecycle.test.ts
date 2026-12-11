@@ -5,11 +5,9 @@ import { join } from "node:path";
 import { emptyBacklog } from "./lib/backlog-store/ops.ts";
 import { cli } from "./lib/cli-fixture.ts";
 import {
-  asFileAddresses,
   cliEnv,
   cliState,
   COORDINATOR,
-  eachBackend,
   FINDING_DETAIL,
   readState,
   removeAfterAll,
@@ -21,7 +19,7 @@ import { keys } from "./lib/state-store.ts";
 
 const made = removeAfterAll();
 
-eachBackend("coordinate CLI stop", () => {
+describe("coordinate CLI stop", () => {
   it.effect("stops coordination, clears queued launches, and reopens orphaned work", () =>
     Effect.gen(function* () {
       const state = tempDir("coordinate-stop-cli-");
@@ -95,7 +93,7 @@ eachBackend("coordinate CLI stop", () => {
   );
 });
 
-eachBackend("coordinate CLI spawn", () => {
+describe("coordinate CLI spawn", () => {
   const watcherLive = {
     "coordinate.watch-domain=tasks": [{ address: "t-w", state: "live", parent: "t-watch" }],
   };
@@ -126,7 +124,7 @@ eachBackend("coordinate CLI spawn", () => {
         ],
         cliEnv(state, MANAGER, undefined, {}, watcherLive),
       );
-      const stdout = asFileAddresses(result.stdout, state);
+      const stdout = result.stdout;
       const session = /session (\S+)\n/.exec(stdout)?.[1] ?? "";
       const document = join(state, "backlogs", "tasks.json");
       expect({ exit: result.exit, stdout, stderr: result.stderr }).toEqual({
@@ -175,7 +173,7 @@ eachBackend("coordinate CLI spawn", () => {
         ["spawn", "tasks", "--cwd", state, "--harness", "claude", "--json"],
         cliEnv(state, MANAGER, undefined, {}, watcherLive),
       );
-      const printed = JSON.parse(asFileAddresses(result.stdout, state)) as Record<string, unknown>;
+      const printed = JSON.parse(result.stdout) as Record<string, unknown>;
       expect({ exit: result.exit, stderr: result.stderr }).toEqual({
         exit: 0,
         stderr: "",
@@ -229,7 +227,7 @@ eachBackend("coordinate CLI spawn", () => {
             "t-watch": { address: "t-watch", state: "exited" },
           }),
         );
-        const stdout = asFileAddresses(result.stdout, state);
+        const stdout = result.stdout;
         const session = /session (\S+)\n/.exec(stdout)?.[1] ?? "";
         expect({ exit: result.exit, stdout, stderr: result.stderr }).toEqual({
           exit: 1,
@@ -240,7 +238,7 @@ eachBackend("coordinate CLI spawn", () => {
   );
 });
 
-eachBackend("coordinate CLI item start", () => {
+describe("coordinate CLI item start", () => {
   it.effect(
     "records a start request from outside a terminal, refuses closed and delegate callers, and keeps a pending one",
     () =>
@@ -371,7 +369,7 @@ describe("coordinate watch delivery", () => {
   );
 });
 
-eachBackend("coordinate status --resume", (backend) => {
+describe("coordinate status --resume", () => {
   it.effect("does not arm a watcher before validating that the domain has a backlog", () =>
     Effect.gen(function* () {
       const state = tempDir("coordinate-status-resume-");
@@ -381,19 +379,11 @@ eachBackend("coordinate status --resume", (backend) => {
 
       expect(result.exit).toBe(1);
       expect(result.stdout).toBe("");
-      expect(asFileAddresses(result.stderr, state)).toBe(
+      expect(result.stderr).toBe(
         `refused: no backlog for app at ${join(state, "backlogs", "app.json")}; run coordinate start app\n`,
       );
-      // No watcher armed: on files no hc call at all; on herdr-doc the read itself goes through hc
-      // (connect, server status), but nothing runs.
-      const calls = join(state, "bin", "calls.log");
-      if (backend === "files") expect(existsSync(calls)).toBe(false);
-      else
-        expect(
-          readFileSync(calls, "utf8")
-            .split("\n")
-            .filter((line) => line.startsWith("run ")),
-        ).toEqual([]);
+      // No watcher is armed before the missing backlog is rejected.
+      expect(existsSync(join(state, "bin", "calls.log"))).toBe(false);
     }),
   );
 });
@@ -418,7 +408,7 @@ const fromRemoved = (state: string, env: Record<string, string>) => {
   };
 };
 
-eachBackend("coordinate CLI from a removed current folder", () => {
+describe("coordinate CLI from a removed current folder", () => {
   it.effect(
     "writes the backlog with every backlog command, resolving the domain from the label",
     () =>

@@ -5,7 +5,7 @@ import { leaseAddress, storedDomainLeases, type StoredDomainLease } from "./leas
 import type { Config } from "./config.ts";
 import { localMachine } from "./delegate-capacity.ts";
 import { stateStore } from "./state.ts";
-import { keys, StoreUnreadable, type StateStore, type StoreOffline } from "./state-store.ts";
+import { keys, StoreUnreadable, type StateStore } from "./state-store.ts";
 
 /**
  * A domain's coordinator lease as this machine sees it: the stored lease, whether it is live now,
@@ -132,14 +132,11 @@ export const backlogList = Effect.fn("backlogList")(function* (
       ),
     })),
   } as BacklogListing;
-}) as (
-  store: StateStore,
-  options: BacklogListOptions,
-) => Effect.Effect<BacklogListing, StoreOffline>;
+});
 
 /**
  * `coordinate backlog list`: every domain with its coordinator lease, as JSON or one line each.
- * Read-only; an unreachable home fails with `StoreOffline` (exit 2).
+ * Read-only.
  * @param config Config.
  * @param options `--json`, `--documents` and `--domain`.
  * @returns Lines to print.

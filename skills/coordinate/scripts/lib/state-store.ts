@@ -1,5 +1,4 @@
-import { Effect, Option, Schema } from "effect";
-import type { StateBackend } from "./config.ts";
+import { Effect, Schema } from "effect";
 import { Refused } from "./fleet.ts";
 
 /**
@@ -85,78 +84,11 @@ export const isMinimumReaderVersionError = (
   error instanceof BacklogError && typeof error.minimumReaderVersion === "number";
 
 /**
- * The home that holds the shared documents cannot be reached (herdr-doc backend). Every read and
- * write refuses rather than act on a stale copy or queue a write; the CLI exits 2 naming the home.
- */
-export class StoreOffline extends Schema.TaggedError<StoreOffline>()("StoreOffline", {
-  home: Schema.String,
-  message: Schema.String,
-}) {}
-
-/**
- * Whether a failure is an unreachable home.
- * @param error Any failure.
- * @returns True for `StoreOffline`.
- */
-export const isOffline = (error: unknown): error is StoreOffline => error instanceof StoreOffline;
-
-/**
- * Pass an expected read failure through as none, but never an unreachable home: a caller that
- * treats a missing or unreadable document as absent must still refuse when it cannot know.
- * @param effect A read.
- * @returns Its value as an option; `StoreOffline` still fails.
- */
-export const optionUnlessOffline = <A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<Option.Option<A>, Extract<E, StoreOffline>, R> =>
-  effect.pipe(
-    Effect.map(Option.some),
-    Effect.catch((error) =>
-      isOffline(error)
-        ? Effect.fail(error as Extract<E, StoreOffline>)
-        : Effect.succeed(Option.none<A>()),
-    ),
-  );
-
-/**
  * A capacity claim is held by another live retry, or could not be taken.
  */
 export class ClaimBusy extends Schema.TaggedError<ClaimBusy>()("ClaimBusy", {
   message: Schema.String,
 }) {}
-
-/**
- * Who holds a capacity claim: the host and pid of the retry that took it, and when the claim
- * lapses for readers on other hosts (undefined when the backend sets no expiry).
- */
-export type ClaimOwner = { host: string; pid: number; expires: number | undefined };
-
-const ownerIsLive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
-/**
- * Whether a capacity claim is still held, the one rule both backends' `claim` and `heldClaims`
- * use. On this host the owner's pid says whether its retry still runs. From another host only an
- * expiry can: the claim is held until it passes, and a claim with none is held only when
- * `foreignWithoutExpiry` says so (files: true, since its claims never expire; herdr-doc: false, so
- * a retry that died on another machine never blocks the slot for good).
- * @param owner The claim's owner.
- * @param here This host, the time now, and what a foreign claim without an expiry means.
- * @returns True while the claim is held.
- */
-export const claimHeld = (
-  owner: ClaimOwner,
-  here: { host: string; now: number; foreignWithoutExpiry: boolean },
-): boolean => {
-  if (owner.host === here.host) return ownerIsLive(owner.pid);
-  return owner.expires === undefined ? here.foreignWithoutExpiry : here.now < owner.expires;
-};
 
 /**
  * A held capacity claim, returned to `release`.
@@ -168,47 +100,34 @@ export type StoreClaim = { readonly location: string; readonly token: string };
  * needs for the keys it was given.
  */
 export type StoreSession = {
-  read: (key: StateKey) => Effect.Effect<Stored, StoreUnreadable | StoreOffline>;
+  read: (key: StateKey) => Effect.Effect<Stored, StoreUnreadable>;
   write: (
     key: StateKey,
     value: unknown,
     expected: Version,
-  ) => Effect.Effect<Version, StoreConflict | BacklogError | StoreOffline>;
+  ) => Effect.Effect<Version, StoreConflict | BacklogError>;
 };
 
 /**
  * Where coordinate keeps its shared documents: domain backlogs, the harness policy, capacity
  * queues and their claims, ended records, session state and the wiki lint clock. Archives and
  * per-machine watcher snapshots and pids are not documents and stay outside it.
- *
- * A backend with a home (herdr-doc) fails with `StoreOffline` when the home is unreachable.
  * Coordinator leases are fields of the backlog document written with `runCommand`.
  */
 export type StateStore = {
   /**
-   * Which backend this is.
-   */
-  readonly backend: StateBackend;
-  /**
-   * A human-readable location for messages: the file path, or the document's address.
+   * A human-readable file path for messages.
    */
   location: (key: StateKey) => string;
   /**
-   * Why this backend cannot hold a document at all (herdr-doc: its name would pass Herdr's
-   * limit), or undefined. Commands that create a document refuse with it.
-   */
-  refusal: (key: StateKey) => string | undefined;
-  /**
    * Read a document with its version.
    */
-  read: (key: StateKey) => Effect.Effect<Stored, StoreUnreadable | StoreOffline>;
+  read: (key: StateKey) => Effect.Effect<Stored, StoreUnreadable>;
   /**
-   * Read several documents at once (herdr-doc: one round trip). Each entry is what `read` would
-   * give for that key, or its `StoreUnreadable`; an unreachable home fails the whole read.
+   * Read several documents at once. Each entry is what `read` would give for that key, or its
+   * `StoreUnreadable`.
    */
-  readMany: (
-    keys: readonly StateKey[],
-  ) => Effect.Effect<Array<Stored | StoreUnreadable>, StoreOffline>;
+  readMany: (keys: readonly StateKey[]) => Effect.Effect<Array<Stored | StoreUnreadable>>;
   /**
    * Write a document only when its version is still `expected`; null deletes it. Fails with
    * `StoreConflict` when the document changed since that version.
@@ -217,42 +136,23 @@ export type StateStore = {
     key: StateKey,
     value: unknown,
     expected: Version,
-  ) => Effect.Effect<Version, StoreConflict | BacklogError | StoreOffline>;
+  ) => Effect.Effect<Version, StoreConflict | BacklogError>;
   /**
    * The names of every present document of a kind (domains, or ended sessions), in the
    * backend's stable order.
    */
-  list: (kind: ListedKind) => Effect.Effect<readonly string[], StoreUnreadable | StoreOffline>;
+  list: (kind: ListedKind) => Effect.Effect<readonly string[], StoreUnreadable>;
   /**
-   * Append lines to a domain's archive of closed records. Archives are append-only files that
-   * outgrow any document, so they stay files on the machine that holds the state (herdr-doc: the
-   * home).
+   * Append lines to a domain's archive of closed records.
    */
-  appendArchive: (
-    domain: string,
-    lines: readonly string[],
-  ) => Effect.Effect<void, BacklogError | StoreOffline>;
+  appendArchive: (domain: string, lines: readonly string[]) => Effect.Effect<void, BacklogError>;
   /**
-   * Whether the archives are files on this machine (files: always; herdr-doc: on the home only).
+   * A domain's whole archive, or undefined when it has none.
    */
-  archivesHere: Effect.Effect<boolean, StoreOffline>;
+  readArchive: (domain: string) => Effect.Effect<string | undefined, BacklogError>;
   /**
-   * A domain's whole archive, or undefined when it has none (herdr-doc: read on the home).
-   */
-  readArchive: (domain: string) => Effect.Effect<string | undefined, BacklogError | StoreOffline>;
-  /**
-   * Call `onChange` whenever one of `keys` may have changed, without waiting for a poll, or give
-   * undefined when this backend cannot (files; herdr-doc with the home on another machine, since
-   * Herdr subscriptions reach only this core). Readers still poll; a notice only wakes them early.
-   */
-  follow?: (
-    keys: readonly StateKey[],
-    onChange: () => void,
-  ) => Effect.Effect<{ close: () => void } | undefined>;
-  /**
-   * Run `use` with exclusive access to `keys` where the backend needs it (files: today's lock
-   * directories, taken in name order; a version-checked backend runs it as is). Writes inside go
-   * through the session `use` receives.
+   * Run `use` with exclusive access to `keys`. Writes inside go through the session `use`
+   * receives.
    */
   exclusive: <A, E, R>(
     keys: readonly StateKey[],
@@ -261,18 +161,15 @@ export type StateStore = {
   /**
    * Claim one queued capacity slot for a retry, refusing while another live retry holds it.
    */
-  claim: (domain: string, item: string) => Effect.Effect<StoreClaim, ClaimBusy | StoreOffline>;
+  claim: (domain: string, item: string) => Effect.Effect<StoreClaim, ClaimBusy>;
   /**
    * Release a claim; one replaced or removed meanwhile is left to its new owner.
    */
   release: (claim: StoreClaim) => Effect.Effect<void>;
   /**
-   * The locations of the capacity claims still held, by the same rule `claim` refuses on (files:
-   * all but one whose owner died on this host; herdr-doc also lets an expired claim from another
-   * host go). herdr-doc reads the claims of `domains`; files reads every claim, since a claim
-   * file's name does not split back into its domain.
+   * The locations of the capacity claims still held, by the same rule `claim` refuses on.
    */
-  heldClaims: (domains: readonly string[]) => Effect.Effect<readonly string[], StoreOffline>;
+  heldClaims: (domains: readonly string[]) => Effect.Effect<readonly string[]>;
 };
 
 /**
@@ -304,7 +201,7 @@ export const runCommand = <A, E, R>(
   key: StateKey,
   command: (current: Stored) => Effect.Effect<CommandStep<A>, E, R>,
   options: { also?: readonly StateKey[]; replaceUnreadable?: boolean } = {},
-): Effect.Effect<A, E | Refused | StoreUnreadable | BacklogError | StoreOffline, R> =>
+): Effect.Effect<A, E | Refused | StoreUnreadable | BacklogError, R> =>
   store.exclusive([key, ...(options.also ?? [])], (session) =>
     runInSession(store, session, key, command, options),
   );
@@ -327,7 +224,7 @@ export const runInSession = <A, E, R>(
   key: StateKey,
   command: (current: Stored) => Effect.Effect<CommandStep<A>, E, R>,
   options: { replaceUnreadable?: boolean } = {},
-): Effect.Effect<A, E | Refused | StoreUnreadable | BacklogError | StoreOffline, R> => {
+): Effect.Effect<A, E | Refused | StoreUnreadable | BacklogError, R> => {
   const read = options.replaceUnreadable
     ? session
         .read(key)
@@ -341,7 +238,7 @@ export const runInSession = <A, E, R>(
     : session.read(key);
   const attempt = (
     left: number,
-  ): Effect.Effect<A, E | Refused | StoreUnreadable | BacklogError | StoreOffline, R> =>
+  ): Effect.Effect<A, E | Refused | StoreUnreadable | BacklogError, R> =>
     Effect.gen(function* () {
       const current = yield* read;
       const step = yield* command(current);

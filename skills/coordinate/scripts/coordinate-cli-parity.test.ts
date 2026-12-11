@@ -1,21 +1,13 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { cli } from "./lib/cli-fixture.ts";
-import {
-  asFileAddresses,
-  cliEnv,
-  COORDINATOR,
-  eachBackend,
-  outsideGitDir,
-  removeAfterAll,
-  tempDir,
-} from "./lib/fixture.ts";
+import { cliEnv, COORDINATOR, outsideGitDir, removeAfterAll, tempDir } from "./lib/fixture.ts";
 
 const made = removeAfterAll();
 
-eachBackend("coordinate CLI parity", () => {
+describe("coordinate CLI parity", () => {
   it.effect("records representative invocations across every command", () =>
     Effect.gen(function* () {
       // Outside Git wherever TMPDIR sits: the parity record expects "<state> is not a Git checkout".
@@ -280,11 +272,11 @@ eachBackend("coordinate CLI parity", () => {
 
       const observed = results.map(({ exit, stdout, stderr }) => ({
         exit,
-        stdout: asFileAddresses(stdout, state)
+        stdout: stdout
           .replaceAll(state, "<state>")
           .replaceAll(/"expiry": "[^"]+"/g, '"expiry": "<time>"')
           .replaceAll("\n", "\\n"),
-        stderr: asFileAddresses(stderr, state).replaceAll(state, "<state>").replaceAll("\n", "\\n"),
+        stderr: stderr.replaceAll(state, "<state>").replaceAll("\n", "\\n"),
       }));
       expect(observed).toEqual([
         {
@@ -518,10 +510,6 @@ it.effect("prints help for every command", () =>
         ["repo", "branches", "--list", "--base"],
       ],
       [["sweep", "prune-ended"], ["delete ended-delegate records"]],
-      [
-        ["state", "migrate"],
-        ["--to", "herdr-doc", "files-backup", "config is not edited"],
-      ],
     ];
     for (const [path, markers] of helpCases) {
       const args = [...path, "--help"];

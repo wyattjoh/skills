@@ -6,10 +6,8 @@ import { createDocument } from "./backlog-doc.ts";
 import { emptyBacklog } from "./backlog-store/ops.ts";
 import { resolveConfig } from "./config.ts";
 import { withProc, tempDir } from "./fixture.ts";
-import { fakeDocCores, memoryDocTransport } from "./herdr-docs-fake.ts";
 import { domainLeases, releaseLease, renewWatchedLease, takeLease } from "./lease.ts";
 import { FAKE_CORE, fakeProc, ok } from "./proc.ts";
-import { herdrStore } from "./state-herdr.ts";
 import { stateStore } from "./state.ts";
 import { keys, runCommand } from "./state-store.ts";
 
@@ -132,26 +130,13 @@ describe("releaseLease", () => {
   );
 });
 
-const noRemote = () => Effect.die(new Error("no archive in this test"));
-
 describe("domainLeases", () => {
   it.effect(
-    "lists every domain's lease on the home, naming each coordinator as the reader's machine does",
+    "lists every domain's lease, naming each coordinator as the reader's machine does",
     () =>
       Effect.gen(function* () {
         // The manager runs on fake-remote; the home is homebase; coordinators run on three machines.
-        const cores = fakeDocCores("fake-remote", { homebase: "up" });
-        const stateDir = tempDir("coordinate-leases-");
-        made.push(stateDir);
-        const store = herdrStore({
-          home: "homebase",
-          prefix: "ct.",
-          appendRemote: noRemote,
-          readRemote: noRemote,
-          transport: memoryDocTransport(cores),
-          self: Effect.succeed("fake-remote"),
-          stateDir,
-        });
+        const store = stateStore(tempDir("coordinate-leases-"));
         const seed = (domain: string) =>
           runCommand(store, keys.backlog(domain), () =>
             Effect.succeed({

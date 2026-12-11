@@ -219,13 +219,12 @@ const dropLock = async (lock: Lock): Promise<void> => {
  * within the next pass interval. A domain whose files cannot be read adds nothing.
  */
 const othersDue = async (
-  config: Pick<Config, "forges" | "stateDir" | "stateBackend">,
+  config: Pick<Config, "forges" | "stateDir">,
   domain: string,
   host: string,
   now: number,
   passMs: number,
 ): Promise<PrRef[]> => {
-  if (config.stateBackend !== "files") return [];
   const found: PrRef[] = [];
   const names = await readdir(join(config.stateDir, "backlogs")).catch((): string[] => []);
   for (const name of names) {
@@ -296,8 +295,8 @@ export type ShareOptions = {
  * One shared read for a forge pass, as `readPassBatch`, but watchers of different domains on this
  * machine share it through a lock-guarded cache under the state dir. Per host: use the cached
  * entries when they are younger than the pass interval and cover every due PR; otherwise take
- * the host's lock, batch the union of the due PRs of this domain and (on the files backend) the
- * other domains, and cache the result with a timestamp. The wait for the lock is short; on any
+ * the host's lock, batch the due PRs of this and the other local domains, and cache the result
+ * with a timestamp. The wait for the lock is short; on any
  * cache or lock failure the watcher batches its own PRs, as without sharing.
  * @param config Config.
  * @param subscriptions This watcher's due subscriptions.
@@ -306,7 +305,7 @@ export type ShareOptions = {
  * @returns The pass's batch, covering every PR asked for.
  */
 export const readSharedPassBatch = Effect.fn("readSharedPassBatch")(function* (
-  config: Pick<Config, "forges" | "stateDir" | "stateBackend">,
+  config: Pick<Config, "forges" | "stateDir">,
   subscriptions: readonly { pr: string }[],
   now: number,
   share: ShareOptions,

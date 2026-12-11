@@ -21,7 +21,7 @@ import {
 } from "./backlog-store/schema.ts";
 import { cli } from "./cli-fixture.ts";
 import { resolveConfig } from "./config.ts";
-import { cliEnv, cliState, eachBackend, readState, withProc, tempDir, inEnv } from "./fixture.ts";
+import { cliEnv, cliState, readState, withProc, tempDir, inEnv } from "./fixture.ts";
 import { start } from "./lifecycle.ts";
 import { fakeProc, ok, type RunOutput } from "./proc.ts";
 import { keys } from "./state-store.ts";
@@ -382,7 +382,7 @@ afterAll(() => {
   for (const made of dirs) rmSync(made, { recursive: true, force: true });
 });
 
-eachBackend("coordinate item update --blocked-by", () => {
+describe("coordinate item update --blocked-by", () => {
   it.effect("checks refs across backlogs and shows blockers in both", () =>
     Effect.gen(function* () {
       const state = tempDir();
@@ -446,7 +446,7 @@ const quietHc = (argv: readonly string[]): RunOutput => {
 };
 const alive = ["alive: no events in 0m; re-arm the watcher"];
 
-eachBackend("watch unblocked events across domains", () => {
+describe("watch unblocked events across domains", () => {
   it.live("fires once when a blocker in another domain closes, done or dismissed", () =>
     Effect.gen(function* () {
       const state = tempDir();

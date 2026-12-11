@@ -23,7 +23,7 @@ const takeoverHint = (domain: string) =>
 const liveCoordinators = (domain: string) =>
   Effect.map(coordinators(domain), (terminals) => terminals.filter((terminal) => terminal.live));
 
-/** Serialize coordinator lifecycle writes, including watcher launch, on either state backend. */
+/** Serialize coordinator lifecycle writes, including watcher launch. */
 export const withCoordinatorClaim = <A, E, R>(
   config: Config,
   domain: string,
@@ -60,8 +60,6 @@ export const startOwner = Effect.fn("startOwner")(function* (
 ) {
   const machine = yield* localMachine();
   const store = stateStore(config.stateDir);
-  const unsupported = store.refusal(keys.backlog(domain));
-  if (unsupported !== undefined) return yield* refused(unsupported);
   const held = yield* verifiedLease(store, domain);
   const abandoned =
     held !== undefined &&

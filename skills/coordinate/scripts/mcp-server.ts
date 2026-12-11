@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Effect } from "effect";
 import { z } from "zod";
 import {
   askPrompt,
@@ -38,9 +38,7 @@ import { domainStatusValue } from "./lib/status.ts";
 import { renameCoordinatorTab } from "./lib/tab-title.ts";
 import { updateWaitingIndicatorBestEffort } from "./lib/waiting-indicator.ts";
 import { envProvider, terminalId } from "./lib/cli-runtime.ts";
-import { HerdrDocs } from "./lib/herdr-docs.ts";
 import { Proc } from "./lib/proc.ts";
-import { useStateBackend } from "./lib/state.ts";
 import { COORDINATE_VERSION } from "./lib/version.ts";
 import { citedPage } from "./lib/wiki.ts";
 
@@ -263,30 +261,27 @@ const jsonResult = (value: JsonObject) => ({
 });
 
 /**
- * What a tool call's operation runs with: its environment (Config), `Proc` and `HerdrDocs`.
+ * What a tool call's operation runs with: its environment (Config) and `Proc`.
  */
-export type McpRuntime = <A, E>(
-  effect: Effect.Effect<A, E, Proc | HerdrDocs>,
-) => Effect.Effect<A, E>;
+export type McpRuntime = <A, E>(effect: Effect.Effect<A, E, Proc>) => Effect.Effect<A, E>;
 
 // Config reads the server's environment as it is at each call, keeping empty values.
 const processRuntime: McpRuntime = (effect) =>
   Effect.suspend(() =>
     effect.pipe(
-      Effect.provide(HerdrDocs.layer.pipe(Layer.provideMerge(Proc.layer))),
+      Effect.provide(Proc.layer),
       Effect.provideService(ConfigProvider.ConfigProvider, envProvider({ ...process.env })),
     ),
   );
 
 const run = <A, E>(
   runtime: McpRuntime,
-  operation: (config: Config) => Effect.Effect<A, E, Proc | HerdrDocs>,
+  operation: (config: Config) => Effect.Effect<A, E, Proc>,
 ): Promise<A> =>
   Effect.runPromise(
     runtime(
       Effect.gen(function* () {
         const config = yield* loadConfig();
-        yield* useStateBackend(config);
         return yield* operation(config);
       }),
     ),
@@ -299,13 +294,12 @@ const none = (list: readonly unknown[] | undefined): boolean =>
 
 /**
  * The coordinate MCP server, its tools not yet connected to a transport.
- * @param runtime What each tool call runs with: the process environment and real `Proc` and
- * `HerdrDocs` by default.
+ * @param runtime What each tool call runs with: the process environment and real `Proc` by default.
  * @returns The server.
  */
 export const createCoordinateMcpServer = (runtime: McpRuntime = processRuntime): McpServer => {
   const runValue = (
-    operation: (config: Config) => Effect.Effect<JsonObject, unknown, Proc | HerdrDocs>,
+    operation: (config: Config) => Effect.Effect<JsonObject, unknown, Proc>,
   ): Promise<JsonObject> => run(runtime, operation);
   const server = new McpServer({ name: "coordinate", version: COORDINATE_VERSION });
   const read = { readOnlyHint: true, openWorldHint: false };

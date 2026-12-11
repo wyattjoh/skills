@@ -6,7 +6,6 @@ import { cli } from "./lib/cli-fixture.ts";
 import {
   cliEnv,
   COORDINATOR,
-  eachBackend,
   readState,
   removeAfterAll,
   tempDir,
@@ -60,7 +59,7 @@ describe("coordinate CLI harness model discovery", () => {
   );
 });
 
-eachBackend("coordinate CLI harness policy", () => {
+describe("coordinate CLI harness policy", () => {
   it.effect("accepts an omitted harness flag and refuses when legacy state has no default", () =>
     Effect.gen(function* () {
       const state = tempDir("coordinate-harness-cli-");
@@ -216,7 +215,7 @@ describe("coordinate CLI delegate help", () => {
   );
 });
 
-eachBackend("coordinate CLI harness policy", () => {
+describe("coordinate CLI harness policy", () => {
   it.effect(
     "shows legacy state, uses revision checks, replaces domain policy, and resets to inheritance",
     () =>
@@ -431,7 +430,7 @@ const stamped = (verdict: { at: string } | null): unknown =>
     ? null
     : { ...verdict, at: /^\d{4}-\d\d-\d\dT/.test(verdict.at) ? "<iso>" : verdict.at };
 
-eachBackend("coordinate CLI verify verdicts and resume counts", () => {
+describe("coordinate CLI verify verdicts and resume counts", () => {
   it.effect(
     "records a problem verdict for an ended delegate in its ended record and status --json",
     () =>

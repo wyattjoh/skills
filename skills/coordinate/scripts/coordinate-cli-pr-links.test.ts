@@ -1,10 +1,7 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { FAKE_CORE } from "./lib/proc.ts";
 import { cli, stubProcWith } from "./lib/cli-fixture.ts";
-import { cliEnv, COORDINATOR, eachBackend, removeAfterAll, tempDir } from "./lib/fixture.ts";
+import { cliEnv, COORDINATOR, removeAfterAll, tempDir } from "./lib/fixture.ts";
 
 const made = removeAfterAll();
 const URL = "https://github.com/a/b/pull/7";
@@ -13,9 +10,6 @@ const setup = (prefix: string) => {
   const state = tempDir(prefix);
   made.push(state);
   const env = cliEnv(state, COORDINATOR);
-  const configPath = join(state, "config.json");
-  const config = JSON.parse(readFileSync(configPath, "utf8"));
-  writeFileSync(configPath, JSON.stringify({ ...config, state_home: FAKE_CORE }));
   const forge = { fail: false, calls: 0 };
   const proc = stubProcWith(env, (argv) => {
     if (argv[0] !== "gh") return undefined;
@@ -49,7 +43,7 @@ const setup = (prefix: string) => {
   return { run, forge, subscribed, prsOf };
 };
 
-eachBackend("item PR links", () => {
+describe("item PR links", () => {
   it.effect("subscribes on link, unsubscribes on close, and subscribes again on reopen", () =>
     Effect.gen(function* () {
       const { run, subscribed, prsOf } = setup("coordinate-pr-links-");

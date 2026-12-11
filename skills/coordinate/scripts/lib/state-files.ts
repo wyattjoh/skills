@@ -19,7 +19,6 @@ import { archivePath, backlogsDir, documentPath } from "./backlog-store/paths.ts
 import {
   BacklogError,
   ClaimBusy,
-  claimHeld,
   type ListedKind,
   type StateKey,
   type StateStore,
@@ -276,12 +275,16 @@ const failure = (path: string) => (cause: unknown) =>
 const claimPath = (stateDir: string, domain: string, item: string): string =>
   join(stateDir, "capacity", "claims", `${domain}-${item}.lock`);
 
-// Files claims carry no expiry, so a claim from another host stays held.
-const isHeld = (host: string, pid: number): boolean =>
-  claimHeld(
-    { host, pid, expires: undefined },
-    { host: hostname(), now: Date.now(), foreignWithoutExpiry: true },
-  );
+// A claim from another host stays held: we cannot check that host's PID.
+const isHeld = (host: string, pid: number): boolean => {
+  if (host !== hostname()) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return hasCode(error, "EPERM");
+  }
+};
 
 const acquireClaim = async (path: string): Promise<StoreClaim> => {
   await mkdir(join(path, ".."), { recursive: true });
@@ -516,9 +519,7 @@ export const filesStore = (stateDir: string): StateStore => {
     exclusive([key], () => writeHeld(key, value, expected));
 
   return {
-    backend: "files",
     location,
-    refusal: () => undefined,
     read,
     readMany: (wanted) =>
       Effect.forEach(wanted, (key) =>
@@ -526,7 +527,6 @@ export const filesStore = (stateDir: string): StateStore => {
       ),
     write,
     appendArchive: (domain, lines) => appendArchiveFile(archivePath(stateDir, domain), lines),
-    archivesHere: Effect.succeed(true),
     readArchive: (domain) => readArchiveFile(archivePath(stateDir, domain)),
     list: (kind) =>
       Effect.promise(async () =>

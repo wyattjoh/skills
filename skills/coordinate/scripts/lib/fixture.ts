@@ -6,17 +6,15 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe } from "vitest";
+import { afterAll } from "vitest";
 import { ConfigProvider, Effect, Layer } from "effect";
 import { envProvider } from "./cli-runtime.ts";
 import { spawnGit } from "./git-env.ts";
-import type { StateBackend } from "./config.ts";
-import { type FakeDocCores, fakeDocCores, fileDocTransport } from "./herdr-docs-fake.ts";
+
 import {
   coreStatus,
   FAKE_CORE,
@@ -26,15 +24,8 @@ import {
   realProc,
   type RunOutput,
 } from "./proc.ts";
-import { registerStateStore } from "./state.ts";
 import { filesPath } from "./state-files.ts";
-import { documentAddress, herdrStore, PRODUCTION_PREFIX } from "./state-herdr.ts";
 import type { StateKey } from "./state-store.ts";
-
-/**
- * The home machine `cliEnv` names for the herdr-doc backend.
- */
-export const FAKE_HOME = "homebase";
 
 // Dirs to remove when this process exits, for runs without the root vitest setup file.
 const exitDirs: string[] = [];
@@ -113,15 +104,13 @@ export type CliResult = {
 };
 
 /**
- * A sandboxed CLI on one backend: the state dir, its environment, a runner, and (herdr-doc) the fake
- * cores file.
+ * A sandboxed CLI: the state dir, its environment, a runner, extra terminals and lists.
  * @param made The calling test file's `removeAfterAll` list, which gets each state dir.
- * @returns A sandbox factory taking the backend, a temp dir prefix, extra terminals and lists.
+ * @returns A sandbox factory taking a temp dir prefix, extra terminals and lists.
  */
-export const backendSandbox =
+export const cliSandbox =
   (made: string[]) =>
   (
-    backend: StateBackend,
     prefix: string,
     terminals: Record<string, unknown> = {},
     lists: Record<string, unknown[]> = {},
@@ -146,7 +135,6 @@ export const backendSandbox =
         ...terminals,
       },
       lists,
-      backend,
     );
     const outside = { ...env };
     delete outside.HC_TERMINAL_ID;
@@ -164,16 +152,9 @@ export const backendSandbox =
         stderr: done.stderr.toString(),
       };
     };
-    const coresFile = join(state, "herdr-docs.json");
-    const cores = (): FakeDocCores => JSON.parse(readFileSync(coresFile, "utf8")) as FakeDocCores;
-    const setCores = (change: (cores: FakeDocCores) => void) => {
-      const next = cores();
-      change(next);
-      writeFileSync(coresFile, JSON.stringify(next));
-    };
     const startOtherDomain = (domain: "web" | "ops") =>
       run(["start", domain], { ...env, HC_TERMINAL_ID: `t-${domain}` });
-    return { state, env, run, outside, cores, setCores, startOtherDomain };
+    return { state, env, run, outside, startOtherDomain };
   };
 
 /**
@@ -336,233 +317,52 @@ export const hostRun = (argv: readonly string[]): RunOutput => {
 };
 
 /**
- * Both state backends, in the order `eachBackend` runs them.
- */
-export const BACKENDS: readonly StateBackend[] = ["files", "herdr-doc"];
-
-let backendInUse: StateBackend | undefined;
-
-/**
- * Run a describe block once per backend (named `<name> on <backend>`): inside it, `cliEnv` and
- * `cliState` default to that backend, so the same CLI tests cover files and herdr-doc.
- * @param name Block name.
- * @param body The block's tests, given the backend.
- */
-export const eachBackend = (name: string, body: (backend: StateBackend) => void): void =>
-  describe.each([...BACKENDS])(`${name} on %s`, (backend) => {
-    beforeAll(() => {
-      backendInUse = backend;
-    });
-    afterAll(() => {
-      backendInUse = undefined;
-    });
-    body(backend);
-  });
-
-/**
- * The backend `cliEnv` uses by default: the one `eachBackend` runs, else files.
- * @returns The backend.
- */
-export const testBackend = (): StateBackend => backendInUse ?? "files";
-
-const noRemote = () => Effect.succeed(undefined);
-
-/**
- * Point `state` at a backend: write the config file the CLI reads, and on herdr-doc the fake
- * cores (kept when present) and a coordinate skill link, and register an in-process herdr-doc
- * store over those cores (on `home`, as this core `FAKE_CORE`), so seeds and reads made through
- * lib functions or `readState` see the documents the spawned CLI sees. Archives on another home
- * are dropped and read as absent, as the `hc` stub does. `cliEnv` calls this; call it first when
- * a test seeds state before building the environment.
+ * Point `state` at its files-backed config before tests seed state.
  * @param state State dir.
- * @param stateBackend Which backend the config selects.
- * @param home The herdr-doc home: `FAKE_HOME` (another machine), or `FAKE_CORE` for this one.
  */
-export const cliState = (
-  state: string,
-  stateBackend: StateBackend = testBackend(),
-  home: string = FAKE_HOME,
-): void => {
-  const configFile = join(state, "config.json");
-  const docs = join(state, "herdr-docs.json");
+export const cliState = (state: string): void => {
   writeFileSync(
-    configFile,
-    JSON.stringify({
-      state_dir: state,
-      backlog_dir: join(state, "md"),
-      ...(stateBackend === "herdr-doc" ? { state_backend: "herdr-doc", state_home: home } : {}),
-    }),
-  );
-  if (stateBackend !== "herdr-doc") return;
-  // A coordinator machine on the herdr-doc backend needs a coordinate skill link (preflight).
-  const skillLink = join(state, "home", ".claude", "skills", "coordinate");
-  if (!existsSync(skillLink)) {
-    mkdirSync(join(skillLink, ".."), { recursive: true });
-    symlinkSync(join(import.meta.dirname, "..", ".."), skillLink);
-  }
-  // Kept across calls: a test may build the environment again for each command.
-  if (!existsSync(docs))
-    writeFileSync(
-      docs,
-      JSON.stringify(fakeDocCores(FAKE_CORE, { [FAKE_HOME]: "up", "fake-remote": "up" })),
-    );
-  registerStateStore(
-    state,
-    herdrStore({
-      home,
-      prefix: PRODUCTION_PREFIX,
-      transport: fileDocTransport(docs),
-      self: Effect.succeed(FAKE_CORE),
-      stateDir: state,
-      appendRemote: () => Effect.void,
-      readRemote: noRemote,
-    }),
+    join(state, "config.json"),
+    JSON.stringify({ state_dir: state, backlog_dir: join(state, "md") }),
   );
 };
-
-type CliConfigFile = { state_backend?: string; state_home?: string; state_prefix?: string };
-
-// Where a key of `state` is kept: a file, or a document (and field) in the fake cores file.
-type Slot =
-  | { kind: "file"; file: string }
-  | { kind: "doc"; cores: string; home: string; name: string; field: string | undefined };
-
-const slotOf = (state: string, key: StateKey): Slot => {
-  const config = JSON.parse(readFileSync(join(state, "config.json"), "utf8")) as CliConfigFile;
-  const address =
-    config.state_backend === "herdr-doc"
-      ? documentAddress(config.state_prefix ?? PRODUCTION_PREFIX, key)
-      : undefined;
-  if (address === undefined) return { kind: "file", file: filesPath(state, key) };
-  return {
-    kind: "doc",
-    cores: join(state, "herdr-docs.json"),
-    home: config.state_home ?? FAKE_HOME,
-    name: address.name,
-    field: address.field,
-  };
-};
-
-const readCores = (path: string): FakeDocCores =>
-  JSON.parse(readFileSync(path, "utf8")) as FakeDocCores;
 
 /**
- * One shared document's value (null when absent), read straight from where `state`'s backend
- * keeps it: its file, or its document in the fake cores. Read between CLI runs.
- * @param state State dir (after `cliState` or `cliEnv`).
- * @param key Document.
- * @returns The value.
+ * Read one state record from the files-backed fixture.
+ * @param state State dir.
+ * @param key State record.
+ * @returns Parsed record, or null when absent.
  */
 export const readState = (state: string, key: StateKey): any => {
-  const slot = slotOf(state, key);
-  if (slot.kind === "file")
-    return existsSync(slot.file) ? JSON.parse(readFileSync(slot.file, "utf8")) : null;
-  const value = readCores(slot.cores).docs[slot.home]?.[slot.name]?.value ?? null;
-  if (slot.field === undefined) return value;
-  return (value as { records?: Record<string, unknown> } | null)?.records?.[slot.field] ?? null;
+  const path = filesPath(state, key);
+  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 };
 
 /**
- * Everything that marks a change to one shared document: its file's bytes, or its document's
- * value and version. Equal snapshots mean nothing wrote it.
- * @param state State dir (after `cliState` or `cliEnv`).
- * @param key Document.
- * @returns The snapshot.
+ * Capture the bytes of a state record, or an empty string when absent.
+ * @param state State dir.
+ * @param key State record.
+ * @returns File bytes.
  */
 export const stateSnapshot = (state: string, key: StateKey): string => {
-  const slot = slotOf(state, key);
-  if (slot.kind === "file") return existsSync(slot.file) ? readFileSync(slot.file, "utf8") : "";
-  return JSON.stringify(readCores(slot.cores).docs[slot.home]?.[slot.name] ?? null);
+  const path = filesPath(state, key);
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
 };
 
 /**
- * Write a shared document behind the CLI's back, as another machine or a hand edit would: its file,
- * or its document in the fake cores with the version moved on. null deletes it. Write between CLI
- * runs.
- * @param state State dir (after `cliState` or `cliEnv`).
- * @param key Document.
- * @param value The new value.
+ * Write or remove a state record in the files-backed fixture.
+ * @param state State dir.
+ * @param key State record.
+ * @param value New value, or null to remove it.
  */
 export const writeState = (state: string, key: StateKey, value: unknown): void => {
-  const slot = slotOf(state, key);
-  if (slot.kind === "file") {
-    if (value === null) rmSync(slot.file, { force: true });
-    else {
-      mkdirSync(join(slot.file, ".."), { recursive: true });
-      writeFileSync(slot.file, JSON.stringify(value));
-    }
+  const path = filesPath(state, key);
+  if (value === null) {
+    rmSync(path, { force: true });
     return;
   }
-  const cores = readCores(slot.cores);
-  const docs = (cores.docs[slot.home] ??= {});
-  const current = docs[slot.name] ?? { value: null, version: 0 };
-  const next =
-    slot.field === undefined
-      ? value
-      : {
-          records: {
-            ...(current.value as { records?: Record<string, unknown> } | null)?.records,
-            [slot.field]: value,
-          },
-        };
-  docs[slot.name] = { value: next, version: current.version + 1 };
-  writeFileSync(slot.cores, JSON.stringify(cores));
-};
-
-/**
- * Text with herdr-doc addresses on `FAKE_HOME` written as the files under `state` they stand
- * for, so one expected output fits both backends.
- * @param text CLI output.
- * @param state State dir.
- * @returns The text.
- */
-export const asFileAddresses = (text: string, state: string): string =>
-  text
-    .replaceAll(
-      new RegExp(`herdr-doc://${FAKE_HOME}/cs\\.b\\.([a-z0-9._-]+)`, "g"),
-      `${state}/backlogs/$1.json`,
-    )
-    .replaceAll(
-      new RegExp(`herdr-doc://${FAKE_HOME}/cs\\.q\\.([a-z0-9._-]+)`, "g"),
-      `${state}/capacity/$1.json`,
-    )
-    .replaceAll(
-      new RegExp(`herdr-doc://${FAKE_HOME}/cs\\.ended\\.\\d+#([A-Za-z0-9._-]+)`, "g"),
-      `${state}/ended/$1.json`,
-    )
-    .replaceAll(`herdr-doc://${FAKE_HOME}/cs.policy`, `${state}/delegate-harness-policy.json`)
-    .replaceAll(new RegExp(`herdr-doc://${FAKE_HOME}(?![/\\w])`, "g"), `${state}/ended`);
-
-let bundledFake: string | undefined;
-
-/**
- * `herdr-docs-fake.ts` bundled into one file, built once per test process. The `hc` stub
- * starts a fresh bun for every `hc connect`, and a CLI command makes many: loading the
- * unbundled module graph (Effect included) cost about 45 ms of each roughly 55 ms spawn, which
- * on a loaded CI runner pushed herdr-doc CLI tests past their timeouts. The bundle loads in
- * about 10 ms and runs the same code.
- * @returns The bundle's path.
- */
-const fakeDocServer = (): string => {
-  if (bundledFake !== undefined) return bundledFake;
-  const dir = tempDir("coordinate-doc-fake-");
-  const outfile = join(dir, "herdr-docs-fake.js");
-  const built = Bun.spawnSync(
-    [
-      process.execPath,
-      "build",
-      join(import.meta.dirname, "herdr-docs-fake.ts"),
-      "--target",
-      "bun",
-      "--minify",
-      "--outfile",
-      outfile,
-    ],
-    { env: process.env, stdout: "pipe", stderr: "pipe" },
-  );
-  if (built.exitCode !== 0) throw new Error(`bundling herdr-docs-fake.ts failed: ${built.stderr}`);
-  bundledFake = outfile;
-  return outfile;
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, JSON.stringify(value));
 };
 
 /**
@@ -571,7 +371,6 @@ const fakeDocServer = (): string => {
  */
 export type StubSpec = {
   bin: string;
-  docs: string;
   labels: Record<string, string>;
   getError: string | undefined;
   terminals: Record<string, unknown>;
@@ -601,19 +400,13 @@ export const stubSpecOf = (env: Record<string, string | undefined>): StubSpec =>
  * The `herdr-app` stub makes space sp9 (tab tab9, shell t6) on `space.new`, lists no spaces, answers
  * anything else with `{}`, and appends its arguments to `<state>/bin/app-calls.log`, so no test
  * reaches the real Herdr app. HOME is `<state>/home`, whose `.local/bin` is not on PATH.
- * With the herdr-doc backend (`stateBackend`, by default the one `eachBackend` runs), the config
- * keeps shared state on `home` (`FAKE_HOME` by default), the stub's `hc connect` answers document
- * calls from fake cores in `<state>/herdr-docs.json` (and `hc file read` finds no file) (this core
- * `FAKE_CORE`, which knows the home and fake-remote, both up), HOME has a Claude Code coordinate skill
- * link to this checkout, and this process reads the same documents (`cliState`). SHELL is a stub
- * login shell that keeps the given PATH.
+ * State is backed by files in the private state directory. SHELL is a stub login shell that keeps
+ * the given PATH.
  * @param state State dir.
  * @param labels The calling terminal's labels.
  * @param getError An error kind for `hc get` to fail with.
  * @param terminals Other terminals `hc get` knows, by address.
  * @param lists Terminals `hc ls` lists, by label filter, checked in order.
- * @param stateBackend Which backend the config selects.
- * @param home The herdr-doc home (`cliState`).
  * @returns The environment.
  */
 export const cliEnv = (
@@ -622,15 +415,12 @@ export const cliEnv = (
   getError: string | undefined = undefined,
   terminals: Record<string, unknown> = {},
   lists: Record<string, unknown[]> = {},
-  stateBackend: StateBackend = testBackend(),
-  home: string = FAKE_HOME,
 ): Record<string, string> => {
-  cliState(state, stateBackend, home);
+  cliState(state);
   const configFile = join(state, "config.json");
-  const docs = join(state, "herdr-docs.json");
   const bin = join(state, "bin");
   mkdirSync(bin, { recursive: true });
-  stubSpecs.set(state, { bin, docs, labels, getError, terminals, lists });
+  stubSpecs.set(state, { bin, labels, getError, terminals, lists });
   const got =
     getError === undefined
       ? `printf '%s' '${JSON.stringify({ address: "t1", state: "live", labels })}'`
@@ -653,7 +443,7 @@ export const cliEnv = (
     join(bin, "hc"),
     `#!/bin/sh\nprintf '%s\\n' "$*" >> '${join(bin, "calls.log")}'\ncase "$1" in\n  get) ${known}${got} ;;\n  ls) ${listed}printf '{"terminals":[]}' ;;\n  run) printf '{"address":"t-watch"}' ;;
   file) [ "$2" = read ] && { printf '{"error":{"kind":"not_found","message":"no such file"}}' >&2; exit 1; }; printf '{}' ;;
-  connect) exec '${process.execPath}' '${fakeDocServer()}' '${docs}' ;;
+  connect) printf '{}' ;;
   server) printf '%s' '${JSON.stringify({ core: { id: "0", name: FAKE_CORE } })}' ;;
   machine) printf '%s' '${JSON.stringify({ machines: [{ name: "fake-remote", state: "connected" }] })}' ;;
   *) printf '{}' ;;\nesac\n`,
@@ -683,8 +473,7 @@ export const cliEnv = (
     `#!/bin/sh\nprintf '%s\\n' "$*" >> '${join(bin, "kill-calls.log")}'\n`,
   );
   chmodSync(join(bin, "kill"), 0o755);
-  // A login shell that keeps the caller's PATH, so the preflight's bun check sees the test's PATH
-  // rather than the host's profile.
+  // A login shell that keeps the caller's PATH instead of reading the host's profile.
   writeFileSync(
     join(bin, "login-shell"),
     `#!/bin/sh\n[ "$1" = -lc ] && shift\nexec /bin/sh -c "$1"\n`,

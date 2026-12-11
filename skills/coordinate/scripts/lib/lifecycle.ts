@@ -29,7 +29,7 @@ import {
 } from "./lease.ts";
 import { startOwner, withCoordinatorClaim } from "./coordinator-owner.ts";
 import { stateStore } from "./state.ts";
-import { keys, optionUnlessOffline } from "./state-store.ts";
+import { keys } from "./state-store.ts";
 import {
   filedUnder,
   idleDelegated,
@@ -82,7 +82,6 @@ import {
   remoteCheckout,
   remoteFolderExists,
   remoteMainCheckout,
-  remoteProc,
   remoteWorktree,
 } from "./remote-launch.ts";
 import { seedRemoteCommits } from "./remote-seed.ts";
@@ -110,7 +109,6 @@ import {
   localMachine,
   machineDelegateBudget,
   machineOfAddress,
-  remoteMachineOf,
 } from "./delegate-capacity.ts";
 import { Proc } from "./proc.ts";
 import {
@@ -1528,67 +1526,13 @@ export const delegate = Effect.fn("delegate")(function* (
 });
 
 /**
- * The home to relay a send through, when this core cannot reach the target's machine itself: on
- * herdr-doc only, off the home, for an address on a machine other than this core and the home is
- * the one route the fleet guarantees (every coordinator machine reaches the home). Undefined means
- * send directly.
- * @param config Config, or undefined for a caller without one (always direct).
- * @param target Name or address.
- * @returns The home's Herdr machine name, or undefined.
- */
-const relayHome = Effect.fn("relayHome")(function* (config: Config | undefined, target: string) {
-  const machine = remoteMachineOf(target);
-  if (config?.stateBackend !== "herdr-doc" || config.stateHome === undefined) return undefined;
-  if (machine === undefined) return undefined;
-  const core = yield* localMachine();
-  const home = canonicalMachine(config.stateHome, core);
-  if (home === core || machine === core) return undefined;
-  const { machines } = yield* hc.listing();
-  const reached = machines.some((known) => known.name === machine && known.state === "connected");
-  return reached ? undefined : home;
-});
-
-/**
- * Send to a terminal on another machine through the home: `hc get` and `hc send` run there by
- * `hc exec --on <home>`, naming the target as the home does (bare on the home itself, else
- * `<machine>/<address>`, which assumes the home names each machine by its own core name).
- * @param home The home's Herdr machine name.
- * @param target `<machine>/<address>`.
- * @param text Message.
- * @returns Lines to print.
- */
-const relayTo = Effect.fn("relayTo")(function* (home: string, target: string, text: string) {
-  const onHome = remoteMachineOf(target) === home ? target.slice(home.length + 1) : target;
-  const there = Effect.provideService(Proc, remoteProc(home, yield* Proc));
-  const terminal = yield* there(hc.get(onHome));
-  if (!terminal || !terminal.live)
-    return yield* new Refused({ message: `no live terminal ${target} (asked through ${home})` });
-  if (terminal.status === "blocked")
-    return yield* new Refused({
-      message: `${target} is blocked on a dialog in "${terminal.labels.where ?? target}"; read it with hc exec --on ${home} -- sh -lc 'hc read ${onHome}'. For a question dialog resolved by the brief, policy or item decisions, use coordinate answer-dialog; permission and folder-trust dialogs are the user's to answer.`,
-    });
-  yield* there(hc.send(onHome, text));
-  return [
-    `sent to ${terminal.name ?? target} (${target} through ${home}, ${terminal.status ?? "no status"})`,
-  ];
-});
-
-/**
  * Send a message to a terminal. Refuses a terminal blocked on a dialog; hc itself waits for a
- * draft. With the herdr-doc backend, off the home, a `<machine>/<address>` this core does not
- * reach is relayed through the home.
+ * draft.
  * @param target Name or address.
  * @param text Message.
- * @param config Config (relaying needs it); omitted, the send is always direct.
  * @returns Lines to print.
  */
-export const sendTo = Effect.fn("sendTo")(function* (
-  target: string,
-  text: string,
-  config?: Config,
-) {
-  const home = yield* relayHome(config, target);
-  if (home !== undefined) return yield* relayTo(home, target, text);
+export const sendTo = Effect.fn("sendTo")(function* (target: string, text: string) {
   const terminal = yield* findTerminal(target);
   if (!terminal || !terminal.live)
     return yield* new Refused({ message: `no live terminal ${target}` });
@@ -1689,7 +1633,7 @@ export const endDelegate = Effect.fn("endDelegate")(function* (
       message: `${target} carries no ${L.session}/${L.domain} label, so it could not be resumed; end it with hc kill if the user agrees`,
     });
   // Before anything ends: find the item left with no live delegate, and refuse a status it cannot take.
-  const read = yield* readDocument(config, domain).pipe(optionUnlessOffline);
+  const read = yield* readDocument(config, domain).pipe(Effect.option);
   const filed = Option.isSome(read) ? filedUnder(read.value.backlog, session) : undefined;
   let orphan: string | undefined;
   if (Option.isSome(read) && filed?.status === "delegated") {
@@ -1861,7 +1805,7 @@ export const resumeDelegate = Effect.fn("resumeDelegate")(function* (
     .toSorted((a, b) => b.record.ended_at.localeCompare(a.record.ended_at))[0];
   if (!found)
     return yield* new Refused({
-      // Where the ended records live: the ended folder, or the home's document store.
+      // Where the ended records live in the state directory.
       message: `no ended record for ${name} in ${dirname(stateStore(config.stateDir).location(keys.ended(name)))}`,
     });
   const { record } = found;

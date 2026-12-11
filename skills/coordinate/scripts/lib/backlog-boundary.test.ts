@@ -20,7 +20,6 @@ import {
   cliEnv,
   cliState,
   commitFile,
-  eachBackend,
   readState,
   failureIn,
   g,
@@ -753,7 +752,7 @@ describe("remote ended records", () => {
   );
 });
 
-eachBackend("coordinate CLI", () => {
+describe("coordinate CLI", () => {
   it.effect("wires policy, Boundary and focus, refusing focus with neither text nor --clear", () =>
     Effect.gen(function* () {
       const { state } = yield* started((made) => cliState(made));

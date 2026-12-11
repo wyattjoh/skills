@@ -217,9 +217,8 @@ export type StoredDomainLease = DomainLease & {
 };
 
 /**
- * Every domain in the store with its coordinator lease, in name order: the fleet's coordinators on
- * every machine, seen from `reader`. A document that cannot be read counts as having no lease; an
- * unreachable home fails (`StoreOffline`).
+ * Every local backlog and its recorded coordinator lease, in name order. An unreadable backlog
+ * counts as having no lease.
  * @param store The store holding the backlogs.
  * @param reader The reading machine's own Herdr core name.
  * @param now Milliseconds since the epoch.
@@ -255,9 +254,8 @@ export const storedDomainLeases = (
   });
 
 /**
- * Every domain in the store with its coordinator lease, in name order: the fleet's coordinators on
- * every machine, seen from `reader`. A document that cannot be read counts as having no lease; an
- * unreachable home fails (`StoreOffline`).
+ * Every local backlog and its recorded coordinator lease, in name order. An unreadable backlog
+ * counts as having no lease.
  * @param store The store holding the backlogs.
  * @param reader The reading machine's own Herdr core name.
  * @param now Milliseconds since the epoch.
@@ -284,8 +282,7 @@ export type WatchedRenewal =
 
 /**
  * A watcher's renewal of its coordinator's lease on this machine, at most once per
- * `LEASE_RENEW_MS`. An unreachable home or a lost race leaves it for the next one, and the outcome
- * says which happened so the watcher can report a lost lease or repeated failures.
+ * `LEASE_RENEW_MS`. The outcome lets the watcher report a lost lease or repeated failures.
  * @param config Config.
  * @param domain Domain.
  * @param owner The coordinator's terminal address on this machine.

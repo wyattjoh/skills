@@ -2,28 +2,10 @@ import { Effect, Option } from "effect";
 import { Command } from "effect/cli";
 import { prList, prRecheck, prSubscribe, prUnsubscribe } from "../lib/backlog-doc.ts";
 import { answerDomain, resolveDomain } from "../lib/fleet.ts";
-import { migrateState } from "../lib/migrate.ts";
 import { listenStatusPath, readListeningIds } from "../lib/pr-listen.ts";
 import { watcherAlive } from "../lib/watch-lock.ts";
 import { latestPrStatuses, readPrCursors } from "../lib/watch.ts";
-import { argument, booleanFlag, choiceFlag, execute, optionalStringFlag } from "./common.ts";
-
-const stateMigrateCommand = Command.make(
-  "migrate",
-  {
-    to: choiceFlag("to", ["herdr-doc", "files"], "where the shared documents go"),
-  },
-  (options) => execute((config) => migrateState(config, options.to), false),
-).pipe(
-  Command.withDescription(
-    "move every backlog, capacity queue, the harness policy and ended records between this machine's files and the home's document store (state_home); run it on the home, refused while any watcher, delegate or queued retry is live; the source files are kept as a read-only files-backup folder, and the config is not edited",
-  ),
-);
-
-export const stateCommand = Command.make("state").pipe(
-  Command.withDescription("move coordinate's shared state between storage backends"),
-  Command.withSubcommands([stateMigrateCommand]),
-);
+import { argument, booleanFlag, execute, optionalStringFlag } from "./common.ts";
 
 const prSubscribeCommand = Command.make(
   "subscribe",

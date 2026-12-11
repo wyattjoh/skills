@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Effect } from "effect";
 import { emptyBacklog } from "./lib/backlog-store/ops.ts";
-import { cli, stubDocs, stubProc } from "./lib/cli-fixture.ts";
+import { cli, stubProc } from "./lib/cli-fixture.ts";
 import { envProvider } from "./lib/cli-runtime.ts";
 import { cliEnv, removeAfterAll, tempDir, writeState } from "./lib/fixture.ts";
 import { keys } from "./lib/state-store.ts";
@@ -47,7 +47,7 @@ const runtimeFor =
   (env: Record<string, string>): McpRuntime =>
   (effect) =>
     effect.pipe(
-      Effect.provide(Layer.merge(stubProc(env), stubDocs(env))),
+      Effect.provide(stubProc(env)),
       Effect.provideService(ConfigProvider.ConfigProvider, envProvider(env)),
     );
 

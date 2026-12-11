@@ -10,7 +10,6 @@ import { endedRecordMachines, remoteMachineOf } from "./delegate-capacity.ts";
 import { currentBranch, defaultBases, mainCheckout } from "./git.ts";
 import { requireBacklog } from "./lifecycle.ts";
 import { readSession, type SessionState } from "./sessions.ts";
-import { optionUnlessOffline } from "./state-store.ts";
 import { branchState, forEachRepo, type RepoPrs, repoPullRequests } from "./prs.ts";
 import { watcherInfo, watcherInfoLine, type WatcherInfo } from "./watch-terminal.ts";
 
@@ -268,7 +267,7 @@ export const domainStatus = Effect.fn("domainStatus")(function* (
   // A remote delegate's folder is a path on its own machine, never one to look up here.
   const machineOf = remoteOf;
   const remoteRecord = yield* endedMachines(ended);
-  const document = yield* readDocument(config, domain).pipe(optionUnlessOffline);
+  const document = yield* readDocument(config, domain).pipe(Effect.option);
   const checkouts = Option.isSome(document)
     ? (document.value.backlog.boundary.checkouts ?? {})
     : {};

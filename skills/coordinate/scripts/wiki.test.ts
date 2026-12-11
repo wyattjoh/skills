@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { cli } from "./lib/cli-fixture.ts";
 import {
   cliEnv,
-  eachBackend,
   FINDING_DETAIL,
   g,
   initRepo,
@@ -164,7 +163,7 @@ const linted = () =>
     return { ...box, repo, root, wiki: yield* appWiki(box) };
   });
 
-eachBackend("coordinate wiki lint", () => {
+describe("coordinate wiki lint", () => {
   it.effect("passes a wiki whose pages are indexed, linked, dated and covered", () =>
     Effect.gen(function* () {
       const { run, wiki, root } = yield* linted();
@@ -288,7 +287,7 @@ eachBackend("coordinate wiki lint", () => {
   );
 });
 
-eachBackend("coordinate wiki lint --mark", () => {
+describe("coordinate wiki lint --mark", () => {
   it.effect("records the last-lint date only when lint passes, for the domain wiki only", () =>
     Effect.gen(function* () {
       const { state, run, wiki } = yield* linted();
@@ -326,7 +325,7 @@ eachBackend("coordinate wiki lint --mark", () => {
   );
 });
 
-eachBackend("coordinate wiki commit", () => {
+describe("coordinate wiki commit", () => {
   it.effect("refuses lint problems in staged pages and commits once those problems are fixed", () =>
     Effect.gen(function* () {
       const { run, wiki, env } = yield* linted();
@@ -527,7 +526,7 @@ const launching = () =>
     return { state, run, wiki, shared, firstMessage };
   });
 
-eachBackend("coordinate delegate WIKI.md", () => {
+describe("coordinate delegate WIKI.md", () => {
   it.effect(
     "lists the domain and shared pages covering a --repo delegate's repo beside its brief",
     () =>
@@ -761,7 +760,7 @@ eachBackend("coordinate delegate WIKI.md", () => {
   );
 });
 
-eachBackend("coordinate backlog policy add --wiki", () => {
+describe("coordinate backlog policy add --wiki", () => {
   it.effect(
     "cites a domain or shared wiki page and shows the citation in show, ls and --json",
     () =>
@@ -876,7 +875,7 @@ const outside = (env: Record<string, string>, args: string[]) => {
   return Effect.map(cli(args, rest), ({ exit, stdout, stderr }) => ({ exit, stdout, stderr }));
 };
 
-eachBackend("coordinate wiki list and show", () => {
+describe("coordinate wiki list and show", () => {
   it.effect("lists no pages for a missing wiki and creates nothing", () =>
     Effect.gen(function* () {
       const { state, run, env } = sandbox();
@@ -1012,7 +1011,7 @@ eachBackend("coordinate wiki list and show", () => {
   );
 });
 
-eachBackend("coordinate backlog policy replace --wiki", () => {
+describe("coordinate backlog policy replace --wiki", () => {
   it.effect(
     "cites a new page, keeps the citation without the flag, and refuses an unknown page",
     () =>

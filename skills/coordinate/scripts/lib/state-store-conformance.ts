@@ -14,10 +14,6 @@ export type ConformanceBackend = {
    */
   interfere: (key: StateKey, value: unknown) => Effect.Effect<void>;
   /**
-   * For a backend with a home that can go away: its name, and a way to make it unreachable.
-   */
-  offline: { home: string; cut: () => void } | undefined;
-  /**
    * Two coordinators over the same shared state, arranged where the backend can so that both read
    * a claim before either writes one.
    */
@@ -39,16 +35,9 @@ const withBacklog = (make: () => Effect.Effect<ConformanceBackend>) =>
  * a fresh store.
  * @param name Backend name, for the describe block.
  * @param make A fresh backend per test.
- * @param capabilities `offline`: run the offline-refusal cases (the backend has a home).
- * @param enabled Run the suite at all (an opt-in backend skips it).
  */
-export const storeConformance = (
-  name: string,
-  make: () => Effect.Effect<ConformanceBackend>,
-  capabilities: { offline: boolean } = { offline: false },
-  enabled = true,
-) =>
-  describe.runIf(enabled)(`${name} store conformance`, () => {
+export const storeConformance = (name: string, make: () => Effect.Effect<ConformanceBackend>) =>
+  describe(`${name} store conformance`, () => {
     describe("versioned writes", () => {
       it.effect("a document never written reads as null", () =>
         Effect.gen(function* () {
@@ -438,32 +427,6 @@ export const storeConformance = (
             "Refused",
             "app already has a coordinator: fake-remote/t7 holds its lease until 2026-11-23T12:03:00.000Z; go to it, or wait for that lease to expire (3 minutes after its watcher last renewed it)",
           ]);
-        }),
-      );
-    });
-
-    describe.runIf(capabilities.offline)("offline refusal", () => {
-      it.effect("reads, writes, listing and commands fail naming the unreachable home", () =>
-        Effect.gen(function* () {
-          const { store, offline } = yield* make();
-          if (offline === undefined) throw new Error("the backend has no home to cut off");
-          const key = keys.backlog("app");
-          const before = yield* store.read(key);
-          offline.cut();
-          const errors = [
-            yield* Effect.flip(store.read(key)),
-            yield* Effect.flip(store.write(key, { domain: "app" }, before.version)),
-            yield* Effect.flip(store.list("backlog")),
-            yield* Effect.flip(store.readMany([key])),
-            yield* Effect.flip(
-              runCommand(store, key, () =>
-                Effect.succeed({ write: true as const, next: { n: 1 }, value: undefined }),
-              ),
-            ),
-          ];
-          expect(
-            errors.map((error) => [error._tag, "home" in error ? error.home : undefined]),
-          ).toEqual(Array.from({ length: 5 }, () => ["StoreOffline", offline.home]));
         }),
       );
     });

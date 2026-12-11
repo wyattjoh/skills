@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -6,7 +6,6 @@ import { FINDING_DETAIL_SHAPE } from "./lib/backlog-store/schema.ts";
 import {
   cliEnv,
   COORDINATOR,
-  eachBackend,
   FINDING_DETAIL,
   readState,
   removeAfterAll,
@@ -19,7 +18,7 @@ import { cli } from "./lib/cli-fixture.ts";
 
 const made = removeAfterAll();
 
-eachBackend("coordinate CLI finding add --source", () => {
+describe("coordinate CLI finding add --source", () => {
   it.effect("stores the source and shows it in backlog show and --json", () =>
     Effect.gen(function* () {
       const state = tempDir("coordinate-finding-source-");
@@ -107,7 +106,7 @@ eachBackend("coordinate CLI finding add --source", () => {
   );
 });
 
-eachBackend("coordinate CLI finding add detail", () => {
+describe("coordinate CLI finding add detail", () => {
   it.effect(
     "refuses a finding without a detail, accepts either form, and names the shape in --help",
     () =>
@@ -191,7 +190,7 @@ eachBackend("coordinate CLI finding add detail", () => {
   );
 });
 
-eachBackend("coordinate CLI read-only queue and outbox views", () => {
+describe("coordinate CLI read-only queue and outbox views", () => {
   it.effect(
     "shows capacity entries with per-machine positions and undelivered events, writing nothing",
     () =>

@@ -125,7 +125,7 @@ The CLI is the backlog's only writer and refuses a change that breaks an invaria
 
 ## Storage
 
-`state_backend` is `files` (one machine) or `herdr-doc` (shared on a home Herdr core). On herdr-doc, exit 2 means the home is unreachable and nothing was queued: run it again later. Before migrating, starting on a new machine, or when a lease refusal names another machine, read [storage backends](references/backlog.md#storage-backends).
+Coordinate state uses the local files backend. Before coordinating domains on another machine, read [coordinator leases](references/backlog.md#coordinator-leases).
 
 ## Wiki
 

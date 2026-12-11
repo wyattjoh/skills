@@ -1,21 +1,14 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cli, stubProcWith } from "./lib/cli-fixture.ts";
-import {
-  cliEnv,
-  COORDINATOR,
-  eachBackend,
-  readState,
-  removeAfterAll,
-  tempDir,
-} from "./lib/fixture.ts";
+import { cliEnv, COORDINATOR, readState, removeAfterAll, tempDir } from "./lib/fixture.ts";
 import { keys } from "./lib/state-store.ts";
 
 const made = removeAfterAll();
 
-eachBackend("coordinate CLI waiting indicator refresh", () => {
+describe("coordinate CLI waiting indicator refresh", () => {
   it.effect("refreshes after item update, answer, and close with the current count", () =>
     Effect.gen(function* () {
       const state = tempDir("coordinate-indicator-cli-");
@@ -131,7 +124,7 @@ eachBackend("coordinate CLI waiting indicator refresh", () => {
   );
 });
 
-eachBackend("coordinate CLI asks", () => {
+describe("coordinate CLI asks", () => {
   it.effect("records multiple item and finding asks while printing complete question prompts", () =>
     Effect.gen(function* () {
       const state = tempDir("coordinate-ask-cli-");
@@ -263,7 +256,7 @@ eachBackend("coordinate CLI asks", () => {
   );
 });
 
-eachBackend("coordinate Discuss answers", () => {
+describe("coordinate Discuss answers", () => {
   it.effect("keeps finding asks open for Discuss until a real answer", () =>
     Effect.gen(function* () {
       const state = tempDir("coordinate-finding-discuss-");

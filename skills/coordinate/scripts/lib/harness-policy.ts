@@ -11,7 +11,6 @@ import {
   type CommandStep,
   keys,
   runCommand,
-  type StoreOffline,
   type StoreSession,
   type StoreUnreadable,
 } from "./state-store.ts";
@@ -469,10 +468,7 @@ const changePolicy = (
   config: Config,
   step: (
     current: HarnessPolicyDocument,
-  ) => Effect.Effect<
-    HarnessPolicyDocument | { unchanged: HarnessPolicyDocument },
-    Refused | StoreOffline
-  >,
+  ) => Effect.Effect<HarnessPolicyDocument | { unchanged: HarnessPolicyDocument }, Refused>,
 ) => {
   const path = policyLocation(config);
   return runCommand(stateStore(config.stateDir), keys.policy(), (stored) =>

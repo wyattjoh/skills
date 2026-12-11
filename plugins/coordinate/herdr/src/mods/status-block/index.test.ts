@@ -10,16 +10,14 @@ const summary = JSON.stringify({
 
 const HOME = "/Users/test";
 const STATE = `${HOME}/.local/state/coordinate`;
-const CONFIG = `${HOME}/.config/coordinate/config.json`;
 
 beforeEach(() => {
   resetHost();
 });
 
-test("status block copies share one in-flight process and keep the 30-second timer", async () => {
+test("status block copies share one in-flight CLI fallback on the five-minute timer", async () => {
   let finish: ((value: { code: number; stdout: string; stderr: string }) => void) | undefined;
   const calls: string[][] = [];
-  host.files.set(CONFIG, JSON.stringify({ state_backend: "herdr-doc" }));
   useRenderer({
     herdr: {
       exec: async (_command: string, args: string[]) => {
@@ -56,14 +54,14 @@ test("status block copies share one in-flight process and keep the 30-second tim
   expect(first.render(ctx.cx as never)).toBeDefined();
   expect(second.render(ctx.cx as never)).toBeDefined();
 
-  ticks[0]?.(ctx.cx);
-  ticks[2]?.(ctx.cx);
+  ticks[1]?.(ctx.cx);
+  ticks[3]?.(ctx.cx);
   await settle();
   expect(calls).toHaveLength(2);
   finish?.({ code: 0, stdout: summary, stderr: "" });
   await settle();
-  ticks[0]?.(ctx.cx);
-  ticks[2]?.(ctx.cx);
+  ticks[1]?.(ctx.cx);
+  ticks[3]?.(ctx.cx);
   await settle();
   expect(calls).toHaveLength(3);
   finish?.({ code: 0, stdout: summary, stderr: "" });
@@ -72,7 +70,6 @@ test("status block copies share one in-flight process and keep the 30-second tim
 
 test("files-backed status watches state and terminals without periodic CLI reads", async () => {
   const calls: string[][] = [];
-  host.files.set(CONFIG, JSON.stringify({ state_backend: "files" }));
   host.files.set(`${STATE}/backlogs/alpha.json`, JSON.stringify(emptyBacklog("alpha", null)));
   host.files.set(
     `${STATE}/capacity/alpha.json`,
@@ -138,7 +135,6 @@ test("files-backed status watches state and terminals without periodic CLI reads
 });
 
 test("keeps known files-backed domains when the CLI fallback fails", async () => {
-  host.files.set(CONFIG, JSON.stringify({ state_backend: "files" }));
   host.files.set(`${STATE}/backlogs/alpha.json`, JSON.stringify(emptyBacklog("alpha", null)));
   let calls = 0;
   useRenderer({

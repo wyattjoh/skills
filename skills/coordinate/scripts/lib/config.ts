@@ -1,8 +1,6 @@
 import { availableParallelism } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { Effect, Schema } from "effect";
-import { docNameProblem } from "./herdr-docs.ts";
-import { PRODUCTION_PREFIX } from "./state-herdr.ts";
 import { environment, homeOf } from "./cli-runtime.ts";
 
 /**
@@ -32,29 +30,7 @@ export type Config = {
   maxFleetDelegates: number;
   maxFleetDelegatesOverride: number | undefined;
   maxFleetDelegatesByMachine: Record<string, number>;
-  /**
-   * Where shared state lives: local files, or the home Herdr core's document store.
-   */
-  stateBackend: StateBackend;
-  /**
-   * The home's Herdr machine name (herdr-doc only).
-   */
-  stateHome: string | undefined;
-  /**
-   * The home machine's state directory (herdr-doc archives), when it is not this machine's
-   * `state_dir` mapped onto the home user's HOME.
-   */
-  homeStateDir: string | undefined;
-  /**
-   * Prefix of every herdr-doc document name: `cs.`, or a throwaway test namespace.
-   */
-  statePrefix: string;
 };
-
-/**
- * The storage backends for shared state.
- */
-export type StateBackend = "files" | "herdr-doc";
 
 /**
  * The config file could not be read or does not match its schema.
@@ -84,10 +60,6 @@ const ConfigFile = Schema.Struct({
   branch_prefix: Schema.optionalKey(Schema.String),
   max_fleet_delegates: Schema.optionalKey(Schema.Number),
   max_fleet_delegates_by_machine: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
-  state_backend: Schema.optionalKey(Schema.Literals(["files", "herdr-doc"])),
-  state_home: Schema.optionalKey(Schema.String),
-  home_state_dir: Schema.optionalKey(Schema.String),
-  state_prefix: Schema.optionalKey(Schema.String),
 });
 
 const KNOWN_KEYS = new Set([
@@ -105,10 +77,6 @@ const KNOWN_KEYS = new Set([
   "branch_prefix",
   "max_fleet_delegates",
   "max_fleet_delegates_by_machine",
-  "state_backend",
-  "state_home",
-  "home_state_dir",
-  "state_prefix",
 ]);
 
 /**
@@ -235,6 +203,17 @@ export const resolveConfig = Effect.fn("resolveConfig")(function* (
 ) {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw))
     return yield* new ConfigError({ path, message: "holds no JSON object" });
+  const legacyBackendKeys = ["state_backend", "state_home", "home_state_dir", "state_prefix"];
+  const legacyBackend = legacyBackendKeys.find((key) => key in raw);
+  if (legacyBackend !== undefined)
+    return yield* new ConfigError({
+      path,
+      message:
+        legacyBackend === "state_backend" &&
+        (raw as Record<string, unknown>).state_backend === "herdr-doc"
+          ? 'state_backend "herdr-doc" is no longer supported; remove state_backend and use the local state directory'
+          : `legacy state backend config key ${legacyBackend} is no longer supported; remove it from the config`,
+    });
   const unknown = Object.keys(raw).filter((key) => !KNOWN_KEYS.has(key) && !RETIRED_KEYS.has(key));
   if (unknown.length > 0)
     return yield* new ConfigError({
@@ -261,32 +240,8 @@ export const resolveConfig = Effect.fn("resolveConfig")(function* (
       path,
       message: `max_fleet_delegates_by_machine.${invalidMachineBudget[0]} must be a positive integer`,
     });
-  const stateBackend = file.state_backend ?? "files";
-  if (stateBackend === "herdr-doc" && (file.state_home ?? "") === "")
-    return yield* new ConfigError({
-      path,
-      message:
-        "state_backend herdr-doc needs state_home, the Herdr machine name of the home that holds shared state",
-    });
-  if (file.home_state_dir !== undefined && !isAbsolute(file.home_state_dir))
-    return yield* new ConfigError({
-      path,
-      message: "home_state_dir must be an absolute path on the home machine",
-    });
   const env = yield* environment;
-  const statePrefix = file.state_prefix ?? PRODUCTION_PREFIX;
-  const prefixProblem = docNameProblem(`${statePrefix}domains`);
-  if (prefixProblem !== undefined)
-    return yield* new ConfigError({
-      path,
-      message: `state_prefix must start valid Herdr document names: ${prefixProblem}`,
-    });
   return {
-    stateBackend,
-    statePrefix,
-    stateHome: file.state_home,
-    // A path on the home, so it is normalized but never resolved against this machine.
-    homeStateDir: file.home_state_dir === undefined ? undefined : resolve(file.home_state_dir),
     cores,
     maxFleetDelegates: file.max_fleet_delegates ?? Math.max(2, Math.floor(cores / 4)),
     maxFleetDelegatesOverride: file.max_fleet_delegates,
