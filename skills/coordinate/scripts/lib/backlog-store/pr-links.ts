@@ -25,6 +25,17 @@ const subscribed = (backlog: Backlog, ref: string, isGithub: IsGithub): PrSubscr
   matchingPrSubscriptions(backlog, ref, isGithub(hostOf(ref)));
 
 /**
+ * The PRs linked from an open item that no subscription matches, as a recheck must subscribe.
+ * @param backlog Current document.
+ * @param isGithub Whether a host's refs are case-insensitive.
+ * @returns Each such ref once, as the item links it.
+ */
+export const unsubscribedLinks = (backlog: Backlog, isGithub: IsGithub): string[] =>
+  [...linkedRefs(backlog, isGithub).values()].filter(
+    (ref) => subscribed(backlog, ref, isGithub).length === 0,
+  );
+
+/**
  * The PRs an operation leaves linked from an open item without a subscription: the refs whose
  * baselines the caller must fetch, outside the lock, before the write. Only items the operation
  * opened, created or re-linked count, so an unrelated update never polls the forge.

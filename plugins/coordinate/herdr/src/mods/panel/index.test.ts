@@ -8840,6 +8840,10 @@ test("Recheck PR subscriptions shows with a subscription and runs pr recheck for
   host.files.set(DOC, JSON.stringify(emptyBacklog("alpha", null)));
   const empty = await mount();
   expect(ids(get(empty.render(), "toolbar"), "pr-recheck")).toEqual([]);
+  const unsubscribed = withPrLinks();
+  host.files.set(DOC, JSON.stringify({ ...unsubscribed, prSubscriptions: [] }));
+  const linkOnly = await mount();
+  expect(ids(get(linkOnly.render(), "toolbar"), "pr-recheck")).toEqual(["pr-recheck"]);
   host.files.set(DOC, JSON.stringify(withPrLinks()));
   const { ctx, render } = await mount();
   const button = get(render(), "pr-recheck");

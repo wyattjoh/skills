@@ -2622,11 +2622,19 @@ export default class Panel extends View {
   }
 
   // The toolbar's Recheck PR subscriptions: only for the focused domain, once its backlog is
-  // loaded and holds a subscription.
+  // loaded and holds a subscription or an open item linking a PR without one.
   recheckModel(current: string | undefined): RecheckModel | undefined {
     if (current === undefined) return undefined;
     const doc = current === this.domain ? this.doc : cachedDocument(this.docs, current);
-    if (doc.kind !== "loaded" || (doc.backlog.prSubscriptions ?? []).length === 0) return undefined;
+    if (doc.kind !== "loaded") return undefined;
+    const subscribed = (doc.backlog.prSubscriptions ?? []).map((entry) => entry.pr.toLowerCase());
+    const unsubscribedLink = doc.backlog.items.some(
+      (item) =>
+        item.status !== "done" &&
+        item.status !== "dismissed" &&
+        (item.prs ?? []).some((ref) => !subscribed.includes(ref.toLowerCase())),
+    );
+    if (subscribed.length === 0 && !unsubscribedLink) return undefined;
     const state = this.recheckRun?.domain === current ? this.recheckRun : undefined;
     return {
       running: state?.running ?? false,

@@ -101,7 +101,12 @@ import {
 } from "./state-store.ts";
 import { environment, homeOf } from "./cli-runtime.ts";
 import { fetchPrActivity, parsePrRef } from "./pr-activity.ts";
-import { claimPrSubscription, prLinkNeeds, reconcilePrLinks } from "./backlog-store/pr-links.ts";
+import {
+  claimPrSubscription,
+  prLinkNeeds,
+  reconcilePrLinks,
+  unsubscribedLinks,
+} from "./backlog-store/pr-links.ts";
 
 export { BacklogError };
 
@@ -527,6 +532,8 @@ export const prUnsubscribe = Effect.fn("prUnsubscribe")(function* (
 /**
  * `coordinate pr recheck`: record a request that the watcher poll every PR subscription on its
  * next tick, bypassing pacing and cached batches. The watcher acts on it; nothing is polled here.
+ * First subscribes each PR an open item links without a subscription (baselines read outside the
+ * lock); when a baseline cannot be read the rest and the request are still recorded, then refused.
  * @param config Config.
  * @param domain Domain.
  * @param now ISO time of the request.
@@ -537,8 +544,44 @@ export const prRecheck = Effect.fn("prRecheck")(function* (
   domain: string,
   now: string,
 ) {
-  const { count } = yield* change(config, domain, (backlog) => requestPrRecheck(backlog, now));
-  return [`${count} subscription${count === 1 ? "" : "s"} marked for recheck`];
+  const isGithub = (host: string): boolean => config.forges[host] === "github";
+  const { backlog: before } = yield* readDocument(config, domain);
+  const fetched = new Map<string, PrSubscription>();
+  const failed: string[] = [];
+  for (const ref of unsubscribedLinks(before, isGithub)) {
+    const parsed = parsePrRef(ref);
+    if (parsed === undefined) continue;
+    const result = yield* fetchBaseline(config, parsed).pipe(
+      Effect.map((subscription) => ({ subscription }) as const),
+      Effect.catchTags({
+        Refused: (error) => Effect.succeed({ failure: error.message }),
+        PrActivityError: (error) => Effect.succeed({ failure: error.message }),
+      }),
+    );
+    if ("subscription" in result) fetched.set(ref, result.subscription);
+    else failed.push(`could not subscribe ${ref}: ${result.failure}`);
+  }
+  let added: string[] = [];
+  const { count } = yield* change(config, domain, (backlog) => {
+    const fresh = new Set(unsubscribedLinks(backlog, isGithub));
+    const adding = [...fetched].filter(([ref]) => fresh.has(ref));
+    added = adding.map(([ref]) => ref);
+    const next = {
+      ...backlog,
+      prSubscriptions: [
+        ...(backlog.prSubscriptions ?? []),
+        ...adding.map(([, subscription]) => ({ ...subscription, linked: true as const })),
+      ],
+    };
+    return requestPrRecheck(next, now);
+  });
+  const lines = [
+    `${count} subscription${count === 1 ? "" : "s"} marked for recheck`,
+    ...added.map((ref) => `subscribed ${ref}`),
+    ...failed,
+  ];
+  if (failed.length > 0) return yield* new Refused({ message: lines.join("\n") });
+  return lines;
 });
 
 /**

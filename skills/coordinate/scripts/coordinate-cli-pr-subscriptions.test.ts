@@ -21,6 +21,7 @@ import {
   removePrSubscription,
   requestPrRecheck,
 } from "./lib/backlog-store/ops.ts";
+import { unsubscribedLinks } from "./lib/backlog-store/pr-links.ts";
 import { validateBacklog } from "./lib/backlog-store/schema.ts";
 
 const made = removeAfterAll();
@@ -402,6 +403,105 @@ eachBackend("PR recheck", () => {
       expect(shown.prRecheckRequestedAt).toMatch(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/);
     }),
   );
+});
+
+eachBackend("PR recheck subscribes unsubscribed item links", () => {
+  it.effect("subscribes a linked PR without one, and records the rest when a fetch fails", () =>
+    Effect.gen(function* () {
+      const state = tempDir("coordinate-pr-recheck-links-");
+      made.push(state);
+      const env = cliEnv(state, COORDINATOR);
+      const failing = new Set<string>(["1", "2"]);
+      const proc = stubProcWith(env, (argv) => {
+        if (argv[0] !== "gh") return undefined;
+        const number = argv[3] ?? "";
+        if (argv[1] === "pr" && failing.has(number))
+          return { exitCode: 1, stdout: "", stderr: "unavailable" };
+        return argv[1] === "pr"
+          ? {
+              exitCode: 0,
+              stderr: "",
+              stdout: JSON.stringify({
+                state: "OPEN",
+                reviewDecision: "",
+                statusCheckRollup: [],
+                url: `https://github.com/a/b/pull/${number}`,
+              }),
+            }
+          : { exitCode: 0, stderr: "", stdout: "HTTP/1.1 200 OK\r\n\r\n[]" };
+      });
+      const run = (args: string[]) => cli(args, env, { proc });
+      const subscriptions = () =>
+        Effect.map(run(["backlog", "show", "--json", "--domain", "app"]), (shown) => {
+          const document = JSON.parse(shown.stdout);
+          return {
+            prs: (document.prSubscriptions ?? []).map((entry: { pr: string; linked?: boolean }) => [
+              entry.pr,
+              entry.linked,
+            ]),
+            stamp: document.prRecheckRequestedAt,
+          };
+        });
+      expect((yield* run(["start", "app"])).exit).toBe(0);
+      expect(
+        (yield* run(["item", "add", "linked", "--pr", "github.com/a/b#1", "--domain", "app"])).exit,
+      ).toBe(1);
+      expect(yield* subscriptions()).toEqual({ prs: [], stamp: undefined });
+      failing.delete("1");
+      const ok = yield* run(["pr", "recheck", "--domain", "app"]);
+      expect([ok.exit, ok.stdout]).toEqual([
+        0,
+        "1 subscription marked for recheck\nsubscribed github.com/a/b#1\n",
+      ]);
+      const after = yield* subscriptions();
+      expect([after.prs, typeof after.stamp]).toEqual([[["github.com/a/b#1", true]], "string"]);
+      expect(
+        (yield* run(["item", "add", "second", "--pr", "github.com/a/b#2", "--domain", "app"])).exit,
+      ).toBe(1);
+      expect(
+        (yield* run(["item", "add", "third", "--pr", "github.com/a/b#3", "--domain", "app"])).exit,
+      ).toBe(0);
+      failing.add("2");
+      const mixed = yield* run(["pr", "recheck", "--domain", "app"]);
+      expect(mixed.exit).toBe(1);
+      expect(mixed.stderr).toContain("2 subscriptions marked for recheck");
+      expect(mixed.stderr).toContain("could not subscribe github.com/a/b#2: ");
+      const final = yield* subscriptions();
+      expect(final.prs.map(([pr]: [string]) => pr).toSorted()).toEqual([
+        "github.com/a/b#1",
+        "github.com/a/b#3",
+      ]);
+    }),
+  );
+});
+
+it("unsubscribedLinks lists open items' PRs with no matching subscription", () => {
+  const base = emptyBacklog("app", null);
+  const item = (id: string, prs: string[], itemStatus: "open" | "done") =>
+    ({
+      id,
+      title: id,
+      status: itemStatus,
+      prs,
+    }) as unknown as (typeof base.items)[number];
+  const backlog = {
+    ...base,
+    items: [
+      item("i1", ["github.com/A/B#7", "git.example/a/b#2", "github.com/a/b#9"], "open"),
+      item("i2", ["github.com/a/b#4"], "done"),
+    ],
+    prSubscriptions: [
+      {
+        id: "00000000-0000-4000-8000-000000000001",
+        pr: "github.com/a/b#7",
+        baseline: { status, ids: [] },
+      },
+    ],
+  };
+  expect(unsubscribedLinks(backlog, (host) => host === "github.com")).toEqual([
+    "git.example/a/b#2",
+    "github.com/a/b#9",
+  ]);
 });
 
 it("requestPrRecheck stamps the document and counts its subscriptions", () => {
