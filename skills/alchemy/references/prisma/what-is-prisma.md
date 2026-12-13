@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/prisma/what-is-prisma
      upstream: website/src/content/docs/prisma/what-is-prisma.mdx
-     alchemy 2.0.0-beta.88 @ 489dac8 -->
+     alchemy 2.0.0-beta.88 @ 4236548 -->
 
 # What is Prisma?
 
