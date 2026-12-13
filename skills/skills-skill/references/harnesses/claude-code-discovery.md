@@ -78,7 +78,8 @@ Skill
 - `allowed-tools` in skill frontmatter grants tool access without per-use
   approval when the skill is active, but your permission settings still govern
   baseline behavior for all other tools
-- `user-invocable` only controls menu visibility, **not** Skill tool access.
+- `user-invocable: false` hides the skill from the `/` menu and stops `/name`
+  from running it, but does **not** block Skill tool access.
   Use `disable-model-invocation: true` to block programmatic invocation
 - A few built-in commands, including `/init` and `/security-review`, are also
   available through the Skill tool. Other built-in commands such as

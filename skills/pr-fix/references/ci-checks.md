@@ -18,7 +18,7 @@ check state) and `bucket` (gh's own categorization of `state`) instead:
 | `name`                      | Job name (sometimes `workflow / job` for workflows with multiple jobs)                             |
 | `state`                     | Raw check state, e.g. `SUCCESS`, `FAILURE`, `PENDING`, `CANCELLED`, `SKIPPED`                      |
 | `bucket`                    | `state` categorized into `pass`, `fail`, `pending`, `skipping`, `cancel`                           |
-| `workflow`                  | Workflow file name (e.g. `CI`, `Deploy`)                                                           |
+| `workflow`                  | Workflow name (e.g. `CI`, `Deploy`)                                                                |
 | `link`                      | Browser URL for the check; for GitHub Actions checks this is also where the run ID can be parsed   |
 | `description`               | Short status summary; often contains the proximate reason for non-Actions checks (Vercel, etc.)    |
 | `startedAt` / `completedAt` | Timestamps; useful for cross-referencing whether the failure predates a later commit on the branch |
@@ -174,7 +174,8 @@ Notes:
   arch-specific errors that don't reproduce in CI.
 - `ghcr.io/catthehacker/ubuntu:act-latest` is the recommended image: it ships
   enough of the GitHub Actions runner to handle most workflows. The full
-  `act-full` image is closer to GitHub's environment but is ~17 GB.
+  `ghcr.io/catthehacker/ubuntu:full-latest` image is closer to GitHub's
+  environment but is much larger.
 - First-time runs pull the image (~500 MB for `act-latest`); subsequent runs
   reuse it.
 
