@@ -44,8 +44,8 @@ varlock codegen [OPTIONS]
 Generator decorators (from the help text): `@generateTsTypes(path=env.d.ts)`,
 `@generatePythonEnv(path=env.py)`, `@generateRustEnv(path=src/env.rs)`,
 `@generateGoEnv(path=env/env.go)`, `@generatePhpEnv(path=Env.php)`. The docs also
-list `@generateJavaEnv` and `@generateCsharpEnv` (added in 1.12.0, not named in
-the help text). Each generator takes a `filter=` arg using the `--filter` selector
+list `@generateJavaEnv` and `@generateCsharpEnv` (added in 1.12.0) and `@generatePwshEnv` (1.26.0), none named in
+the help text. Each generator takes a `filter=` arg using the `--filter` selector
 language (1.11.0), so one schema can emit several subset files, e.g.
 `@generateTsTypes(path=./billing/env.d.ts, filter=#billing)`. Since 1.22.0 icons
 for built-in types are bundled (no network fetch); custom `@icon` values are still

@@ -7,13 +7,13 @@ variable _names, types, and descriptions_ but not secret _values_, which is what
 makes it safe to share with AI agents.
 
 Decorator, type, and function lists below are drawn from the vendored docs at
-`.claude/references/varlock/` (varlock 1.25.0):
+`.claude/references/varlock/` (varlock 1.26.0):
 [item-decorators](https://varlock.dev/reference/item-decorators/),
 [root-decorators](https://varlock.dev/reference/root-decorators/),
 [data-types](https://varlock.dev/reference/data-types/),
 [functions](https://varlock.dev/reference/functions/). Behavior changes since
 1.10.0 are cited from the
-[changelog](https://github.com/dmno-dev/varlock/blob/varlock%401.25.0/packages/varlock/CHANGELOG.md).
+[changelog](https://github.com/dmno-dev/varlock/blob/varlock%401.26.0/packages/varlock/CHANGELOG.md).
 
 ## File shape
 
@@ -78,6 +78,7 @@ Source: [env-spec reference](https://varlock.dev/env-spec/reference/).
 | `@proxyConfig={egress=..., reload=...}` / `@proxy(...)`                                               | Credential proxy policy and detached rules (preview; see [`commands/proxy.md`](commands/proxy.md)).                         |
 | `@generateTsTypes` / `@generatePythonEnv` / `@generateRustEnv` / `@generateGoEnv` / `@generatePhpEnv` | Per-language generators (add `auto=false` to defer to `varlock codegen`, `filter=` to emit a subset; TS: `icons=false`).    |
 | `@generateJavaEnv` / `@generateCsharpEnv`                                                             | Java and C# env modules (1.12.0).                                                                                           |
+| `@generatePwshEnv`                                                                                    | PowerShell module with a typed loader function (`functionName=` sets its name) (1.26.0).                                    |
 | `@generateTypes(lang=ts, path=...)`                                                                   | Deprecated alias for `@generateTsTypes`.                                                                                    |
 
 Source: [root-decorators](https://varlock.dev/reference/root-decorators/).
@@ -230,6 +231,7 @@ Values can call functions instead of holding a literal. Key ones:
 | `forEnv(prod)`                                                                  | True in the named environment (used with `@required`, `@sensitive`, plugin init).                                                           |
 | `exec("my-cli --arg")`                                                          | Run a CLI and use its stdout. Sugar: `$(my-cli --arg)` == `exec("my-cli --arg")`. Backticks allowed: `exec(\`op read "op://app/db/url"\`)`. |
 | `domainFromUrl($URL)`                                                           | Extract the host from a URL (1.19.0).                                                                                                       |
+| `jsonKey($SRC, "a.b")`                                                          | Read one key from JSON text or a resolver's JSON output (e.g. `exec()`); dot path for nested keys (1.26.0).                                 |
 | `randomNum` / `randomUuid` / `randomHex` / `randomString`                       | Generate random values.                                                                                                                     |
 | `generateOtp($SEED)`                                                            | Generate a TOTP 2FA code from a base32 seed or `otpauth://` URI (1.15.0).                                                                   |
 | `cache(...)`                                                                    | Cache an expensive/secret resolution.                                                                                                       |
