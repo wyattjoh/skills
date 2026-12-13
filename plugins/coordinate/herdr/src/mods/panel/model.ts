@@ -987,7 +987,7 @@ export const coordinateCli = (home: string): string =>
     : `${home}/.claude/skills/coordinate/scripts/coordinate.ts`;
 
 // The deployed mod's folder name: the harness policy dialog opens another copy of this same mod.
-const PANEL_MOD = "coordinate-panel";
+const PANEL_MOD = "coordinate-backlog-panel";
 
 /**
  * What a dialog copy of the panel is told: the scope its editor shows and the overlay to close.

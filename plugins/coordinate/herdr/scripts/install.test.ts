@@ -36,11 +36,11 @@ test("copies every Coordinate mod and preserves existing key bindings", async ()
     MODS.map((mod) => mod.name),
   );
 
-  expect(await Bun.file(join(home, "mods/coordinate-panel/main.js")).text()).toBe(
-    "// coordinate-panel build\n",
+  expect(await Bun.file(join(home, "mods/coordinate-backlog-panel/main.js")).text()).toBe(
+    "// coordinate-backlog-panel build\n",
   );
-  expect(await Bun.file(join(home, "mods/coordinate-status/main.js")).text()).toBe(
-    "// coordinate-status build\n",
+  expect(await Bun.file(join(home, "mods/coordinate-backlog-status/main.js")).text()).toBe(
+    "// coordinate-backlog-status build\n",
   );
   expect(await Bun.file(join(home, "keys.json")).text()).toBe(live);
 });
@@ -62,20 +62,24 @@ test("leaves installed mods outside its build list untouched", async () => {
 });
 
 test("refuses an installed mod without --replace, and backs it up with it", async () => {
-  await mkdir(join(home, "mods/coordinate-panel"), { recursive: true });
-  await Bun.write(join(home, "mods/coordinate-panel/main.js"), "// older\n");
+  await mkdir(join(home, "mods/coordinate-backlog-panel"), { recursive: true });
+  await Bun.write(join(home, "mods/coordinate-backlog-panel/main.js"), "// older\n");
 
   await expect(installStage(stage, home, { replace: false, backups })).rejects.toThrow(
-    "Already installed: coordinate-panel. Run just install --replace to back them up and replace them.",
+    "Already installed: coordinate-backlog-panel. Run just install --replace to back them up and replace them.",
   );
-  expect(await readdir(join(home, "mods"))).toEqual(["coordinate-panel"]);
-  expect(await Bun.file(join(home, "mods/coordinate-panel/main.js")).text()).toBe("// older\n");
+  expect(await readdir(join(home, "mods"))).toEqual(["coordinate-backlog-panel"]);
+  expect(await Bun.file(join(home, "mods/coordinate-backlog-panel/main.js")).text()).toBe(
+    "// older\n",
+  );
 
   await installStage(stage, home, { replace: true, backups });
-  expect(await Bun.file(join(home, "mods/coordinate-panel/main.js")).text()).toBe(
-    "// coordinate-panel build\n",
+  expect(await Bun.file(join(home, "mods/coordinate-backlog-panel/main.js")).text()).toBe(
+    "// coordinate-backlog-panel build\n",
   );
-  expect(await Bun.file(join(backups, "coordinate-panel/main.js")).text()).toBe("// older\n");
+  expect(await Bun.file(join(backups, "coordinate-backlog-panel/main.js")).text()).toBe(
+    "// older\n",
+  );
 });
 
 test("check never installs: it runs tests, typecheck, render-sync and the staged build", async () => {

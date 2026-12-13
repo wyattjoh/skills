@@ -55,7 +55,7 @@ In Claude Code, `watchIntervalMs` and `stopGate` are settable from `/config`.
 
 ### Optional coordinate Backlog panel (Herdr)
 
-The `coordinate` skill keeps each domain's backlog as a structured JSON document that its CLI alone writes (`coordinate backlog show` renders it). [`plugins/coordinate/herdr/`](plugins/coordinate/herdr/) builds two read-only Herdr mods that display it: `coordinate-panel`, the Backlog panel that follows the focused terminal's domain with live delegate status, and `coordinate-toggle`, a tab-row pill bound to `cmd-alt-b`. It is not a Claude Code plugin and has no marketplace entry. Both mods use `@wyattjoh/herdr-ui` 0.5.0 for shared visual components; their staged builds copy its icons, license, and third-party notices.
+The `coordinate` skill keeps each domain's backlog as a structured JSON document that its CLI alone writes (`coordinate backlog show` renders it). [`plugins/coordinate/herdr/`](plugins/coordinate/herdr/) builds two Herdr mods that display it: `coordinate-backlog-panel`, the Backlog panel that follows the focused terminal's domain with live delegate status, and `coordinate-backlog-status`, a status block for domains that need attention. The names avoid the hosted Coordinate project's `coordinate-panel` and `coordinate-status` mods, which install into the same Herdr mods folder. It is not a Claude Code plugin and has no marketplace entry. Both mods use `@wyattjoh/herdr-ui` 0.5.0 for shared visual components; their staged builds copy its icons, license, and third-party notices.
 
 ```bash
 cd plugins/coordinate/herdr

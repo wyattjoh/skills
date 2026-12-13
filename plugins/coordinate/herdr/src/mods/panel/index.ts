@@ -1,4 +1,4 @@
-// coordinate-panel: one coordinate domain's backlog, following the focused terminal. Backlog
+// coordinate-backlog-panel: one coordinate domain's backlog, following the focused terminal. Backlog
 // answers and delegate-harness policy edits go through the coordinate CLI.
 import { View } from "gpui-kit";
 import { InputState } from "gpui-base";

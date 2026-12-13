@@ -11,9 +11,13 @@ import { root, run } from "./tools.ts";
  * Every deployed mod: its folder name, bundle entry and manifest.
  */
 export const MODS = [
-  { name: "coordinate-panel", entry: "src/mods/panel/index.ts", manifest: "panel.mod.json" },
   {
-    name: "coordinate-status",
+    name: "coordinate-backlog-panel",
+    entry: "src/mods/panel/index.ts",
+    manifest: "panel.mod.json",
+  },
+  {
+    name: "coordinate-backlog-status",
     entry: "src/mods/status-block/index.ts",
     manifest: "status-block.mod.json",
   },
@@ -66,7 +70,10 @@ export const hcDefine = async (
   return ["--define", `COORDINATE_HC=${JSON.stringify(hc)}`];
 };
 
-/** Resolve the coordinate CLI from an explicit file path, then installed Pi and Claude skills. */
+/**
+ * Resolve the coordinate CLI from an explicit file path, then installed Pi and Claude skills, then
+ * the Agent Toolkit `skills` Git Source checkout (where `atk` keeps this repository).
+ */
 export const coordinateCliPath = async (
   env: Record<string, string | undefined> = process.env,
   home = process.env.HOME ?? "",
@@ -94,6 +101,7 @@ export const coordinateCliPath = async (
       : []),
     `${home}/.pi/agent/skills/coordinate/scripts/coordinate.ts`,
     `${home}/.claude/skills/coordinate/scripts/coordinate.ts`,
+    `${env.XDG_DATA_HOME || `${home}/.local/share`}/agent-toolkit/git/skills/skills/coordinate/scripts/coordinate.ts`,
   ].filter((path): path is string => typeof path === "string" && path !== "");
   for (const candidate of candidates) {
     const path = resolve(candidate);

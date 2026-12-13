@@ -87,6 +87,25 @@ test("discovers Pi-only install, rejects an invalid override, and reports missin
       async (path) => path === "/pi/skills/coordinate/scripts/coordinate.ts",
     ),
   ).rejects.toThrow("COORDINATE_CLI does not exist");
+  expect(
+    await coordinateCliPath(
+      {},
+      "/home/test",
+      async (path) =>
+        path ===
+        "/home/test/.local/share/agent-toolkit/git/skills/skills/coordinate/scripts/coordinate.ts",
+    ),
+  ).toBe(
+    "/home/test/.local/share/agent-toolkit/git/skills/skills/coordinate/scripts/coordinate.ts",
+  );
+  expect(
+    await coordinateCliPath(
+      { XDG_DATA_HOME: "/data" },
+      "/home/test",
+      async (path) =>
+        path === "/data/agent-toolkit/git/skills/skills/coordinate/scripts/coordinate.ts",
+    ),
+  ).toBe("/data/agent-toolkit/git/skills/skills/coordinate/scripts/coordinate.ts");
   let failure = "";
   try {
     await coordinateCliPath({}, "/home/test", async () => false);

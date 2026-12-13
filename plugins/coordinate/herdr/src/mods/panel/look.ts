@@ -170,7 +170,7 @@ export const HARNESS_DIALOG = {
   height: 620,
 } as const;
 
-const BUNDLED_ICONS = bundledIconPaths("coordinate-panel");
+const BUNDLED_ICONS = bundledIconPaths("coordinate-backlog-panel");
 
 /**
  * herdr-ui's bundled globe, copied into this mod's folder: the policy dialog's Global scope.
@@ -191,13 +191,13 @@ export const PENCIL_ICON = BUNDLED_ICONS.pencil;
  * Lucide's moon, shipped by this mod's own `assets/moon.svg` (herdr-ui and Herdr have no sleep
  * icon): a snoozed PR subscription on the hourly idle cap.
  */
-export const SNOOZE_ICON = "mods/coordinate-panel/moon.svg";
+export const SNOOZE_ICON = "mods/coordinate-backlog-panel/moon.svg";
 
 /**
  * Lucide's refresh-cw, shipped by this mod's own `assets/refresh.svg` (herdr-ui and Herdr have no
  * refresh icon): the toolbar's Recheck PR subscriptions.
  */
-export const REFRESH_ICON = "mods/coordinate-panel/refresh.svg";
+export const REFRESH_ICON = "mods/coordinate-backlog-panel/refresh.svg";
 
 /**
  * The answer queue's approximated vertical-carousel geometry and motion.

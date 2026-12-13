@@ -2785,7 +2785,7 @@ test("opens a domain from the listing and the home crumb returns to it", async (
   });
   expect(home.children[0]).toMatchObject({
     kind: "svg",
-    styles: { asset: "mods/coordinate-panel/house.svg" },
+    styles: { asset: "mods/coordinate-backlog-panel/house.svg" },
   });
   expect(home.click).toBe(undefined);
   focusPanel();
@@ -6549,7 +6549,7 @@ test("the scope menu marks Global with the globe and each domain with its own po
   let root = render();
   expect(get(root, "harness-policy-scope-global").children[0]).toMatchObject({
     kind: "svg",
-    styles: { asset: "mods/coordinate-panel/globe.svg" },
+    styles: { asset: "mods/coordinate-backlog-panel/globe.svg" },
   });
   expect(text(get(root, "harness-policy-scope-global"))).toBe("Global");
   expect(text(get(root, "harness-policy-scope-domain-alpha"))).toBe("alpha");
@@ -6693,7 +6693,7 @@ test("the dialog copy reads only its policy and domain names, and starts nothing
 });
 
 const POLICY_SPEC = {
-  mod: "coordinate-panel",
+  mod: "coordinate-backlog-panel",
   kind: "dialog",
   modal: true,
   frame: "none",
@@ -7870,7 +7870,7 @@ test("shows each subscription's last and next check on its row, with a snooze ic
   );
   expect(text(get(root, "subscription-watch-github.com/a/b#8"))).toBe("30m ago · next 30m");
   expect((get(root, "subscription-watch-github.com/a/b#8").nodes[0] as Node).styles.asset).toBe(
-    "mods/coordinate-panel/moon.svg",
+    "mods/coordinate-backlog-panel/moon.svg",
   );
 });
 
@@ -8406,7 +8406,7 @@ test("chin buttons are ghost buttons: no fill at rest, the hover fill under the 
     ]),
   ).toEqual([
     ["mods/workspace-chrome/x.svg", ""],
-    ["mods/coordinate-panel/pencil.svg", "Edit"],
+    ["mods/coordinate-backlog-panel/pencil.svg", "Edit"],
   ]);
 });
 

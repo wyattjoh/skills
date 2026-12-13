@@ -549,7 +549,7 @@ test("reads the harness policy dialog's props and rejects everything else", () =
 
 test("opens the harness policy editor as a frameless, full-window dialog of this mod", () => {
   expect(policyDialogSpec(undefined)).toEqual({
-    mod: "coordinate-panel",
+    mod: "coordinate-backlog-panel",
     kind: "dialog",
     modal: true,
     frame: "none",
