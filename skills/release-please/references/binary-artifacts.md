@@ -28,7 +28,7 @@ build-binaries:
   permissions:
     contents: write # required to upload release assets
   steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     # ... language-specific setup ...
     - name: Build
       run: <build command for matrix.target.triple>

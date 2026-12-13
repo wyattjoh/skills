@@ -104,10 +104,10 @@ Issued per installation. Preferred for org-owned automation.
 **Use in workflows:**
 
 ```yaml
-- uses: actions/create-github-app-token@v1
+- uses: actions/create-github-app-token@v3
   id: app-token
   with:
-    app-id: ${{ vars.BOT_APP_ID }}
+    client-id: ${{ vars.BOT_CLIENT_ID }}
     private-key: ${{ secrets.BOT_PRIVATE_KEY }}
     owner: ${{ github.repository_owner }}
     repositories: |
