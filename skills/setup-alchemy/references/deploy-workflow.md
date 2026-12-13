@@ -34,7 +34,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CI: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - name: Check provider credentials
@@ -49,6 +49,6 @@ When the repository already has a CI workflow, add this as a job in it with `nee
 
 The same job works in `.forgejo/workflows/` with these differences:
 
-- Reference actions by full URL: `https://data.forgejo.org/actions/checkout@v4`, `https://github.com/oven-sh/setup-bun@v2`. A bare `owner/action` resolves against the instance's default action host, which may not mirror it.
+- Reference actions by full URL: `https://data.forgejo.org/actions/checkout@v6`, `https://github.com/oven-sh/setup-bun@v2`. A bare `owner/action` resolves against the instance's default action host, which may not mirror it.
 - `runs-on` names a label your runner registers (often `ubuntu-latest` or `docker`); check the instance's runner configuration.
 - `${{ secrets.GITHUB_TOKEN }}` is the run's automatic Forgejo token, for steps that call the forge API.
