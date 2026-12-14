@@ -12,7 +12,7 @@ this skill's directory.
 
 <!-- BEGIN GENERATED: corpus-stats -->
 
-Indexed from `alchemy-run/alchemy` @ `4236548` (2026-12-13), alchemy `2.0.0-beta.88` on `effect@4.2.0`: **1119 topic files** across 44 areas.
+Indexed from `alchemy-run/alchemy` @ `51c5efb` (2026-12-14), alchemy `2.0.0-beta.88` on `effect@4.2.0`: **1119 topic files** across 44 areas.
 
 Reference paths mirror site URLs exactly, so a path is derivable without
 searching: `https://alchemy.run/cloudflare/compute/workers` ->

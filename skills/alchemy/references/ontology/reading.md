@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/reading
      upstream: website/src/content/docs/ontology/reading.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Reading and access rules
 

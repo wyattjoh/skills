@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/observability/prometheus-grafana
      upstream: website/src/content/docs/azure/observability/prometheus-grafana.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Prometheus & Grafana
 

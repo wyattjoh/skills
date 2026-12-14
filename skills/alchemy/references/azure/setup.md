@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/setup
      upstream: website/src/content/docs/azure/setup.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Setup
 

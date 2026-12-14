@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/workerd/buckets-and-keys
      upstream: website/src/content/docs/workerd/buckets-and-keys.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Buckets and keys
 

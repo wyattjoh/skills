@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/polar/catalog/products
      upstream: website/src/content/docs/polar/catalog/products.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Products and pricing
 

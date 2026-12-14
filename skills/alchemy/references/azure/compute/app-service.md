@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/compute/app-service
      upstream: website/src/content/docs/azure/compute/app-service.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # App Service
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cloudflare/compute/workers-for-platforms-multi-tenant
      upstream: website/src/content/docs/cloudflare/compute/workers-for-platforms-multi-tenant.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # A Worker per tenant
 

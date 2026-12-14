@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cli/drift
      upstream: website/src/content/docs/cli/drift.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # drift
 

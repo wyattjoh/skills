@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/frontend/sveltekit
      upstream: website/src/content/docs/azure/frontend/sveltekit.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # SvelteKit
 

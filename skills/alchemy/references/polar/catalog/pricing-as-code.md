@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/polar/catalog/pricing-as-code
      upstream: website/src/content/docs/polar/catalog/pricing-as-code.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Pricing as Code and Alchemy
 

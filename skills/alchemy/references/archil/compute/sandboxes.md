@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/archil/compute/sandboxes
      upstream: website/src/content/docs/archil/compute/sandboxes.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Sandboxes
 

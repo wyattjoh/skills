@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/security/identity
      upstream: website/src/content/docs/azure/security/identity.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Managed identity & bindings
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/domain/policy
      upstream: website/src/content/docs/domain/policy.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Policy
 

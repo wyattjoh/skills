@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/daytona/what-is-daytona
      upstream: website/src/content/docs/daytona/what-is-daytona.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # What is Daytona?
 

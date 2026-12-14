@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/networking/front-door
      upstream: website/src/content/docs/azure/networking/front-door.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Front Door & CDN
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/gcp/frontend/vocs
      upstream: website/src/content/docs/gcp/frontend/vocs.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Vocs
 

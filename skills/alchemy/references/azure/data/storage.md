@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/data/storage
      upstream: website/src/content/docs/azure/data/storage.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Blob and Table storage
 

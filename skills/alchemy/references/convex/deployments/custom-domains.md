@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/convex/deployments/custom-domains
      upstream: website/src/content/docs/convex/deployments/custom-domains.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Custom domains
 
