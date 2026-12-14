@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/tutorial/part-3
      upstream: website/src/content/docs/azure/tutorial/part-3.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Part 3: Testing
 

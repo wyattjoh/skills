@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cloudflare/ai/workers-ai
      upstream: website/src/content/docs/cloudflare/ai/workers-ai.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Run Workers AI models
 

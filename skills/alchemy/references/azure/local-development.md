@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/local-development
      upstream: website/src/content/docs/azure/local-development.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Local development
 

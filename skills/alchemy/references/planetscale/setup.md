@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/planetscale/setup
      upstream: website/src/content/docs/planetscale/setup.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Setup
 

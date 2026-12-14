@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/railway/frontend/nuxt
      upstream: website/src/content/docs/railway/frontend/nuxt.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Nuxt
 

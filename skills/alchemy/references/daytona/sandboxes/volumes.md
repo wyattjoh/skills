@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/daytona/sandboxes/volumes
      upstream: website/src/content/docs/daytona/sandboxes/volumes.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Volumes
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/custom-sandboxes
      upstream: website/src/content/docs/ai/custom-sandboxes.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Build your own
 

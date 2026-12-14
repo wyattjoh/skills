@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cluster/tutorial/part-2
      upstream: website/src/content/docs/cluster/tutorial/part-2.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Part 2: Signed-In Members
 

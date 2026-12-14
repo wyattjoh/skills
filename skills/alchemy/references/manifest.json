@@ -2,8 +2,8 @@
   "source": {
     "repo": "https://github.com/alchemy-run/alchemy.git",
     "ref": "main",
-    "sha": "4236548",
-    "date": "2026-12-13",
+    "sha": "51c5efb",
+    "date": "2026-12-14",
     "alchemyVersion": "2.0.0-beta.88",
     "effectVersion": "4.2.0"
   },
@@ -1374,8 +1374,8 @@
       "path": "references/aws/local-development.md",
       "upstream": "website/src/content/docs/aws/local-development.mdx",
       "url": "https://alchemy.run/aws/local-development",
-      "lines": 279,
-      "bytes": 11396
+      "lines": 311,
+      "bytes": 12344
     },
     {
       "title": "DynamoDB Streams",
@@ -1459,7 +1459,7 @@
       "upstream": "website/src/content/docs/aws/networking/custom-domains.mdx",
       "url": "https://alchemy.run/aws/networking/custom-domains",
       "lines": 131,
-      "bytes": 6262
+      "bytes": 6282
     },
     {
       "title": "EC2 at the edge",
@@ -1614,8 +1614,8 @@
       "path": "references/aws/security/secrets-env.md",
       "upstream": "website/src/content/docs/aws/security/secrets-env.mdx",
       "url": "https://alchemy.run/aws/security/secrets-env",
-      "lines": 103,
-      "bytes": 5219
+      "lines": 105,
+      "bytes": 5484
     },
     {
       "title": "Setup",
@@ -3630,8 +3630,8 @@
       "path": "references/cloudflare/compute/entrypoints.md",
       "upstream": "website/src/content/docs/cloudflare/compute/entrypoints.mdx",
       "url": "https://alchemy.run/cloudflare/compute/entrypoints",
-      "lines": 318,
-      "bytes": 10449
+      "lines": 351,
+      "bytes": 11853
     },
     {
       "title": "Gradual deployments",
@@ -6282,8 +6282,8 @@
       "path": "references/domain/crypto-shredding.md",
       "upstream": "website/src/content/docs/domain/crypto-shredding.mdx",
       "url": "https://alchemy.run/domain/crypto-shredding",
-      "lines": 613,
-      "bytes": 26609
+      "lines": 693,
+      "bytes": 30390
     },
     {
       "title": "Deadlines",
@@ -6306,8 +6306,8 @@
       "path": "references/domain/decision.md",
       "upstream": "website/src/content/docs/domain/decision.mdx",
       "url": "https://alchemy.run/domain/decision",
-      "lines": 555,
-      "bytes": 23515
+      "lines": 556,
+      "bytes": 23690
     },
     {
       "title": "Effect Cluster",
@@ -6582,8 +6582,8 @@
       "path": "references/domain/sealed-value.md",
       "upstream": "website/src/content/docs/domain/sealed-value.mdx",
       "url": "https://alchemy.run/domain/sealed-value",
-      "lines": 230,
-      "bytes": 9437
+      "lines": 259,
+      "bytes": 10590
     },
     {
       "title": "Sessions and middleware",
@@ -6763,7 +6763,7 @@
       "upstream": "website/src/content/docs/domain/verifiable-code.mdx",
       "url": "https://alchemy.run/domain/verifiable-code",
       "lines": 4270,
-      "bytes": 179869
+      "bytes": 179915
     },
     {
       "title": "Verifying a model",
@@ -12678,8 +12678,8 @@
       "path": "references/state-store/_overview.md",
       "upstream": "website/src/content/docs/state-store/index.mdx",
       "url": "https://alchemy.run/state-store",
-      "lines": 437,
-      "bytes": 19211
+      "lines": 439,
+      "bytes": 19469
     },
     {
       "title": "Accounts and API keys",

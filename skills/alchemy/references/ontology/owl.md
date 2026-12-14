@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/owl
      upstream: website/src/content/docs/ontology/owl.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Exporting OWL
 

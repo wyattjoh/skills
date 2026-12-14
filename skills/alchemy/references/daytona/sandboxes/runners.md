@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/daytona/sandboxes/runners
      upstream: website/src/content/docs/daytona/sandboxes/runners.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Regions and runners
 

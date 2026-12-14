@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/convex/what-is-convex
      upstream: website/src/content/docs/convex/what-is-convex.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # What is Convex?
 

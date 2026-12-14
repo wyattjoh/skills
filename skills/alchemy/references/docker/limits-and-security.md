@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/docker/limits-and-security
      upstream: website/src/content/docs/docker/limits-and-security.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Limits & security
 

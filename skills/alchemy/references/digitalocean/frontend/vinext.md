@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/digitalocean/frontend/vinext
      upstream: website/src/content/docs/digitalocean/frontend/vinext.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Vinext
 

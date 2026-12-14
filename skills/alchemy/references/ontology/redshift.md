@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/redshift
      upstream: website/src/content/docs/ontology/redshift.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Amazon Redshift
 

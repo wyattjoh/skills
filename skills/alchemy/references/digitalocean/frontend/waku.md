@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/digitalocean/frontend/waku
      upstream: website/src/content/docs/digitalocean/frontend/waku.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Waku
 

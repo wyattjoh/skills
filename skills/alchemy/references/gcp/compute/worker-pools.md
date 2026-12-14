@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/gcp/compute/worker-pools
      upstream: website/src/content/docs/gcp/compute/worker-pools.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Worker pools
 

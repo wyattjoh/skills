@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/workerd/secret-keys
      upstream: website/src/content/docs/workerd/secret-keys.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Secret keys and caches
 

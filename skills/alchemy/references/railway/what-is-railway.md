@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/railway/what-is-railway
      upstream: website/src/content/docs/railway/what-is-railway.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # What is Railway?
 

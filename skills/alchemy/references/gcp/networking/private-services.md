@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/gcp/networking/private-services
      upstream: website/src/content/docs/gcp/networking/private-services.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Private services
 

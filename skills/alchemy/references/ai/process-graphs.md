@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/process-graphs
      upstream: website/src/content/docs/ai/process-graphs.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Processes that use processes
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/apis/schemaless-rpc
      upstream: website/src/content/docs/aws/apis/schemaless-rpc.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Schemaless RPC
 

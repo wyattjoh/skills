@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/in-memory
      upstream: website/src/content/docs/ai/in-memory.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # In memory
 

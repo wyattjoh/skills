@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/ai/language-speech-vision
      upstream: website/src/content/docs/azure/ai/language-speech-vision.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Language, speech & vision
 

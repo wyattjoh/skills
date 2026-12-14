@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/compute/effect-workflows
      upstream: website/src/content/docs/azure/compute/effect-workflows.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Effect workflows
 

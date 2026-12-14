@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cluster/workerd
      upstream: website/src/content/docs/cluster/workerd.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # workerd
 

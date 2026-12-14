@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/git/blocks/auth
      upstream: website/src/content/docs/git/blocks/auth.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Authentication and authorization
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/store
      upstream: website/src/content/docs/ontology/store.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Store
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/sql/drizzle/migrations
      upstream: website/src/content/docs/sql/drizzle/migrations.mdx
-     alchemy 2.0.0-beta.88 @ 4236548 -->
+     alchemy 2.0.0-beta.88 @ 51c5efb -->
 
 # Migrations
 
