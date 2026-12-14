@@ -86,18 +86,22 @@ export type PlannedCommand =
   | { name: string; argv: string[]; cwd: string }
   | { name: string; skipped: string };
 
+/** Where verify runs: a developer's machine, CI, or a Claude Code cloud session. */
+export type Host = "local" | "ci" | "cloud";
+
 /**
- * The Herdr mod suite, `just check` in its folder. CI runners have no Herdr, whose
- * declarations its typecheck and staged build need, so there it runs the parts that need
- * only npm packages: the tests and render-sync, from the Herdr folder's own install.
- * Elsewhere a missing Herdr fails the step.
- * @param ci Whether this is a CI run.
+ * The Herdr mod suite, `just check` in its folder. CI runners and Claude Code cloud
+ * sessions have no Herdr, whose declarations its typecheck and staged build need, so
+ * there it runs the parts that need only npm packages: the tests and render-sync, from
+ * the Herdr folder's own install. On a developer's machine a missing Herdr fails the step.
+ * @param host Where this run is.
  * @param declarations Whether Herdr's host declarations are installed.
  */
-export const herdrPlan = (ci: boolean, declarations: boolean): PlannedCommand[] => {
-  if (!ci || declarations) {
+export const herdrPlan = (host: Host, declarations: boolean): PlannedCommand[] => {
+  if (host === "local" || declarations) {
     return [{ name: "herdr just check", argv: ["just", "check"], cwd: herdrRoot }];
   }
+  const where = host === "ci" ? "CI has" : "Claude Code cloud sessions have";
   return [
     { name: "herdr test", argv: ["bun", "run", "test"], cwd: herdrRoot },
     {
@@ -105,8 +109,18 @@ export const herdrPlan = (ci: boolean, declarations: boolean): PlannedCommand[] 
       argv: [join(herdrRoot, "node_modules/.bin/herdr-render-sync"), "src/mods"],
       cwd: herdrRoot,
     },
-    { name: "herdr typecheck+build", skipped: "CI has no Herdr declarations" },
+    { name: "herdr typecheck+build", skipped: `${where} no Herdr declarations` },
   ];
+};
+
+/**
+ * Where this run is. Claude Code sets `CLAUDE_CODE_REMOTE=true` in its cloud sessions.
+ * @param env The process environment.
+ */
+export const hostOf = (env: Env): Host => {
+  if (env.CI !== undefined) return "ci";
+  if (env.CLAUDE_CODE_REMOTE === "true") return "cloud";
+  return "local";
 };
 
 /**
@@ -132,7 +146,7 @@ const plannedStep = (planned: PlannedCommand, env: Env): Step => {
 
 const herdrSteps = (): Step[] => {
   const env = withoutGitLocation(process.env);
-  return herdrPlan(process.env.CI !== undefined, hasHerdrDeclarations()).map((planned) =>
+  return herdrPlan(hostOf(process.env), hasHerdrDeclarations()).map((planned) =>
     plannedStep(planned, env),
   );
 };

@@ -1245,6 +1245,18 @@ const update = (id: string, change: Partial<ItemUpdate>): ItemUpdate & { json: b
   ...change,
 });
 
+// Makes every state write fail by putting a directory where the state file goes: the
+// atomic rename onto it fails with EISDIR even for root, which a chmod does not stop.
+const blockStateWrites = (stateFile: string) => {
+  rmSync(stateFile, { force: true });
+  mkdirSync(stateFile);
+};
+
+const unblockStateWrites = (stateFile: string) => {
+  if (existsSync(stateFile) && statSync(stateFile).isDirectory())
+    rmSync(stateFile, { recursive: true });
+};
+
 const dueDomain = (prepare: (state: string) => void = () => undefined) =>
   Effect.gen(function* () {
     const state = tempDir();
@@ -1920,7 +1932,11 @@ describe("watch subscribed PRs", () => {
             delayed,
           ),
         );
-        yield* Effect.sleep(150);
+        // Wait for the settled state rather than a fixed delay, which a loaded run can outlast.
+        for (let waited = 0; waited < 1_500; waited += 5) {
+          if (emitted.length === 1 && cancelled.length === 4) break;
+          yield* Effect.sleep(5);
+        }
         yield* Fiber.interrupt(running);
         expect(started.toSorted()).toEqual(["1", "2", "3", "4", "5"]);
         expect(cancelled.toSorted()).toEqual(["1", "2", "3", "4"]);
@@ -4027,7 +4043,6 @@ describe("watch --follow", () => {
     Effect.gen(function* () {
       const { config, stateFile } = yield* dueDomain();
       const { cliPath } = staleFixture();
-      const watchDir = join(config.stateDir, "watch");
       const fake = fakeProc((argv) => (argv[1] === "ls" ? ok('{"terminals":[]}') : ok("")));
       const emitted: string[] = [];
       let todays = 0;
@@ -4045,7 +4060,7 @@ describe("watch --follow", () => {
             // The first tick reads the date before it writes state: block that write.
             today: () => {
               todays += 1;
-              if (todays === 1) chmodSync(watchDir, 0o500);
+              if (todays === 1) blockStateWrites(stateFile);
               return "2026-11-12";
             },
             follow: true,
@@ -4053,7 +4068,7 @@ describe("watch --follow", () => {
             sleep: () =>
               Effect.sync(() => {
                 sleeps += 1;
-                if (sleeps === 1) chmodSync(watchDir, 0o700);
+                if (sleeps === 1) unblockStateWrites(stateFile);
                 if (sleeps === 2) writeFileSync(cliPath, "export const changed = true\n");
               }),
             emit: (line) => {
@@ -4063,7 +4078,7 @@ describe("watch --follow", () => {
           fake.layer,
         );
       } finally {
-        chmodSync(watchDir, 0o700);
+        unblockStateWrites(stateFile);
       }
       expect(emitted).toEqual([
         '<event kind="due" item="i1" due="2026-11-12"><title>Fix login</title></event>',
@@ -4077,7 +4092,6 @@ describe("watch --follow", () => {
     Effect.gen(function* () {
       const { config, stateFile } = yield* dueDomain();
       const { cliPath } = staleFixture();
-      const watchDir = join(config.stateDir, "watch");
       const fake = fakeProc((argv) => (argv[1] === "ls" ? ok('{"terminals":[]}') : ok("")));
       const emitted: string[] = [];
       let todays = 0;
@@ -4094,7 +4108,7 @@ describe("watch --follow", () => {
             deliver: false,
             today: () => {
               todays += 1;
-              if (todays === 1) chmodSync(watchDir, 0o500);
+              if (todays === 1) blockStateWrites(stateFile);
               return "2026-11-12";
             },
             follow: true,
@@ -4102,7 +4116,7 @@ describe("watch --follow", () => {
             sleep: () =>
               Effect.sync(() => {
                 sleeps += 1;
-                if (sleeps === 5) chmodSync(watchDir, 0o700);
+                if (sleeps === 5) unblockStateWrites(stateFile);
                 if (sleeps === 6) writeFileSync(cliPath, "export const changed = true\n");
               }),
             emit: (line) => {
@@ -4112,7 +4126,7 @@ describe("watch --follow", () => {
           fake.layer,
         );
       } finally {
-        chmodSync(watchDir, 0o700);
+        unblockStateWrites(stateFile);
       }
       const notices = emitted.filter((line) => line.startsWith("state write failed"));
       expect(notices.length).toBe(1);
