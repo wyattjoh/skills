@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { formatTable, herdrPlan, installPlan, modPlan } from "../scripts/verify.ts";
+import { formatTable, herdrPlan, hostOf, installPlan, modPlan } from "../scripts/verify.ts";
 
 const roots: string[] = [];
 
@@ -43,13 +43,27 @@ describe("installPlan", () => {
 });
 
 describe("herdrPlan", () => {
-  it("runs just check off CI and wherever Herdr is installed", () => {
-    expect(herdrPlan(false, false).map((planned) => planned.name)).toEqual(["herdr just check"]);
-    expect(herdrPlan(true, true).map((planned) => planned.name)).toEqual(["herdr just check"]);
+  it("runs just check locally and wherever Herdr is installed", () => {
+    expect(herdrPlan("local", false).map((planned) => planned.name)).toEqual(["herdr just check"]);
+    expect(herdrPlan("ci", true).map((planned) => planned.name)).toEqual(["herdr just check"]);
+    expect(herdrPlan("cloud", true).map((planned) => planned.name)).toEqual(["herdr just check"]);
+  });
+
+  it("in a cloud session without Herdr skips only the typecheck and build", () => {
+    const plan = herdrPlan("cloud", false);
+    expect(plan.map((planned) => planned.name)).toEqual([
+      "herdr test",
+      "herdr render-sync",
+      "herdr typecheck+build",
+    ]);
+    expect(plan[2]).toEqual({
+      name: "herdr typecheck+build",
+      skipped: "Claude Code cloud sessions have no Herdr declarations",
+    });
   });
 
   it("on CI without Herdr runs commands that exist in the Herdr folder's install", () => {
-    const plan = herdrPlan(true, false);
+    const plan = herdrPlan("ci", false);
     expect(plan.map((planned) => planned.name)).toEqual([
       "herdr test",
       "herdr render-sync",
@@ -60,6 +74,14 @@ describe("herdrPlan", () => {
       true,
       true,
     ]);
+  });
+});
+
+describe("hostOf", () => {
+  it("reads CI first, then a Claude Code cloud session", () => {
+    expect(hostOf({ CI: "true", CLAUDE_CODE_REMOTE: "true" })).toBe("ci");
+    expect(hostOf({ CLAUDE_CODE_REMOTE: "true" })).toBe("cloud");
+    expect(hostOf({})).toBe("local");
   });
 });
 

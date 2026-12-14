@@ -90,8 +90,8 @@ install is well under a second, and it updates a stale `node_modules` after a de
 bump), then runs format:check, lint, knip, check, the vitest suite (`bun run test`), `just check` in
 `plugins/coordinate/herdr` and the to-code Claude mod suite (`claude plugin test .` in
 `plugins/to-code`). It runs every step, prints a pass/fail table and writes each step's log to
-`.scratch/verify/`. CI has no Herdr, so there the Herdr step runs only its tests and
-render-sync, and the mod suite is skipped there (no Claude Code) and wherever `claude` is
+`.scratch/verify/`. CI and Claude Code cloud sessions (`CLAUDE_CODE_REMOTE=true`) have no
+Herdr, so there the Herdr step runs only its tests and render-sync, and the mod suite is skipped there (no Claude Code) and wherever `claude` is
 not on PATH.
 
 ## Documentation
