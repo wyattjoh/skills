@@ -237,8 +237,10 @@ user-invocable: false
 - **Required:** No
 - **Default:** Inherited from parent session
 
-Override the model used for the rest of the current turn while this skill is
-active (not saved to settings; the session model resumes on the next prompt).
+Model for the turn when you run this skill with `/name` (not saved to settings;
+the session model resumes on the next prompt). When Claude invokes the skill
+itself, the session keeps its model, and the same can happen in plan mode, auto
+mode, or under model restrictions.
 Accepts the same values as `/model`, or `inherit` to keep the active model.
 With `context: fork`, this sets the forked subagent's model instead. A value
 excluded by your organization's `availableModels` allowlist is not used and the
@@ -382,9 +384,11 @@ hooks:
 
 Glob patterns that limit when this skill auto-activates. When set, Claude loads
 the skill only when working with files matching the patterns. Uses the same
-format as path-specific rules. Patterns are relative to Claude's current
-working directory, and files outside it (such as a sibling git worktree, even
-one added with `/add-dir`) never match.
+format as path-specific rules. Patterns are relative to your primary working
+directory. Claude's current directory is used instead when a subagent works on
+the files, outside a Git repository, or after Claude `cd`s into an added
+directory, nested repository, or worktree
+([docs](https://code.claude.com/docs/en/skills#skill-paths-dont-match)).
 
 ```yaml
 # Comma-separated
@@ -400,7 +404,7 @@ paths:
 
 - **Type:** `string`
 - **Required:** No
-- **Default:** `bash`
+- **Default:** `bash` (`powershell` on Windows without Git Bash)
 - **Options:** `bash`, `powershell`
 
 Shell to use for inline shell commands in this skill. Setting `powershell` runs

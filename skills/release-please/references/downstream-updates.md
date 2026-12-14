@@ -31,7 +31,7 @@ update-downstream:
   runs-on: ubuntu-latest
   steps:
     - name: Checkout target repo
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: org/downstream-repo
         token: ${{ secrets.DOWNSTREAM_PAT }}
@@ -106,10 +106,10 @@ Best for: triggering a specific known workflow with structured inputs.
 For org-owned automation, a GitHub App is cleaner than a PAT:
 
 ```yaml
-- uses: actions/create-github-app-token@v1
+- uses: actions/create-github-app-token@v3
   id: app-token
   with:
-    app-id: ${{ vars.RELEASE_BOT_APP_ID }}
+    client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
     private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
     owner: ${{ github.repository_owner }}
     repositories: |

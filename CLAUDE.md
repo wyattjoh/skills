@@ -110,7 +110,7 @@ They are for read-only reference only; do not edit files inside these paths.
 | Composable Architecture | `1.26.2`         | `.claude/references/swift-composable-architecture` | https://github.com/pointfreeco/swift-composable-architecture.git | `377da4061db10d26337a71bb279c506bb951f50f` |
 | Effect                  | `effect@4.2.0`   | `.claude/references/effect`                        | https://github.com/Effect-TS/effect.git                          | `b16fde22dd9ade441a56c0b05006b171cf3a31a8` |
 | jev-doc-search          | main@7b1008c     | `.claude/references/jev-doc-search`                | https://github.com/VectifyAI/jev-doc-search.git                  | `7b1008c437c8c9a88da8a427a76052fb0454977a` |
-| Varlock                 | `varlock@1.25.0` | `.claude/references/varlock`                       | https://github.com/dmno-dev/varlock.git                          | `f6cc5938b2aa5d45a21d4fb3498399fbb0c4054c` |
+| Varlock                 | `varlock@1.26.0` | `.claude/references/varlock`                       | https://github.com/dmno-dev/varlock.git                          | `a2089ccdf2c598321efc266d889d34b0e053230a` |
 
 The `effect` reference is a documentation snapshot of the exact release documented by the
 `effect` skill. Runtime scripts target the current Alchemy-compatible stable release separately from

@@ -55,11 +55,13 @@ varlock load --filter="#billing"    # Only items tagged @tag(billing)
 `json-full` excluding `@internal` items by default is a 1.11.0 fix: framework
 integrations consume this output, so an internal secret-zero credential could
 leak into client/SSR code. `--format shell` skips items that resolve to
-`undefined` (1.18.0). `--frozen` reads no schema, and `--path`, `--filter`, and the
+`undefined` (1.18.0). Since 1.26.0 `--format env` single-quotes string values
+(`KEY='ab$cd'`), so Docker Compose and other dotenv readers do not expand `$`. `--frozen` reads no schema, and `--path`, `--filter`, and the
 cache flags are rejected alongside it. Since 1.24.0, when config is invalid the last
 line of output names the failing keys, and CLI error summaries are prefixed with
 `[varlock]`. Source: [load](https://varlock.dev/reference/cli/load-and-run/#load);
-[changelog](https://github.com/dmno-dev/varlock/blob/varlock%401.24.0/packages/varlock/CHANGELOG.md).
+[changelog](https://github.com/dmno-dev/varlock/blob/varlock%401.24.0/packages/varlock/CHANGELOG.md);
+[1.26.0 changelog](https://github.com/dmno-dev/varlock/blob/varlock%401.26.0/packages/varlock/CHANGELOG.md).
 
 ## `run`
 

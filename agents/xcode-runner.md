@@ -66,7 +66,9 @@ test -d "$APP_PATH"
 
 # Compare source file mtimes against the built executable
 PRODUCT_NAME=$(basename "$APP_PATH" .app)
-find . -name "*.swift" -newer "$APP_PATH/$PRODUCT_NAME" 2>/dev/null | head -5
+# macOS bundles keep the executable under Contents/MacOS/
+EXEC="$APP_PATH/$PRODUCT_NAME"; [ -f "$EXEC" ] || EXEC="$APP_PATH/Contents/MacOS/$PRODUCT_NAME"
+find . -name "*.swift" -newer "$EXEC" 2>/dev/null | head -5
 
 # Check last build scheme
 grep -m1 "Build settings from command line" /tmp/build.log 2>/dev/null
@@ -132,7 +134,8 @@ xcrun devicectl device install app --device DEVICE_UDID "$APP_PATH"
 First, get the bundle ID:
 
 ```bash
-defaults read "$APP_PATH/Info" CFBundleIdentifier
+# iOS and simulator bundles are flat; macOS bundles keep Info.plist under Contents/
+defaults read "$APP_PATH/Info" CFBundleIdentifier 2>/dev/null || defaults read "$APP_PATH/Contents/Info" CFBundleIdentifier
 ```
 
 For **macOS**:

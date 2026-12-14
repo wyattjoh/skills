@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/domain/verifiable-code
      upstream: website/src/content/docs/domain/verifiable-code.mdx
-     alchemy 2.0.0-beta.88 @ 489dac8 -->
+     alchemy 2.0.0-beta.88 @ 4236548 -->
 
 # What can be verified
 

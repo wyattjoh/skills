@@ -8,7 +8,7 @@ The first version goes out from the user's machine, then the trust link lets CI 
    - In Herdr, call the Skill tool with `"herdr"` and split a pane beside the current one running a script that does steps 2 to 5, ending in an interactive shell.
    - Otherwise, ask the user to run each command with the `!` prefix.
 4. **Publish:** `npm whoami || npm login`, then `npm publish --access public`.
-5. **Trust:** `npm trust github <name> --file <workflow>.yml --repo <owner>/<repo> --allow-publish`. Without `--allow-publish` the link permits only staged publishes. It needs account-level 2FA. A link created on npmjs.com instead must see a successful publish within 2 days or it expires.
+5. **Trust:** `npm trust github <name> --file <workflow>.yml --repo <owner>/<repo> --allow-publish`. At least one permission flag is required: `--allow-publish` permits `npm publish`, `--allow-stage-publish` permits `npm stage` ([npm trust](https://github.com/npm/cli/blob/v12.2.3/docs/lib/content/commands/npm-trust.md)). It needs account-level 2FA. A link created on npmjs.com instead must see a successful publish within 2 days or it expires.
 6. **Confirm.** Anonymous `npm view` can return 404 for several minutes after a first publish; `npm access get status <name>` confirms the package exists. Watch the pane or command output for the publish line (`+ <name>@<version>`) and the trust confirmation rather than trusting the final exit code.
 
 Clean up the worktree with `git worktree remove` once the release PR is merged.

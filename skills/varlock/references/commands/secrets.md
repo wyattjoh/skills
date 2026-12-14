@@ -2,7 +2,7 @@
 
 Commands for handling `@sensitive` values: device-local encryption, secure
 viewing, the encryption daemon, deployment keys, macOS Keychain, and the value
-cache. Verified against `varlock 1.21.0` `--help`.
+cache. Verified against `varlock 1.21.0` `--help`; `encrypt` re-checked against the 1.26.0 spec.
 
 ## `encrypt`
 
@@ -14,15 +14,23 @@ mode reads from stdin (or prompts) so secrets stay out of shell history.
 varlock encrypt [OPTIONS]
 ```
 
-| Flag            | Purpose                                                               |
-| --------------- | --------------------------------------------------------------------- |
-| `--file <file>` | Encrypt all `@sensitive` plaintext values in a `.env` file, in place. |
+| Flag            | Purpose                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| `--file <file>` | Encrypt all `@sensitive` plaintext values in a `.env` file, in place.                         |
+| `--key <NAME>`  | Print `NAME=varlock("local:...")` instead of the bare value (single-value mode only). 1.26.0. |
 
-`EXAMPLES:` (verbatim from `varlock encrypt --help`):
+Since 1.26.0 only the encrypted `varlock("local:...")` value goes to stdout; prompts
+and status messages go to stderr, so the output can be captured
+(`VAL=$(varlock encrypt)`) or appended to a file
+(`printf '%s' "$SECRET" | varlock encrypt --key API_KEY >> .env.local`). Source:
+[changelog](https://github.com/dmno-dev/varlock/blob/varlock%401.26.0/packages/varlock/CHANGELOG.md).
+
+`EXAMPLES:` (verbatim from `varlock encrypt --help`, 1.26.0):
 
 ```
 echo "$MY_SECRET" | varlock encrypt    # Encrypt a value from stdin (non-interactive, agent-friendly)
 varlock encrypt                        # Prompt interactively for a value
+varlock encrypt --key API_KEY          # Output API_KEY=varlock("local:...")
 varlock encrypt --file .env.local      # Encrypt @sensitive plaintext values in a file in-place
 ```
 

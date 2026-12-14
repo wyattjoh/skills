@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/domain/sealed-value
      upstream: website/src/content/docs/domain/sealed-value.mdx
-     alchemy 2.0.0-beta.88 @ 489dac8 -->
+     alchemy 2.0.0-beta.88 @ 4236548 -->
 
 # Sealed Value
 
@@ -131,7 +131,7 @@ export const MemberNameLive = MemberName.toLayer(
 
 ## Shred a subject's key
 
-`vault.shred` deletes the subject's key.
+`vault.shred` destroys the subject's key, for good.
 
 ```typescript title="src/forget.ts"
 import * as Domain from "@alchemy.run/domain";
@@ -222,7 +222,7 @@ Nothing in the model can depend on a value it can't read. An id, a value a rule 
 
 A handler that opens a value and writes it somewhere holds a plain copy: a projection's table, an email, a log line. Shredding the key does not reach those.
 
-A subject sealed for again after a shred gets a new key, and the new value opens. What was sealed before stays unreadable.
+Nothing is sealed for a shredded subject again: a command that carries a value for it fails with `SubjectShredded`, and nothing is stored. [Shred with `reuse`](/domain/crypto-shredding#let-a-subject-come-back) for a subject that may come back.
 
 ## Where to go next
 

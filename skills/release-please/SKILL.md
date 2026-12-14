@@ -21,9 +21,9 @@ Configures [release-please](https://github.com/googleapis/release-please) in a p
 
 Use `WebFetch` on these URLs to get current documentation before proceeding.
 
-**Action version pin:** `@v5` (Apr 2026) and `@v4` are both usable. v5 only changes the runner runtime from Node 20 to Node 24 (no input/output changes). v4 received library bumps through `v4.4.1` (2026-02-20, bundling release-please v17.3.0) and is the safer pin for self-hosted runners that haven't upgraded to Node 24, but no v4 release has shipped since v5.0.0, so treat "still maintained" as provisional and check for a newer v4 tag before relying on it. **Avoid `@v3`**: its last release was `v3.7.13` (Nov 2023), it runs on Node 16, and it predates the config-file-only manifest model (v4 removed most per-input configuration in favor of `release-please-config.json`). Both `release_created` (root) and `releases_created` (aggregate) outputs exist in v3 and v4 alike; the split is root-vs-aggregate, not a version difference.
+**Action version pin:** `@v5` (Apr 2026) and `@v4` are both usable. v5 only changes the runner runtime from Node 20 to Node 24 (no input/output changes). v4 received library bumps through `v4.4.1` (2026-02-20, bundling release-please v17.3.0) and is the safer pin for self-hosted runners that haven't upgraded to Node 24 (GitHub-hosted runners removed Node 20 on 2026-09-23), but no v4 release has shipped since v5.0.0, so treat "still maintained" as provisional and check for a newer v4 tag before relying on it. **Avoid `@v3`**: its last release was `v3.7.13` (Nov 2023), it runs on Node 16, and it predates the config-file-only manifest model (v4 removed most per-input configuration in favor of `release-please-config.json`). Both `release_created` (root) and `releases_created` (aggregate) outputs exist in v3 and v4 alike; the split is root-vs-aggregate, not a version difference.
 
-**Library version:** release-please-action v5.0.0 is the latest action release and bundles release-please library v17.6.0. The latest published library is v17.12.0 (2026-12-02, see the [release-please CHANGELOG](https://github.com/googleapis/release-please/blob/main/CHANGELOG.md)), several minor versions ahead of what v5.0.0 bundles. Last verified 2026-12-07. Check the action's own `package-lock.json` at your pinned tag if you need the exact bundled version.
+**Library version:** release-please-action v5.0.2 (2026-12-09) is the latest action release and bundles release-please library v17.12.0, the latest published library (2026-12-02, see the [release-please CHANGELOG](https://github.com/googleapis/release-please/blob/main/CHANGELOG.md) and the [action CHANGELOG](https://github.com/googleapis/release-please-action/blob/main/CHANGELOG.md)). v5.0.0 bundled v17.6.0 and v5.0.1 bundled v17.6.1. Last verified 2026-12-13. Check the action's own `package-lock.json` at your pinned tag if you need the exact bundled version.
 
 ## Quick Start
 
@@ -127,7 +127,7 @@ jobs:
       releases_created: ${{ steps.release.outputs.releases_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v5
         id: release
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -140,7 +140,7 @@ jobs:
       contents: read
       id-token: write # Required for OIDC (npm provenance, JSR)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Add setup, quality checks, and publish steps here
 ```
 
@@ -160,7 +160,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Add linting, type checking, test steps
 ```
 
@@ -198,7 +198,7 @@ permissions:
   contents: read
   id-token: write
 steps:
-  - uses: actions/checkout@v4
+  - uses: actions/checkout@v7
   # npm with Trusted Publishing configured on npmjs.com:
   - run: npm publish --access public
   # OR JSR:
@@ -235,7 +235,7 @@ major-tag:
   permissions:
     contents: write
   steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
     - name: Update major version tag
@@ -299,7 +299,7 @@ Remove `release-as` after the release is cut, or every subsequent PR keeps forci
 **Via action input** (added in `release-please-action@v4.4.0`):
 
 ```yaml
-- uses: googleapis/release-please-action@v4
+- uses: googleapis/release-please-action@v5
   with:
     release-as: 2.0.0
 ```
@@ -353,7 +353,7 @@ git push
 - **Per-commit**: use a non-releasable type (`chore:`, `docs:`, `ci:`, `style:`, `test:`, `refactor:`, `build:`). These are excluded from version bumps by default.
 - **Per-workflow run**: set `skip-github-release: true` and/or `skip-github-pull-request: true` on the action.
 - **Skip changelog only** (cut the release tag, don't touch CHANGELOG): `"skip-changelog": true` in config (release-please v17.1+).
-- **Don't mark the GitHub release as latest**: `"make-latest": false` in config. Unset leaves it to GitHub, which marks new releases latest. Added in library v17.12.0 ([#2973](https://github.com/googleapis/release-please/issues/2973)), which no action release bundles yet (v5.0.0 bundles v17.6.0), so it has no effect through the action until a newer action release ships.
+- **Don't mark the GitHub release as latest**: `"make-latest": false` in config. Unset leaves it to GitHub, which marks new releases latest. Added in library v17.12.0 ([#2973](https://github.com/googleapis/release-please/issues/2973)), first bundled by release-please-action v5.0.2; earlier action releases ignore it.
 
 ### Skip CI labeling
 
@@ -408,7 +408,7 @@ The single most useful debugging signal is the PR label: `autorelease: pending` 
 Issue states last verified 2026-11-12. Re-check before recommending workarounds.
 
 - **`separate-pull-requests: true` with Go monorepos** can fail with "A pull request already exists" on release-please library v17.6.0. Confirmed open as [release-please#2773](https://github.com/googleapis/release-please/issues/2773) (opened 2026-05-09, explicitly reproduces on v17.6.0). No action release avoids it: the issue also reproduces on library v17.3.0 (bundled by action v4.4.1), and no v4.x release bundles v17.5.x. If affected, use `separate-pull-requests: false` until upstream ships a fix.
-- **`include-commit-authors`** (v17.5.0) is a no-op in every library release through v17.11.2: author metadata is dropped. [release-please#2761](https://github.com/googleapis/release-please/issues/2761) was fixed by [PR #2911](https://github.com/googleapis/release-please/pull/2911), released in library v17.12.0 (2026-12-02). No action release bundles v17.12.0 yet (v5.0.0 bundles v17.6.0), so through the action the option stays a no-op until a newer action release ships.
+- **`include-commit-authors`** (v17.5.0) is a no-op in every library release through v17.11.2: author metadata is dropped. [release-please#2761](https://github.com/googleapis/release-please/issues/2761) was fixed by [PR #2911](https://github.com/googleapis/release-please/pull/2911), released in library v17.12.0 (2026-12-02). Through the action it works from release-please-action v5.0.2 (bundles v17.12.0); older action releases leave it a no-op.
 - **`chore(deps)` commits** are recognized by the dependency manifest plugin but don't trigger releases. This is intended: [release-please#2764](https://github.com/googleapis/release-please/issues/2764) was closed as "not planned" on 2026-10-22 because `chore:` is not a releasable type. Use `fix(deps):` (or `deps:`) to trigger a patch release from a dependency bump.
 - **Label-application races**: occasional 422s when release-please tries to label a freshly created PR. Workflow retry usually clears it. No upstream issue tracks this.
 

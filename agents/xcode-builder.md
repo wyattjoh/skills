@@ -145,7 +145,8 @@ If only "install" was requested, stop here and report.
 First, get the bundle ID:
 
 ```bash
-defaults read "$APP_PATH/Info" CFBundleIdentifier
+# iOS and simulator bundles are flat; macOS bundles keep Info.plist under Contents/
+defaults read "$APP_PATH/Info" CFBundleIdentifier 2>/dev/null || defaults read "$APP_PATH/Contents/Info" CFBundleIdentifier
 ```
 
 For **simulator**:
