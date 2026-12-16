@@ -152,6 +152,7 @@ Restart Claude Code after adding or changing an agent definition.
 | herdr                         | Control terminals with herdr-core (hc) and visible layout with herdr-app                      |
 | herdr-gpui-kit                | Write Herdr mods to GPUI Kit's official coding and design standards                           |
 | icon-gen                      | Generate app icons with OpenRouter Gemini and varlock-managed configuration                   |
+| iphone-duo-fold               | Fold, rotate and screenshot an iPhone Duo simulator from the shell                            |
 | json-inspect                  | Generate JSON Schema from JSON files with genson                                              |
 | just                          | Kickstart the just command runner and author justfiles                                        |
 | knip                          | Kickstart knip to find and fix unused files, dependencies, and exports                        |

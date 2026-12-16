@@ -103,6 +103,13 @@
         "effect": "4.2.0",
       },
     },
+    "skills/iphone-duo-fold": {
+      "name": "@wyattjoh/iphone-duo-fold-skill",
+      "version": "1.0.0",
+      "dependencies": {
+        "effect": "4.2.0",
+      },
+    },
     "skills/linked-docs": {
       "name": "@wyattjoh/linked-docs-skill",
       "version": "1.0.0",
@@ -660,6 +667,8 @@
     "@wyattjoh/driving-ios-simulator-skill": ["@wyattjoh/driving-ios-simulator-skill@workspace:skills/driving-ios-simulator"],
 
     "@wyattjoh/icon-gen-skill": ["@wyattjoh/icon-gen-skill@workspace:skills/icon-gen"],
+
+    "@wyattjoh/iphone-duo-fold-skill": ["@wyattjoh/iphone-duo-fold-skill@workspace:skills/iphone-duo-fold"],
 
     "@wyattjoh/linked-docs-skill": ["@wyattjoh/linked-docs-skill@workspace:skills/linked-docs"],
 

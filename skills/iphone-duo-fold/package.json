@@ -1,0 +1,12 @@
+{
+  "name": "@wyattjoh/iphone-duo-fold-skill",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun --bun vitest run --root ../.. skills/iphone-duo-fold/"
+  },
+  "dependencies": {
+    "effect": "4.2.0"
+  }
+}
