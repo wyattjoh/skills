@@ -9,7 +9,7 @@
     "bench": "bun scripts/bench.ts"
   },
   "dependencies": {
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "marked": "^18.4.1"
   }
 }
