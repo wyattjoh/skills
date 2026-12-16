@@ -18,7 +18,7 @@
     "verify": "bun scripts/verify.ts"
   },
   "dependencies": {
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@effect/vitest": "4.2.0",

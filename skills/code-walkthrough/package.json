@@ -7,6 +7,6 @@
     "test": "bun --bun vitest run --root ../.. skills/code-walkthrough/"
   },
   "dependencies": {
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   }
 }
