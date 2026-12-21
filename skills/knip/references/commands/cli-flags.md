@@ -183,8 +183,13 @@ Source: [troubleshooting](https://knip.dev/guides/troubleshooting#trace).
 | ------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------ |
 | `--output-file [reporter=]path` | 6.44.0 | Write reporter output to a file (no ANSI codes); prefix the reporter name when several are used; repeatable. |
 | `--include-subpath-exports`     | 6.45.0 | Report unused subpaths in `package.json#exports` (config: `includeSubpathExports`).                          |
+| `--suppress-all`                | 6.55.0 | Write the suppressions file for the current mode covering every current issue; combine with scope flags.     |
+| `--prune-suppressions`          | 6.55.0 | Remove entries that no longer apply from the suppressions file.                                              |
+| `--check-suppressions`          | 6.55.0 | Fail when the suppressions file has stale entries (for CI); writes nothing.                                  |
+| `--suppressions-location`       | 6.55.0 | Path to the suppressions file (default `.knip-suppressions.json`).                                           |
+| `--no-suppressions`             | 6.55.0 | Ignore any existing suppressions file.                                                                       |
 
-Source: knip GitHub release notes for 6.44.0 and 6.45.0. On v6.41.0, redirect stdout
+Source: knip GitHub release notes for 6.44.0, 6.45.0 and 6.55.0, and the [CLI reference](https://knip.dev/reference/cli). On v6.41.0, redirect stdout
 instead of using `--output-file`.
 
 ## Examples (verbatim from `knip --help`, v6.41.0)

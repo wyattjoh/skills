@@ -76,9 +76,10 @@ hooks:
 ```
 
 Command hooks also accept `args` (exec-form argument list, run without a
-shell), `asyncRewake` (run in the background and wake Claude when the
-command exits with code 2), and `onFailure` (`"continue"` or `"block"`: whether
-the triggering action goes ahead when the hook fails; v2.1.295+).
+shell) and `asyncRewake` (run in the background and wake Claude when the
+command exits with code 2). Command, HTTP, and MCP tool hooks accept
+`onFailure` (`"continue"` or `"block"`: whether the triggering action goes
+ahead when the hook fails; v2.1.295+).
 
 **HTTP hooks** send a POST request to an endpoint:
 
