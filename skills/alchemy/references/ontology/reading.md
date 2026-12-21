@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/reading
      upstream: website/src/content/docs/ontology/reading.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Reading and access rules
 
@@ -85,6 +85,14 @@ const accounts = yield* Ontology.subjects(HeldBy, customerId, BankOntology);
 ```
 
 A value that is an individual the caller may not read fails with `NotReadable`, as `has` does, so nothing is learnt of it from who is related to it.
+
+## Follow a property from many subjects
+
+`pairs` reads many subjects' values in a few reads, however many subjects there are. A subject the caller may not read has no pair, and nothing fails:
+
+```typescript title="src/balances.ts"
+const balances = new Map(yield* Ontology.pairs(Balance, accountIds, BankOntology));
+```
 
 ## Provide what a rule asks for
 

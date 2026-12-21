@@ -12,7 +12,7 @@ this skill's directory.
 
 <!-- BEGIN GENERATED: corpus-stats -->
 
-Indexed from `alchemy-run/alchemy` @ `51c5efb` (2026-12-14), alchemy `2.0.0-beta.88` on `effect@4.2.0`: **1119 topic files** across 44 areas.
+Indexed from `alchemy-run/alchemy` @ `dcfcb24` (2026-12-20), alchemy `2.0.0-beta.88` on `effect@4.2.0`: **1145 topic files** across 45 areas.
 
 Reference paths mirror site URLs exactly, so a path is derivable without
 searching: `https://alchemy.run/cloudflare/compute/workers` ->
@@ -197,28 +197,29 @@ yourself.
 ### Areas
 
 - `references/acme/` (9) -- Manage TLS certificates independently of your hosting provider, at deploy time or from an application.
-- `references/ai/` (36) -- Model agentic processes in code with @alchemy.run/ai. A process is prose that mentions the tools, models, other processes and business domain it works on, and runs on any agent harness.
+- `references/ai/` (40) -- Model agentic processes in code with @alchemy.run/ai. A process is prose that mentions the tools, models, other processes and business domain it works on, and runs on any agent harness.
 - `references/apis/` (4) -- Every Function and Server returns { fetch, ...rpcs } — schemaless typed calls are the default for internal communication; Effect RPC and Effect HTTP add schemas where data crosses a trust boundary.
 - `references/archil/` (20) -- Run commands, processes and programs serverlessly against durable disks, in Firecracker microVMs, with Alchemy. Declare disks, sandboxes, images and branches in TypeScript.
-- `references/aws/` (72) -- Build on AWS with Alchemy. Declare Lambda Functions, containers, tables, buckets and queues in TypeScript, and let bindings write each runtime's IAM policy from the calls its code makes.
+- `references/aws/` (83) -- Build on AWS with Alchemy. Declare Lambda Functions, containers, tables, buckets and queues in TypeScript, and let bindings write each runtime's IAM policy from the calls its code makes.
 - `references/axiom/` (8) -- Observability as resources — OTEL datasets, ingest tokens, monitors, notifiers, and dashboards declared next to the code that emits the data.
 - `references/azure/` (71) -- Build on Microsoft Azure with Alchemy. Declare Functions, Container Apps, storage, databases and queues in TypeScript, and let bindings assign each runtime's managed identity the roles its code needs.
 - `references/better-auth/` (29) -- Build authentication with an Effect service, automatic database bindings, and deploy-time migrations.
 - `references/boat/` (19) -- Run sandboxes on Boat with Alchemy. Declare sandboxes, snapshots, environments and webhooks in TypeScript, and create sandboxes from any Worker or Function.
 - `references/cli/` (15) -- Every alchemy command at a glance — the command map, common options, and how the interactive TUI decides when to render.
-- `references/cloudflare/` (92) -- Build on Cloudflare with Alchemy. Declare Workers, Durable Objects, R2, D1, KV and Queues in TypeScript, and bind each one into the Worker that uses it with a typed client.
+- `references/cloudflare/` (94) -- Build on Cloudflare with Alchemy. Declare Workers, Durable Objects, R2, D1, KV and Queues in TypeScript, and bind each one into the Worker that uses it with a typed client.
 - `references/cluster/` (25) -- Run Effect Cluster entities, workflows, singletons and crons with Alchemy — a Postgres database and a pool of runners on Docker, AWS, GCP, Kubernetes, Fly, Hetzner or Railway, or Durable Objects on Cloudflare.
 - `references/command/` (4) -- Alchemy's cloud-agnostic primitives for local processes in the deploy graph — memoized builds, one-off commands, and dev servers.
 - `references/convex/` (25) -- Build on Convex with Alchemy. Declare projects and deployments in TypeScript, write queries, mutations and actions with Effect, and call them typed from your Workers and Lambdas.
 - `references/daytona/` (20) -- Run code you don't fully trust in Daytona sandboxes. Declare snapshots, volumes and secrets in your Stack, and create, drive and delete sandboxes from any Worker or Lambda.
 - `references/digitalocean/` (45) -- Run Effect programs on DigitalOcean with Alchemy. Declare Apps, Functions, Droplets, Kubernetes, Spaces, Managed Databases, AI agents and networking in one TypeScript program.
+- `references/discord/` (3) -- Discord channels, roles, webhooks, slash commands and AutoMod rules as Stack resources, with bot bindings and verified interactions for Workers.
 - `references/docker/` (17) -- Docker builds applications into images and runs them as isolated containers on a Docker engine, on your laptop, a CI runner or a server.
 - `references/domain/` (57) -- A domain-driven design framework for Effect. Model your business as commands, aggregates, decisions, events, views, projections and policies, test it in memory, and run it on Durable Objects on Cloudflare, Rivet or Effect Cluster.
 - `references/e2b/` (17) -- Run sandboxes for agents on E2B with Alchemy. Declare templates, warm snapshots, volumes and secrets in TypeScript, and create sandboxes from any Worker or Function.
-- `references/environments/` (12) -- Stages, per-environment config, secrets, local dev, and CI.
+- `references/environments/` (13) -- Stages, per-environment config, secrets, local dev, and CI.
 - `references/fly/` (39) -- Run Effect programs on Fly.io with Alchemy. Declare Services, Machines, Volumes, Postgres, Redis and Tigris in TypeScript, in the regions near your users.
-- `references/gcp/` (52) -- Build on Google Cloud with Alchemy. Declare Cloud Run services, jobs, Firestore, Cloud Storage and Pub/Sub in TypeScript, and let bindings grant each runtime's service account the roles its code uses.
-- `references/git/` (26) -- A pluggable, embeddable, self-hostable git server on Cloudflare Workers, Durable Objects, and R2. Smart HTTP for any client, a typed REST plane with pull requests, and a GitHub-compatible API.
+- `references/gcp/` (56) -- Build on Google Cloud with Alchemy. Declare Cloud Run services, jobs, Firestore, Cloud Storage and Pub/Sub in TypeScript, and let bindings grant each runtime's service account the roles its code uses.
+- `references/git/` (27) -- A pluggable, embeddable, self-hostable git server on Cloudflare Workers, Durable Objects, and R2. Smart HTTP for any client, a typed REST plane with pull requests, and a GitHub-compatible API.
 - `references/github/` (7) -- Repositories, Actions secrets, variables and environments, webhooks, repository event sources and pull request comments as Stack resources — the glue for CI/CD.
 - `references/hetzner/` (30) -- Run Effect programs on Hetzner Cloud Servers with Alchemy. Declare Servers, Services, Volumes, networks, firewalls, load balancers and DNS in one TypeScript program.
 - `references/infrastructure-as-code/` (12) -- The noun graph: Stacks, Resources, Actions, Outputs, references, lifecycle, providers.
@@ -251,14 +252,14 @@ Every page in the corpus. Append `.md` and prefix `references/<area>/`.
 acme/                      _overview certificate-authorities dns-validation
                            getting-started renewal runtime troubleshooting
                            using-certificates what-is-acme
-ai/                        _overview archil boat cloudflare-containers cloudflare
+ai/                        _overview archil aws boat cloudflare-containers cloudflare
                            code-mode coding-tools custom-sandboxes daytona delegation
                            domain e2b effect-cluster front-end harnesses hosting
                            in-memory mcp-servers modal models opencode pi process-graphs
                            processes project-layout rivet sandbox-gateway sandboxes
-                           tools tutorial/part-1 tutorial/part-2 tutorial/part-3
-                           tutorial/part-4 tutorial/part-5 tutorial/part-6
-                           what-is-alchemy-ai
+                           thread-state tools tutorial/part-1 tutorial/part-2
+                           tutorial/part-3 tutorial/part-4 tutorial/part-5
+                           tutorial/part-6 tutorial/part-7 what-is-alchemy-ai workspaces
 apis/                      _overview effect-http effect-rpc schemaless
 archil/                    _overview compute/choosing-a-runtime compute/images
                            compute/programs compute/sandboxes organization-and-keys
@@ -267,8 +268,13 @@ archil/                    _overview compute/choosing-a-runtime compute/images
                            tutorial/part-1 tutorial/part-2 tutorial/part-3
                            tutorial/part-4 tutorial/part-5 tutorial/part-6
                            what-is-archil
-aws/                       _overview accounts-and-regions ai/bedrock apis/api-gateway
+aws/                       _overview accounts-and-regions apis/api-gateway
                            apis/effect-http-api apis/effect-rpc apis/schemaless-rpc
+                           bedrock/agentcore-harness bedrock/agentcore-runtime
+                           bedrock/code-interpreter-and-browser bedrock/evaluations
+                           bedrock/gateway bedrock/identity bedrock/knowledge-bases
+                           bedrock/managed-agents bedrock/memory bedrock/models
+                           bedrock/what-is-bedrock bedrock/workspaces
                            compute/choosing-a-runtime compute/ec2 compute/ecs-sandboxes
                            compute/ecs compute/effect-workflows compute/eks
                            compute/hyperpod compute/lambda compute/microvms
@@ -352,7 +358,8 @@ cloudflare/                _overview accounts-and-tokens ai/ai-gateway ai/ai-sea
                            compute/effect-workflows compute/entrypoints
                            compute/gradual-deployments compute/hibernatable-websockets
                            compute/previews compute/python-workers compute/rate-limiting
-                           compute/run-a-container compute/tcp compute/worker-loader
+                           compute/run-a-container compute/tcp compute/udp
+                           compute/worker-loader
                            compute/workers-for-platforms-multi-tenant
                            compute/workers-for-platforms compute/workers
                            compute/workflows data/artifacts
@@ -375,10 +382,11 @@ cloudflare/                _overview accounts-and-tokens ai/ai-gateway ai/ai-sea
                            observability/analytics-engine
                            observability/axiom-observability
                            observability/workers-tracing security/access
-                           security/secrets-env security/secrets-store
-                           security/turnstile setup tutorial/part-1 tutorial/part-2
-                           tutorial/part-3 tutorial/part-4 tutorial/part-5
-                           tutorial/part-6 what-is-cloudflare
+                           security/federated-identity security/secrets-env
+                           security/secrets-store security/turnstile setup
+                           tutorial/part-1 tutorial/part-2 tutorial/part-3
+                           tutorial/part-4 tutorial/part-5 tutorial/part-6
+                           what-is-cloudflare
 cluster/                   _overview aws calling cloudflare crons databases docker
                            entities existing-programs fly gcp hetzner kubernetes
                            middleware pools railway setup singletons tutorial/part-1
@@ -419,6 +427,7 @@ digitalocean/              _overview ai/action-gateway ai/agent-harness ai/genai
                            teams-projects-and-tokens tutorial/part-1 tutorial/part-2
                            tutorial/part-3 tutorial/part-4 tutorial/part-5
                            what-is-digitalocean
+discord/                   _overview setup what-is-discord
 docker/                    _overview build-caches build-images cloud-runtimes containers
                            effectful-services engines-and-contexts limits-and-security
                            local-services networks registries remote-images services
@@ -441,8 +450,8 @@ e2b/                       _overview api-keys lifecycle-events network-and-secre
                            tutorial/part-2 tutorial/part-3 tutorial/part-4
                            tutorial/part-5 tutorial/part-6 volumes what-is-e2b
 environments/              1password auth-providers ci custom-auth-provider doppler
-                           infisical local-development profiles secret-providers secrets
-                           stages worktrees
+                           infisical local-development profiles proton-pass
+                           secret-providers secrets stages worktrees
 fly/                       _overview compute/apps compute/connecting-services
                            compute/deployments compute/machines compute/regions
                            compute/services compute/sprites data/drizzle-postgres
@@ -472,14 +481,16 @@ gcp/                       _overview ai/vertex-ai apis/effect-http-api apis/effe
                            security/federated-identity security/iam security/secrets-kms
                            setup tutorial/part-1 tutorial/part-2 tutorial/part-3
                            tutorial/part-4 tutorial/part-5 what-is-gcp
+                           workspace/delegation workspace/domains workspace/groups
+                           workspace/users
 git/                       _overview blocks/_overview blocks/auth blocks/blob-store
                            blocks/engine blocks/hasher blocks/registry
                            blocks/repositories blocks/server clone-and-push
-                           getting-started github-api pull-requests recipes/_overview
-                           recipes/cloudflare-aws recipes/cloudflare recipes/scaling
-                           recipes/your-own-store repositories tutorial/part-1
-                           tutorial/part-2 tutorial/part-3 tutorial/part-4
-                           tutorial/part-5 tutorial/part-6 what-is-git
+                           garbage-collection getting-started github-api pull-requests
+                           recipes/_overview recipes/cloudflare-aws recipes/cloudflare
+                           recipes/scaling recipes/your-own-store repositories
+                           tutorial/part-1 tutorial/part-2 tutorial/part-3
+                           tutorial/part-4 tutorial/part-5 tutorial/part-6 what-is-git
 github/                    _overview accounts-and-tokens actions-config events
                            repository setup what-is-github
 hetzner/                   _overview compute/servers compute/services

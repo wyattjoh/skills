@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/github/setup
      upstream: website/src/content/docs/github/setup.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Setup
 
@@ -100,7 +100,7 @@ you already have in hand — useful in tests:
 Effect.provide(GitHub.fromToken(token))
 ```
 
-`fromToken` accepts a plain string or a `Redacted` value, plus an
+`fromToken` takes the token as a `Redacted` value, plus an
 optional `baseUrl` for GitHub Enterprise:
 
 ```typescript

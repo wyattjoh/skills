@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/workerd/native-workflows
      upstream: website/src/content/docs/workerd/native-workflows.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Workflows
 

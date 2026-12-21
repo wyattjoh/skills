@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/hetzner/tutorial/part-1
      upstream: website/src/content/docs/hetzner/tutorial/part-1.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Part 1: Your First Server
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cloudflare/compute/tcp
      upstream: website/src/content/docs/cloudflare/compute/tcp.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Accept TCP connections
 
@@ -122,9 +122,10 @@ export default Alchemy.Stack(
 After the deploy, `nc tcp.example.com 9000` prints `hello` and echoes
 each line back in capitals.
 
-A zone gets one Worker-origin application on one port, unless it has
-Spectrum Enterprise. The application takes TCP only, and `tls` may be
-`off` or `flexible`.
+Without Spectrum Enterprise, a zone gets one TCP Worker-origin
+application on one port, and `tls` may be `off` or `flexible`. A `udp/`
+protocol sends UDP flows to the same handler: see
+[Accept UDP packets](/cloudflare/compute/udp).
 
 ## Connect from another Worker
 

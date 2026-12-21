@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/subscriptions-and-resource-groups
      upstream: website/src/content/docs/azure/subscriptions-and-resource-groups.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Subscriptions and resource groups
 

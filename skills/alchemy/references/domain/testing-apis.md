@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/domain/testing-apis
      upstream: website/src/content/docs/domain/testing-apis.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Testing an Api
 

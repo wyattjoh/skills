@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/rivet/actors
      upstream: website/src/content/docs/rivet/actors.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Four ways to build Actors
 

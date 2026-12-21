@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/networking/edge
      upstream: website/src/content/docs/aws/networking/edge.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # EC2 at the edge
 

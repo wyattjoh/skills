@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/rivet/rivetkit
      upstream: website/src/content/docs/rivet/rivetkit.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # RivetKit Actors
 

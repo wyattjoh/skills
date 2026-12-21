@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/code-mode
      upstream: website/src/content/docs/ai/code-mode.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Code mode
 

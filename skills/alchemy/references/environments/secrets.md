@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/environments/secrets
      upstream: website/src/content/docs/environments/secrets.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Secrets & Config
 
@@ -13,8 +13,8 @@ vary per [stage](/environments/stages) and [profile](/environments/profiles).
 
 Where those values come from is the stack's business. By default
 that is `.env` plus the shell; a stack can instead read them from
-[Doppler](/environments/doppler), [Infisical](/environments/infisical), or
-[1Password](/environments/1password),
+[Doppler](/environments/doppler), [Infisical](/environments/infisical),
+[1Password](/environments/1password), or [Proton Pass](/environments/proton-pass),
 and layer several sources in a chosen order.
 See [Secret providers](/environments/secret-providers).
 

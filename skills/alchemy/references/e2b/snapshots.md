@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/e2b/snapshots
      upstream: website/src/content/docs/e2b/snapshots.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Snapshots & forks
 

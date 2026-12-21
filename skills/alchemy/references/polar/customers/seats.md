@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/polar/customers/seats
      upstream: website/src/content/docs/polar/customers/seats.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Seats and teams
 

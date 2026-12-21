@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/fly/compute/services
      upstream: website/src/content/docs/fly/compute/services.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Services
 
@@ -356,9 +356,9 @@ can be unavailable during deployment; this is not blue/green deployment.
 Yield `Config` in the constructor. Alchemy reads the value from the env of
 whoever deploys and stores it as a secret on the Service's App, under a
 name scoped to the Service, so it never appears in the Machine config and
-never collides with another secret on the App. A Service in a shared App (`app`) writes it
-into the Machine env instead, because Fly gives every App secret to every
-Machine in the App.
+never collides with another secret on the App. A Service in a shared App (`app`) stores
+it the same way, and lists only the App's unscoped secrets, so one Service never sees
+another's. A Machine Alchemy doesn't manage (`fly deploy`) still sees every App secret.
 
 ```typescript
 import * as Config from "effect/Config";

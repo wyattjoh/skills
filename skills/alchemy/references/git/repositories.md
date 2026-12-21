@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/git/repositories
      upstream: website/src/content/docs/git/repositories.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Repositories
 
@@ -92,6 +92,11 @@ Import pulls from any public git URL. Both return at once with
 `status: "importing"`. Poll `repos.get` until it reads `"ready"`.
 
 ## Deleting
+
+To reclaim space after deleting a branch or rewriting history without
+deleting the repository, run [garbage collection](/git/garbage-collection).
+
+To delete the entire repository:
 
 ```typescript
 yield* client.repos.delete({ params: { owner: "acme", repo: "web" } });

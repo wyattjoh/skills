@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/better-auth/guides/configuration
      upstream: website/src/content/docs/better-auth/guides/configuration.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Config and secrets
 

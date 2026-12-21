@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/docker/build-caches
      upstream: website/src/content/docs/docker/build-caches.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Build caches
 

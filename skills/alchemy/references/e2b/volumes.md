@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/e2b/volumes
      upstream: website/src/content/docs/e2b/volumes.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Volumes
 

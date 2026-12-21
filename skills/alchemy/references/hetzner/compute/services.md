@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/hetzner/compute/services
      upstream: website/src/content/docs/hetzner/compute/services.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Services
 
@@ -81,7 +81,8 @@ up and the unit restarted, a few seconds end to end.
 :::caution[The `/health` route is load-bearing]
 A Service that declares a `port` **must serve `/health`** — the
 deploy polls it and fails (dumping the unit's journal into the
-output) if it never answers. Keep it trivial:
+output) if it never answers. Set `healthPath` to poll another
+path. Keep it trivial:
 
 ```typescript
 if (url.pathname === "/health") {

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/stripe/guides/webhooks
      upstream: website/src/content/docs/stripe/guides/webhooks.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # React to Stripe events
 

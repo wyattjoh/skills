@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/hetzner/frontend/vocs
      upstream: website/src/content/docs/hetzner/frontend/vocs.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Vocs
 
@@ -109,8 +109,8 @@ export default Alchemy.Stack(
 ```
 
 The live URL is `http://{ipv4}:3000`. The unit listens on port 3000
-and answers `GET /health` (`deployUnit` curls that path whenever
-`PORT` is set). `site.server` and `site.service` are set on deploy.
+and answers `GET /__alchemy/health`, which the deploy polls until the
+process is up. `site.server` and `site.service` are set on deploy.
 
 ## Add environment variables
 

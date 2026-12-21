@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/polar/catalog/license-keys
      upstream: website/src/content/docs/polar/catalog/license-keys.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # License keys
 

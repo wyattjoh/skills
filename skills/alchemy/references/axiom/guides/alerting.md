@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/axiom/guides/alerting
      upstream: website/src/content/docs/axiom/guides/alerting.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Alerting: monitors & notifiers
 

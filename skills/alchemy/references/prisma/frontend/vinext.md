@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/prisma/frontend/vinext
      upstream: website/src/content/docs/prisma/frontend/vinext.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Vinext
 
@@ -118,9 +118,7 @@ const site = yield* Prisma.Website.Vinext("Web", {
 });
 ```
 
-Configure the returned DNS records
-and verify domain status before routing traffic; see
-[Custom domains](/prisma/frontend/websites#custom-domains).
+`domain` saves the hostname as a `Prisma.RoutingUrl`, with a `Prisma.DomainOwnership` that proves your workspace owns it, and makes `site.url` the HTTPS hostname. The deploy does not wait for the hostname to serve: `site.domain.status` is `pending` until the records in `site.domain.records` are published. Pass `dns` to publish them in the same deploy. See [Custom domains](/prisma/frontend/websites#custom-domains).
 
 ## Packaging
 

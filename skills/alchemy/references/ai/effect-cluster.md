@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/effect-cluster
      upstream: website/src/content/docs/ai/effect-cluster.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Effect Cluster
 
@@ -94,6 +94,8 @@ export default class Api extends Docker.Service<Api>()(
 ```
 
 There the Layer deploys the entity and reaches it through the pool's gateway. See [Reach a session](/ai/hosting#reach-a-session) for what the client does.
+
+What the process's Layer binds and reads belongs to the runners: a model's credentials, a tool's bindings and each `Config` value are given to them, and the caller holds only the gateway's URL and token. On an `EcsPool`, an AWS binding grants the runners' own task role: no key is made for them.
 
 ## Bring a harness
 

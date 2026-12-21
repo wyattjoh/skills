@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/archil/tutorial/part-5
      upstream: website/src/content/docs/archil/tutorial/part-5.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Part 5: Testing
 

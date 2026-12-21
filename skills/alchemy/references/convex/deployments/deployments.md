@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/convex/deployments/deployments
      upstream: website/src/content/docs/convex/deployments/deployments.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Deployments
 

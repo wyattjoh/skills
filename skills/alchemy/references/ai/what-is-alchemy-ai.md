@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/what-is-alchemy-ai
      upstream: website/src/content/docs/ai/what-is-alchemy-ai.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # What is Alchemy AI?
 
@@ -304,6 +304,8 @@ A session that never touches a file needs no sandbox. When a tool reads a file o
 const sandbox = yield* AI.Sandbox;
 const result = yield* sandbox.exec(["npm", "test"]);
 ```
+
+Where a session's files live is a [workspace](/ai/workspaces): by default the sandbox's own disk, or storage that outlives the sandbox, like an EFS file system on AWS.
 
 See [Sandboxes](/ai/sandboxes).
 

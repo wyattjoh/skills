@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/email/email
      upstream: website/src/content/docs/azure/email/email.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Sending email
 

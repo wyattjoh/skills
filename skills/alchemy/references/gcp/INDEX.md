@@ -1,6 +1,6 @@
 # gcp index
 
-52 pages. Build on Google Cloud with Alchemy. Declare Cloud Run services, jobs, Firestore, Cloud Storage and Pub/Sub in TypeScript, and let bindings grant each runtime's service account the roles its code uses.
+56 pages. Build on Google Cloud with Alchemy. Declare Cloud Run services, jobs, Firestore, Cloud Storage and Pub/Sub in TypeScript, and let bindings grant each runtime's service account the roles its code uses.
 
 | Page | File | Covers |
 | --- | --- | --- |
@@ -42,7 +42,7 @@
 | Cloud SQL | `data/cloud-sql.md` | Run Postgres on Cloud SQL, connect Cloud Run to it over the Cloud SQL socket with GCP.SQL.Connect, and query it with Drizzle. |
 | Firestore | `data/firestore.md` | Create a Firestore database and read and write documents from Cloud Run with typed Read, Write, and ReadWrite bindings. |
 | Memorystore | `data/memorystore.md` | Create a Memorystore for Redis instance and reach it from Cloud Run over Direct VPC egress with the ReadWriteRedis binding. |
-| Cloud Storage | `data/storage.md` | Create Cloud Storage buckets, read and write objects from Cloud Run with Read, Write, and ReadWrite bindings, and hand out signed download URLs. |
+| Cloud Storage | `data/storage.md` | Create Cloud Storage buckets, read and write objects from Cloud Run with Read, Write, and ReadWrite bindings, and hand out signed download and upload URLs. |
 
 ## frontend/
 
@@ -106,3 +106,12 @@
 | Part 3: Testing | `tutorial/part-3.md` | Write integration tests that deploy your stack and make HTTP requests against the live Cloud Run service. |
 | Part 4: Stages | `tutorial/part-4.md` | Deploy isolated dev, staging, and prod copies of your stack with --stage, and tune Cloud Run per stage. |
 | Part 5: CI/CD | `tutorial/part-5.md` | Deploy from GitHub Actions with Workload Identity Federation — production on main, a preview stage per pull request, no service-account keys in GitHub. |
+
+## workspace/
+
+| Page | File | Covers |
+| --- | --- | --- |
+| Workspace & delegation | `workspace/delegation.md` | How GCP.Directory resources reach Google Workspace — a service account with domain-wide delegation acting as one of your Workspace administrators, signed by your GCP profile without a key. |
+| Domains | `workspace/domains.md` | The domains of a Workspace account — the primary domain it was created with, and secondary domains users and groups can have addresses on. |
+| Groups & members | `workspace/groups.md` | Workspace groups — a shared address that delivers to its members, and that Drive, Calendar and Google Cloud IAM can grant access to — and the users and groups in them. |
+| Users & organizational units | `workspace/users.md` | Workspace users and the organizational units they sit in — create users, place them in a tree of units, rename them in place, and adopt existing ones. |

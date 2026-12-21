@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/kubernetes/clusters/eks
      upstream: website/src/content/docs/kubernetes/clusters/eks.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Amazon EKS
 

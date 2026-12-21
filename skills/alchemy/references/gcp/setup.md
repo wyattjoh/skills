@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/gcp/setup
      upstream: website/src/content/docs/gcp/setup.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Setup
 
@@ -117,14 +117,14 @@ Regional resources created without a `location` / `region` prop land in
 the default region. It comes with the credential (the profile's
 `region`, which `alchemy profile` asks for), else `us-central1`. To pin
 a stack to a region regardless of the credential, provide
-`GCP.Region(...)`:
+`GCP.region(...)`:
 
 ```typescript
 export default Alchemy.Stack(
   "App",
   {
     providers: GCP.providers().pipe(
-      Layer.provideMerge(GCP.Region("europe-west1")),
+      Layer.provideMerge(GCP.region("europe-west1")),
     ),
     state: GCP.state(),
   },
@@ -143,7 +143,7 @@ residency, send every regional request to its regional endpoint:
 
 ```typescript
 GCP.providers().pipe(
-  Layer.provideMerge(GCP.RegionalEndpoints("prefer")),
+  Layer.provideMerge(GCP.regionalEndpoints("prefer")),
 );
 ```
 

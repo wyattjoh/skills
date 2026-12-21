@@ -1,10 +1,10 @@
 <!-- source: https://alchemy.run/gcp/data/storage
      upstream: website/src/content/docs/gcp/data/storage.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Cloud Storage
 
-> Create Cloud Storage buckets, read and write objects from Cloud Run with Read, Write, and ReadWrite bindings, and hand out signed download URLs.
+> Create Cloud Storage buckets, read and write objects from Cloud Run with Read, Write, and ReadWrite bindings, and hand out signed download and upload URLs.
 
 Cloud Storage holds files. Declare a Bucket, bind it to your service,
 and `get`, `put`, `list`, and `delete` objects.
@@ -114,18 +114,34 @@ const { objects, prefixes, nextPageToken } = yield* files.list({
   caption="A Bucket stores objects flat, by name. A folder is only a shared prefix, and listing one reads the names that start with it."
 />
 
-## Signed download URLs
+## Signed URLs
 
 `SignGetObjectUrl` gives a browser a link to a private object:
 
 ```typescript
 const sign = yield* GCP.Storage.SignGetObjectUrl(Uploads);
 // …
-const url = yield* sign({ object: "reports/2026.pdf", expiresIn: 3600 });
+const { url } = yield* sign({ object: "reports/2026.pdf", expiresIn: 3600 });
 ```
 
-The URL is signed with the service's own identity. There's no key
-file. Provide `GCP.Storage.SignGetObjectUrlHttp`.
+`SignPutObjectUrl` lets a browser upload straight to the bucket. Every
+field is signed, and `headers` holds what the browser must send:
+
+```typescript
+const signPut = yield* GCP.Storage.SignPutObjectUrl(Uploads);
+// …
+const upload = yield* signPut({
+  object: "avatars/user-1.png",
+  contentType: "image/png",
+  contentLength: size,
+  ifGenerationMatch: "0", // never overwrite
+});
+// fetch(upload.url, { method: upload.method, headers: upload.headers, body })
+```
+
+The URLs are signed with the service's own identity. There's no key
+file. Provide `GCP.Storage.SignGetObjectUrlHttp` and
+`GCP.Storage.SignPutObjectUrlHttp`.
 
 ## Mount a bucket
 

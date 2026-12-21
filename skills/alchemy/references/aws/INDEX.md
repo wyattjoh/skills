@@ -1,6 +1,6 @@
 # aws index
 
-72 pages. Build on AWS with Alchemy. Declare Lambda Functions, containers, tables, buckets and queues in TypeScript, and let bindings write each runtime's IAM policy from the calls its code makes.
+83 pages. Build on AWS with Alchemy. Declare Lambda Functions, containers, tables, buckets and queues in TypeScript, and let bindings write each runtime's IAM policy from the calls its code makes.
 
 | Page | File | Covers |
 | --- | --- | --- |
@@ -11,12 +11,6 @@
 | Setup | `setup.md` | Connect Alchemy to AWS with an AWS CLI profile (console login, SSO, credential_process, assumed roles), stored access keys, or CI environment credentials. |
 | What is AWS? | `what-is-aws.md` | The concepts behind AWS — accounts, regions, IAM identities and policies, resources and ARNs, runtimes, event sources, VPCs and the edge — and how @alchemy.run/aws models each of them. |
 
-## ai/
-
-| Page | File | Covers |
-| --- | --- | --- |
-| Bedrock & Effect AI | `ai/bedrock.md` | Drive Effect's LanguageModel service with Amazon Bedrock models from a Lambda Function — IAM-scoped bindings, streaming, and tool calling over the Converse API. |
-
 ## apis/
 
 | Page | File | Covers |
@@ -25,6 +19,23 @@
 | Effect HTTP API on Lambda | `apis/effect-http-api.md` | Build a schema-validated HTTP API with Effect's HttpApi module and deploy it as an AWS Lambda Function behind a Function URL. |
 | Effect RPC on Lambda | `apis/effect-rpc.md` | Build a typed RPC API with Effect's Rpc module and deploy it as an AWS Lambda Function behind a Function URL. |
 | Schemaless RPC | `apis/schemaless-rpc.md` | Typed RPC from a Lambda Function into a MicroVM with no schema — declare the image's Shape, connect, get the client. |
+
+## bedrock/
+
+| Page | File | Covers |
+| --- | --- | --- |
+| AgentCore Harness | `bedrock/agentcore-harness.md` | Run an AI process's sessions on an AgentCore Harness, AWS's own agent loop declared as configuration, with each session in a microVM and your tools answered by your program. |
+| AgentCore Runtime | `bedrock/agentcore-runtime.md` | Host an AI process on AgentCore Runtime with a microVM for each session, run Claude Code in it, or use a Runtime's sessions as any harness's sandboxes. |
+| Code Interpreter and Browser | `bedrock/code-interpreter-and-browser.md` | Give an AI process tools that run code in an AgentCore Code Interpreter sandbox and browse in a cloud browser that can keep a signed-in profile. |
+| Evaluations | `bedrock/evaluations.md` | Judge what your agents did from their traces with AgentCore evaluators, on a sample of live sessions or a dataset of cases. |
+| Gateway and Policies | `bedrock/gateway.md` | Share tools between agents over MCP with an AgentCore Gateway, check every call against Cedar policies, and route and rate-limit its requests. |
+| Identity and Keys | `bedrock/identity.md` | Keep the API keys and OAuth clients an AI process's tools need in AgentCore Identity, keep every key out of the session's sandbox, and name agents in IAM. |
+| Knowledge Bases | `bedrock/knowledge-bases.md` | Give an AI process your documents with a Bedrock knowledge base, fed from S3 and searched by a tool the process mentions. |
+| Claude Managed Agents | `bedrock/managed-agents.md` | Run an AI process's sessions on Claude Managed Agents, where Bedrock runs Claude's own agent loop and Claude's commands run in a tool runner you own. |
+| Memory | `bedrock/memory.md` | Let an AI process remember what it learns about a person across sessions with AgentCore Memory, through tools that record events and search the facts extracted from them. |
+| Models | `bedrock/models.md` | Back an AI process's model with one Amazon Bedrock hosts, signed with the host's IAM role, or call a Bedrock model directly through Effect AI's LanguageModel. |
+| What is Bedrock? | `bedrock/what-is-bedrock.md` | Amazon Bedrock's models, Claude Managed Agents and AgentCore, and where each fits when you run AI processes on AWS with Alchemy AI. |
+| Workspaces | `bedrock/workspaces.md` | Keep each AI session's files on AgentCore Runtime, on session storage, EFS, S3 Files or an S3 bucket, and choose by what has to survive. |
 
 ## compute/
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/facts
      upstream: website/src/content/docs/ontology/facts.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Facts
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/kubernetes/workloads/jobs
      upstream: website/src/content/docs/kubernetes/workloads/jobs.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Jobs & CronJobs
 

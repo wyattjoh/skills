@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/domain/rewrite
      upstream: website/src/content/docs/domain/rewrite.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Rewrite
 
@@ -185,7 +185,7 @@ export const forgetOwnerOrReport = Effect.fn(function* (
 
 A rewrite that removes the instance is not checked, since it leaves no state to check.
 
-That check happens when the rewrite meets an instance. To learn before any does, [verify the model](/domain/verifying-models#rewrites-and-compactions-are-verified-too): it proves the rewrite keeps every invariant, or shows the sequence of commands after which it breaks one.
+That check happens when the rewrite meets an instance. To learn before any does, [verify the model](/domain/verifying-models#rewrites-and-compactions): it proves the rewrite keeps every invariant, or shows the sequence of commands after which it breaks one.
 
 ## It runs once per id
 

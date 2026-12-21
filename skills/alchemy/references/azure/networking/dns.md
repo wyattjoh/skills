@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/networking/dns
      upstream: website/src/content/docs/azure/networking/dns.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # DNS & custom domains
 
@@ -179,6 +179,29 @@ See [App Service](/azure/compute/app-service) for plans.
 A Front Door custom domain validates with a `_dnsauth.<name>` `TXT`
 record and gets a managed certificate. See
 [Front Door & CDN](/azure/networking/front-door#use-your-own-domain).
+
+## Publish other platforms' records in Azure DNS
+
+`Azure.Dns.Adapter()` lets a site on another platform publish its
+custom-domain records in an Azure DNS zone, such as an AWS website's
+certificate validation and alias records:
+
+```typescript
+yield* AWS.Website.StaticSite("Site", {
+  path: "./dist",
+  domain: {
+    name: "www.example.com",
+    dns: Azure.Dns.Adapter({ zone: "example.com" }),
+  },
+});
+```
+
+The adapter declares `Azure.Dns.RecordList` resources, which add their
+values to each record set and leave other values alone. A zone given by
+name is found across the subscription; pass `resourceGroup` too, or pass
+an `Azure.Dns.Zone` resource, to name it exactly. Azure DNS can't put a
+`CNAME` at the zone apex, so point apex hostnames at addresses. See
+[DNS Adapters](/infrastructure-as-code/dns-adapters).
 
 ## Where next
 

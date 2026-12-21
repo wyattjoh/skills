@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/convex/tutorial/part-1
      upstream: website/src/content/docs/convex/tutorial/part-1.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Part 1: Your First Stack
 
@@ -18,7 +18,7 @@ Finish [Convex setup](/convex/setup) and [Cloudflare setup](/cloudflare/setup). 
 
 <PackageManagers add="convex" />
 
-`Convex.Functions` pushes with your project's own `convex` CLI.
+`Convex.Functions` bundles your functions with your project's own `convex` package.
 
 ## Declare a table
 

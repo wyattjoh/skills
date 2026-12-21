@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/workerd/databases
      upstream: website/src/content/docs/workerd/databases.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Databases and analytics
 
@@ -25,7 +25,7 @@ const database = yield* Workerd.Hyperdrive("DATABASE", {
 return {
   fetch: Effect.gen(function* () {
     const url = yield* database.connectionString;
-    // new Client({ connectionString: url })
+    // new Client({ connectionString: Redacted.value(url) })
     return HttpServerResponse.text("connected");
   }),
 };

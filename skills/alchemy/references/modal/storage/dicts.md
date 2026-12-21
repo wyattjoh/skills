@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/modal/storage/dicts
      upstream: website/src/content/docs/modal/storage/dicts.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Dicts
 

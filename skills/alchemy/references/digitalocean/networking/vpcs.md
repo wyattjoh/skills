@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/digitalocean/networking/vpcs
      upstream: website/src/content/docs/digitalocean/networking/vpcs.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # VPCs and NAT
 

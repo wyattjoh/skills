@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/project-layout
      upstream: website/src/content/docs/ai/project-layout.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Project layout
 

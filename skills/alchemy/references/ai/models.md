@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/models
      upstream: website/src/content/docs/ai/models.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Models
 
@@ -161,7 +161,7 @@ export const FastLive = Layer.unwrap(
 ).pipe(Layer.provide(Cloudflare.Workers.AIBinding));
 ```
 
-The Effect runs where the harness is yielded, so the binding it declares is part of the deploy. See [Effect AI on Cloudflare](/cloudflare/ai/effect-ai), [Bedrock](/aws/ai/bedrock) and [Vertex AI](/gcp/ai/vertex-ai).
+The Effect runs where the harness is yielded, so the binding it declares is part of the deploy. See [Effect AI on Cloudflare](/cloudflare/ai/effect-ai), [Bedrock](/aws/bedrock/models) and [Vertex AI](/gcp/ai/vertex-ai).
 
 ## Set the default model
 
@@ -206,6 +206,8 @@ export const SmartLive = Smart.layer(languageModel).pipe(Layer.provide(SpendCapL
 ```
 
 A refusal fails the round. See [Delegation](/ai/delegation#meter-or-cap-each-users-spend).
+
+A harness that hands the model's rounds to a service runs it once for each thing it hands over. See [Bedrock models](/aws/bedrock/models#meter-and-check-a-turn).
 
 ## List models on a harness
 

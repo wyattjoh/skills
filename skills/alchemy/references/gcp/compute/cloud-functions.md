@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/gcp/compute/cloud-functions
      upstream: website/src/content/docs/gcp/compute/cloud-functions.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Cloud Functions
 

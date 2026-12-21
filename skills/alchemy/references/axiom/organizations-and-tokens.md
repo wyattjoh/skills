@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/axiom/organizations-and-tokens
      upstream: website/src/content/docs/axiom/organizations-and-tokens.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Organizations and tokens
 

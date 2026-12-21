@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/frontend/effect-ui
      upstream: website/src/content/docs/aws/frontend/effect-ui.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Effect UI
 

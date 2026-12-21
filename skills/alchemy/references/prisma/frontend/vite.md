@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/prisma/frontend/vite
      upstream: website/src/content/docs/prisma/frontend/vite.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Vite
 
@@ -139,10 +139,7 @@ export const Website = Prisma.Website.Vite("Website", {
 });
 ```
 
-This creates `Prisma.CustomDomain` and makes `site.url` the HTTPS hostname.
-Configure the
-returned DNS records yourself and verify provisioning status before
-cutover; see [Custom domains](/prisma/frontend/websites#custom-domains).
+`domain` saves the hostname as a `Prisma.RoutingUrl`, with a `Prisma.DomainOwnership` that proves your workspace owns it, and makes `site.url` the HTTPS hostname. The deploy does not wait for the hostname to serve: `site.domain.status` is `pending` until the records in `site.domain.records` are published. Pass `dns` to publish them in the same deploy. See [Custom domains](/prisma/frontend/websites#custom-domains).
 
 ## Where next
 

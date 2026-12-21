@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/workerd/queues
      upstream: website/src/content/docs/workerd/queues.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Queues
 

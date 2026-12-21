@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/command/memoization
      upstream: website/src/content/docs/command/memoization.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Memoization: builds & one-off commands
 

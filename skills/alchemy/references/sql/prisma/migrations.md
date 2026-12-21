@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/sql/prisma/migrations
      upstream: website/src/content/docs/sql/prisma/migrations.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Migrations
 
@@ -23,7 +23,7 @@ yield* Prisma.Migrate("migrate", {
 });
 ```
 
-Here `databaseUrl` is a deploy-time database URL (plain or redacted), not the
+Here `databaseUrl` is a deploy-time database URL as a `Redacted` value, not the
 runtime connection Effect passed to the query client. Register
 `Prisma.providers()` alongside your database providers.
 

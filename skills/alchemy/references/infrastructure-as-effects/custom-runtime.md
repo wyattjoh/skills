@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/infrastructure-as-effects/custom-runtime
      upstream: website/src/content/docs/infrastructure-as-effects/custom-runtime.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Custom Runtime
 

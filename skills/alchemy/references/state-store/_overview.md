@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/state-store
      upstream: website/src/content/docs/state-store/index.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # State Store
 

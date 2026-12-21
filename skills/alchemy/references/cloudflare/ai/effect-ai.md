@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cloudflare/ai/effect-ai
      upstream: website/src/content/docs/cloudflare/ai/effect-ai.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Effect AI
 
@@ -257,7 +257,7 @@ model })` — is the same.
 - [`@effect/ai-amazon-bedrock`](https://www.npmjs.com/package/@effect/ai-amazon-bedrock)
 - `Cloudflare.Workers.AI` (the native Workers AI binding, via Alchemy itself)
 - `Cloudflare.AI.Gateway` (Workers AI behind an AI Gateway, via Alchemy itself)
-- [`AWS.Bedrock.LanguageModel`](/aws/ai/bedrock) (Amazon Bedrock over the
+- [`AWS.Bedrock.LanguageModel`](/aws/bedrock/models) (Amazon Bedrock over the
   Converse API with IAM-scoped bindings, via Alchemy itself)
 
 ## Where to go next

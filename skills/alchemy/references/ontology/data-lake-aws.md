@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/data-lake-aws
      upstream: website/src/content/docs/ontology/data-lake-aws.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Data lake on AWS
 

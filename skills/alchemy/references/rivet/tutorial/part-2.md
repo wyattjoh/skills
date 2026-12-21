@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/rivet/tutorial/part-2
      upstream: website/src/content/docs/rivet/tutorial/part-2.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Part 2: Messages in SQL
 

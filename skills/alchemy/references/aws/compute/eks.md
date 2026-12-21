@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/compute/eks
      upstream: website/src/content/docs/aws/compute/eks.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # EKS
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/environments/auth-providers
      upstream: website/src/content/docs/environments/auth-providers.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Auth Providers
 

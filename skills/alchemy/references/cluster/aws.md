@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cluster/aws
      upstream: website/src/content/docs/cluster/aws.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # AWS
 
@@ -209,6 +209,12 @@ export const Default = ClusterAWS.EcsPool("Default", {
   gateway: ClusterAWS.LoadBalancerGateway({ scheme: "internal" }),
 }).pipe(Layer.provide(Database));
 ```
+
+## Drain calls when a runner leaves
+
+Both `LoadBalancerGateway` and `CloudFrontGateway` accept `deregistrationDelay`. For example, `ClusterAWS.LoadBalancerGateway({ deregistrationDelay: "60 seconds" })` gives in-flight calls up to a minute to finish when a runner leaves. A shorter delay can interrupt long calls or streams.
+
+AWS uses 300 seconds for a new target group. Omitting the option leaves an existing target group's setting unchanged. To restore the AWS default, set `deregistrationDelay: "300 seconds"` explicitly.
 
 ## Call it from a Lambda
 

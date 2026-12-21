@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/planetscale/guides/preview-branches
      upstream: website/src/content/docs/planetscale/guides/preview-branches.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Preview branches per PR
 

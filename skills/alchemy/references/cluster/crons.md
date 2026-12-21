@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cluster/crons
      upstream: website/src/content/docs/cluster/crons.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Crons
 

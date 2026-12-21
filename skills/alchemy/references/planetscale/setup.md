@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/planetscale/setup
      upstream: website/src/content/docs/planetscale/setup.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Setup
 
@@ -42,14 +42,14 @@ you already have in hand — useful in tests:
 ```typescript
 Effect.provide(
   Planetscale.fromToken({
-    tokenId: "abcd1234",
-    token: "api-token-secret",
+    tokenId: Redacted.make("abcd1234"),
+    token: Redacted.make("api-token-secret"),
     organization: "my-org",
   }),
 )
 ```
 
-`tokenId` and `token` accept plain strings or `Redacted` values.
+`tokenId` and `token` are `Redacted` values.
 
 ## API base URL
 

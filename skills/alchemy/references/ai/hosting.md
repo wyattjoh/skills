@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/hosting
      upstream: website/src/content/docs/ai/hosting.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Where sessions run
 
@@ -38,7 +38,7 @@ const EngineerSessions = AICloudflare.DurableObjectSessions(
 );
 ```
 
-Each platform has a page: [Cloudflare](/ai/cloudflare), [Rivet](/ai/rivet), [Effect Cluster](/ai/effect-cluster), and [in memory](/ai/in-memory) for tests. The rest of what follows is the same on all of them.
+Each platform has a page: [Cloudflare](/ai/cloudflare), [AWS](/aws/bedrock/agentcore-runtime#host-the-processes-on-the-runtime) (`AIAWS.AgentCoreSessions`, a microVM for each session), [Rivet](/ai/rivet), [Effect Cluster](/ai/effect-cluster), and [in memory](/ai/in-memory) for tests. The rest of what follows is the same on all of them.
 
 ## One object for each session
 

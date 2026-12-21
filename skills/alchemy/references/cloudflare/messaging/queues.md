@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cloudflare/messaging/queues
      upstream: website/src/content/docs/cloudflare/messaging/queues.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Queues
 

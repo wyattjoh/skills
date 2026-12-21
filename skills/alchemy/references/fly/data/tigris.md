@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/fly/data/tigris
      upstream: website/src/content/docs/fly/data/tigris.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Tigris
 
@@ -67,6 +67,25 @@ export default class Api extends Fly.Service<Api>()(
   }).pipe(Effect.provide([Fly.PutObjectHttp, Fly.GetObjectHttp])),
 ) {}
 ```
+
+## Presign uploads and downloads
+
+`PresignPutObject` hands a browser a URL to upload one object straight to the bucket. It takes S3's `PutObject` fields and signs each one; `headers` holds what the browser must send:
+
+```typescript
+const presignPut = yield* Fly.PresignPutObject(Data);
+// …
+const upload = yield* presignPut({
+  Key: "avatars/user-1.png",
+  ContentType: "image/png",
+  ContentLength: size, // any other size is refused
+  IfNoneMatch: "*", // as is an overwrite
+  expiresIn: 300,
+});
+// fetch(upload.url, { method: upload.method, headers: upload.headers, body })
+```
+
+`PresignGetObject` does the same for downloads. Provide `Fly.PresignPutObjectHttp` and `Fly.PresignGetObjectHttp`.
 
 ## Public access
 

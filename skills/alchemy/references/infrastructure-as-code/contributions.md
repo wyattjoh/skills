@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/infrastructure-as-code/contributions
      upstream: website/src/content/docs/infrastructure-as-code/contributions.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Provider Contributions
 
@@ -196,6 +196,39 @@ the reference:
 [`AWS/Alchemist/StateStore.ts`](https://github.com/alchemy-run/alchemy/blob/main/packages/aws/src/Alchemist/StateStore.ts)
 and
 [`Cloudflare/Alchemist/StateStore.ts`](https://github.com/alchemy-run/alchemy/blob/main/packages/cloudflare/src/Alchemist/StateStore.ts).
+
+## Trust a local CA
+
+A provider adds to `alchemy dev`'s local runtimes through `localDev`. One
+whose local emulator serves TLS with its own certificate authority lists
+the CA's PEM file in `caCertificateFiles`:
+
+```diff lang="typescript"
+ export default Contributions.make({
+   name: "emulator",
++  localDev: Contributions.lazy(
++    () => import("./LocalDev.ts"),
++    (module) => module.localDev,
++  ),
+ });
+```
+
+```typescript
+// src/LocalDev.ts
+import type { LocalDev } from "alchemy/Contributions";
+import * as Effect from "effect/Effect";
+import { EMULATOR_CA_PATH } from "./Emulator.ts";
+
+export const localDev = Effect.succeed<LocalDev>({
+  caCertificateFiles: [EMULATOR_CA_PATH],
+});
+```
+
+During `alchemy dev`, local Workers and `Command.Dev` processes trust the
+files of every provider together with the caller's `NODE_EXTRA_CA_CERTS`.
+The file may not exist yet, so the emulator can create it during the first
+apply. It is read each time a Worker starts or `Command.Dev` spawns a
+process.
 
 ## What contributed code can use
 

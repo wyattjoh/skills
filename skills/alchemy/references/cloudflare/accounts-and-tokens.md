@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cloudflare/accounts-and-tokens
      upstream: website/src/content/docs/cloudflare/accounts-and-tokens.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Accounts and API tokens
 
@@ -78,4 +78,4 @@ CI can't open a browser. With `CI=true`, Alchemy reads credentials from the envi
 
 ## Next
 
-Values your Workers read, like a third-party API key, are covered in [Secrets & env](/cloudflare/security/secrets-env). Secrets shared by several Workers belong in the [Secrets Store](/cloudflare/security/secrets-store). To put sign-in in front of an app, see [Access](/cloudflare/security/access).
+Values your Workers read, like a third-party API key, are covered in [Secrets & env](/cloudflare/security/secrets-env). Secrets shared by several Workers belong in the [Secrets Store](/cloudflare/security/secrets-store). To put sign-in in front of an app, see [Access](/cloudflare/security/access). A Worker that calls AWS, GCP or Azure needs no key at all: see [Federated identity](/cloudflare/security/federated-identity).

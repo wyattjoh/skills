@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/frontend/vite
      upstream: website/src/content/docs/azure/frontend/vite.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Vite
 

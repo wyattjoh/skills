@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/frontend/astro
      upstream: website/src/content/docs/aws/frontend/astro.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Astro
 

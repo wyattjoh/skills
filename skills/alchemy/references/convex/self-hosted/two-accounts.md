@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/convex/self-hosted/two-accounts
      upstream: website/src/content/docs/convex/self-hosted/two-accounts.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ dcfcb24 -->
 
 # Two AWS accounts
 
