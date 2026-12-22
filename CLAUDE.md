@@ -64,7 +64,7 @@ Claude edits matching files:
 
 The repository root is a Claude Code plugin (`wyattjoh`) and the marketplace
 (`wyattjoh-skills`), defined in `.claude-plugin/`. The marketplace also lists each optional
-plugin under `plugins/` (except `plugins/coordinate`, which ships Herdr mods only), so installing `wyattjoh` never pulls them in. It also lists `mattpocock-skills` as a `github` source (`mattpocock/skills`, unpinned); its entry `name` must match that repo's own `plugin.json` name. The root plugin relies on the default
+plugin under `plugins/` (except `plugins/coordinate`, which ships Herdr mods only), so installing `wyattjoh` never pulls them in. It also lists plugins from other repositories as unpinned `github` sources (the README table names them). An entry's `name` must match that repo's own `plugin.json` name; a repo with only a `skills/` folder and no `plugin.json` takes `"strict": false`. The root plugin relies on the default
 `skills/` and `agents/` directories, so new skills and agents ship without manifest
 edits. `version` is intentionally omitted so installs track the commit SHA. Run
 `claude plugin validate .` after touching either manifest.

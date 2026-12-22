@@ -31,12 +31,24 @@ agents such as `researcher` that start in plan mode when linked with `just link`
 the session's mode when loaded from the plugin. The manifests live in
 [`.claude-plugin/`](.claude-plugin/).
 
-### Optional `mattpocock-skills` plugin
+### Optional plugins from other repositories
 
-The marketplace re-lists [mattpocock/skills](https://github.com/mattpocock/skills) as a `github` source that tracks its default branch, so it installs without adding Matt's marketplace separately:
+The marketplace also lists these plugins as `github` sources that track each repository's default branch, so they install without adding another marketplace. Installing `wyattjoh` never pulls them in:
+
+| Plugin              | Repository                                                          | What it adds                                                                    |
+| ------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `mattpocock-skills` | [mattpocock/skills](https://github.com/mattpocock/skills)           | Matt Pocock's engineering skills: grilling, specs and tickets, TDD, code review |
+| `pando`             | [wyattjoh/pando](https://github.com/wyattjoh/pando)                 | The `pando` CLI for Git worktrees                                               |
+| `forgejo`           | [wyattjoh/forgejo](https://github.com/wyattjoh/forgejo)             | The `forgejo` CLI in agent mode                                                 |
+| `herdr-kit`         | [wyattjoh/herdr-kit](https://github.com/wyattjoh/herdr-kit)         | Herdr mod screens built from `@wyattjoh/herdr-ui`                               |
+| `devenv-agents`     | [wyattjoh/devenv-agents](https://github.com/wyattjoh/devenv-agents) | The shared `devenv-agents` module for devenv projects                           |
+| `gh-stack`          | [github/gh-stack](https://github.com/github/gh-stack)               | Stacked pull requests with `gh stack`                                           |
+| `improve`           | [shadcn/improve](https://github.com/shadcn/improve)                 | Codebase audits that produce plans for other agents to execute                  |
+| `cloudflare`        | [cloudflare/skills](https://github.com/cloudflare/skills)           | Cloudflare platform skills and the Cloudflare MCP server                        |
+| `clerk`             | [clerk/skills](https://github.com/clerk/skills)                     | Clerk authentication skills and the Clerk MCP server                            |
 
 ```sh
-claude plugin install mattpocock-skills@wyattjoh-skills
+claude plugin install <plugin>@wyattjoh-skills
 ```
 
 ### Optional `to-code` plugin (Claude Code and pi)

@@ -23,6 +23,75 @@
         "repo": "mattpocock/skills"
       },
       "description": "Matt Pocock's agent skills (grilling, spec/ticket flows, TDD, code review, domain modelling), tracking the latest mattpocock/skills"
+    },
+    {
+      "name": "pando",
+      "source": {
+        "source": "github",
+        "repo": "wyattjoh/pando"
+      },
+      "description": "Skill for the pando CLI: inspect, create, and navigate Git worktrees",
+      "strict": false
+    },
+    {
+      "name": "forgejo",
+      "source": {
+        "source": "github",
+        "repo": "wyattjoh/forgejo"
+      },
+      "description": "Skill for driving a Forgejo host through the forgejo CLI in agent mode",
+      "strict": false
+    },
+    {
+      "name": "herdr-kit",
+      "source": {
+        "source": "github",
+        "repo": "wyattjoh/herdr-kit"
+      },
+      "description": "Skill for building and testing Herdr mod screens with the @wyattjoh/herdr-ui components",
+      "strict": false
+    },
+    {
+      "name": "devenv-agents",
+      "source": {
+        "source": "github",
+        "repo": "wyattjoh/devenv-agents"
+      },
+      "description": "Skill for adding the shared devenv-agents module to an existing devenv project",
+      "strict": false
+    },
+    {
+      "name": "gh-stack",
+      "source": {
+        "source": "github",
+        "repo": "github/gh-stack"
+      },
+      "description": "Skill for managing stacked pull requests with the gh-stack GitHub CLI extension",
+      "strict": false
+    },
+    {
+      "name": "improve",
+      "source": {
+        "source": "github",
+        "repo": "shadcn/improve"
+      },
+      "description": "shadcn's codebase audit skill: finds what is worth doing and writes plans other agents can execute"
+    },
+    {
+      "name": "cloudflare",
+      "source": {
+        "source": "github",
+        "repo": "cloudflare/skills"
+      },
+      "description": "Cloudflare platform skills and the Cloudflare MCP server"
+    },
+    {
+      "name": "clerk",
+      "source": {
+        "source": "github",
+        "repo": "clerk/skills"
+      },
+      "description": "Clerk authentication and user management skills and the Clerk MCP server"
     }
   ]
 }
