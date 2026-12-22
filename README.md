@@ -31,6 +31,14 @@ agents such as `researcher` that start in plan mode when linked with `just link`
 the session's mode when loaded from the plugin. The manifests live in
 [`.claude-plugin/`](.claude-plugin/).
 
+### Optional `mattpocock-skills` plugin
+
+The marketplace re-lists [mattpocock/skills](https://github.com/mattpocock/skills) as a `github` source that tracks its default branch, so it installs without adding Matt's marketplace separately:
+
+```sh
+claude plugin install mattpocock-skills@wyattjoh-skills
+```
+
 ### Optional `to-code` plugin (Claude Code and pi)
 
 [`plugins/to-code/`](plugins/to-code/) gives the agent model-callable herdr fleet tools: `fleet_setup`, `fleet_status`, `fleet_wait`, `fleet_read`,

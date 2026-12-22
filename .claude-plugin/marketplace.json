@@ -15,6 +15,14 @@
       "name": "to-code",
       "source": "./plugins/to-code",
       "description": "Optional herdr fleet tools: model-callable fleet status, wait, read, send, and watch, with wake-on-settle and a dispatch stop gate"
+    },
+    {
+      "name": "mattpocock-skills",
+      "source": {
+        "source": "github",
+        "repo": "mattpocock/skills"
+      },
+      "description": "Matt Pocock's agent skills (grilling, spec/ticket flows, TDD, code review, domain modelling), tracking the latest mattpocock/skills"
     }
   ]
 }

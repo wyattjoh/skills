@@ -1,3 +1,8 @@
+# Run the version pinned in package.json. Without this, a checkout with no installed
+# lefthook falls through the generated hook's runner list to `pnpm lefthook`, and pnpm
+# then installs the workspace and writes pnpm-lock.yaml and pnpm-workspace.yaml.
+lefthook: bunx --no-install lefthook
+
 pre-commit:
   parallel: true
   commands:
