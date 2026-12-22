@@ -20,6 +20,7 @@
  *   bun scan.ts --caches               add global caches to a root-scoped scan
  *   bun scan.ts --json                 machine-readable output
  *   bun scan.ts --apply                delete verified candidates
+ *   bun scan.ts --apply --force        delete even if a build looks active
  */
 
 import { readdir, rm, stat } from "node:fs/promises";
@@ -145,6 +146,8 @@ export class ScanHost extends Context.Service<
 interface Options {
   readonly roots: readonly string[];
   readonly apply: boolean;
+  /** Skips only the running-build check; every candidate is still verified. */
+  readonly force: boolean;
   readonly json: boolean;
   readonly minSizeKb: number;
   readonly maxDepth: number;
@@ -213,6 +216,7 @@ const parseOptions = (argv: readonly string[], HOME: string): Options => {
   return {
     roots: scopedToRoots ? roots : [HOME],
     apply: argv.includes("--apply"),
+    force: argv.includes("--force"),
     json: argv.includes("--json"),
     minSizeKb,
     maxDepth,
@@ -513,8 +517,9 @@ const program = Effect.fn("cleanStorage")(function* (argv: readonly string[]) {
   }
 
   // Scanning is read-only and always safe. Only deletion has to wait for builds
-  // to finish, since removing a target directory mid-build corrupts it.
-  if (options.apply) {
+  // to finish, since removing a target directory mid-build corrupts it. The check
+  // matches whole command lines, so --force exists for its false positives.
+  if (options.apply && !options.force) {
     const running = yield* detectRunningBuilds;
     if (running.length > 0) {
       return yield* new BuildsRunningError({ processes: running });
@@ -585,7 +590,7 @@ export const scanCli = (argv: readonly string[]) =>
         Effect.gen(function* () {
           yield* Console.error("Refusing to run, these look like active builds:");
           for (const proc of error.processes) yield* Console.error(`  ${proc}`);
-          yield* Console.error("Stop them and re-run.");
+          yield* Console.error("Stop them and re-run, or pass --force if none is a real build.");
           return yield* new CliExit({ code: 1 });
         }),
     }),

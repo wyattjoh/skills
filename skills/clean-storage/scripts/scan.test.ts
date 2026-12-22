@@ -292,11 +292,25 @@ describe("clean-storage scan CLI", () => {
           "Refusing to run, these look like active builds:",
           "  4242 cargo build",
           "  4343 rustc",
-          "Stop them and re-run.",
+          "Stop them and re-run, or pass --force if none is a real build.",
           "",
         ].join("\n"),
         effects: [],
       });
+    }),
+  );
+
+  it.effect("--apply --force cleans even while builds look active", () =>
+    Effect.gen(function* () {
+      const result = yield* scan(["--root", CODE, "--apply", "--force"], {
+        ...cleanable,
+        builds: ["4242 npm exec some-server PATH=/home/me/.cargo/bin"],
+      });
+      expect(result.code).toBe(0);
+      expect(result.effects).toEqual([
+        `cargo clean (in ${CODE}/rust)`,
+        `remove ${CODE}/app/node_modules`,
+      ]);
     }),
   );
 

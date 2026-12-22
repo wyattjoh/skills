@@ -28,14 +28,15 @@ so prefer explicit `--root` flags when the user named a location.
 
 Useful flags:
 
-| Flag              | Effect                                      |
-| ----------------- | ------------------------------------------- |
-| `--root <path>`   | Root to walk, repeatable. Default `~`       |
-| `--min-size <MB>` | Hide candidates below this size. Default 10 |
-| `--max-depth <n>` | Walk depth. Default 8                       |
-| `--caches`        | Add global caches to a root-scoped scan     |
-| `--json`          | Machine-readable output                     |
-| `--apply`         | Delete the verified candidates              |
+| Flag              | Effect                                       |
+| ----------------- | -------------------------------------------- |
+| `--root <path>`   | Root to walk, repeatable. Default `~`        |
+| `--min-size <MB>` | Hide candidates below this size. Default 10  |
+| `--max-depth <n>` | Walk depth. Default 8                        |
+| `--caches`        | Add global caches to a root-scoped scan      |
+| `--json`          | Machine-readable output                      |
+| `--apply`         | Delete the verified candidates               |
+| `--force`         | With `--apply`, skip the running-build check |
 
 Global caches (Xcode DerivedData, DeviceSupport, go-build, Playwright, and the
 package manager stores) live outside any scanned root. They are included only in a
@@ -83,7 +84,9 @@ that gets deleted.
 
 The script refuses to run `--apply` while a build process is detected, since cleaning
 build output during a build corrupts or invalidates it. If it refuses, report which
-process blocked it rather than working around the check.
+process blocked it rather than working around the check. The check matches whole command
+lines, so it can flag a process that is not a build. Pass `--force` only when the user
+asks for it after seeing what blocked the run; candidates are still verified.
 
 For every verified Cargo target, apply mode runs `cargo clean` with the sibling
 `Cargo.toml` directory as its working directory. It never directly removes a Cargo
