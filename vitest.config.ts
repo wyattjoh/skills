@@ -15,6 +15,8 @@ export default defineConfig({
     exclude: [
       "**/node_modules/**",
       "skills/*/references/**",
+      // Gitignored checkouts of upstream source, whose own tests don't run here.
+      "skills/*/.source/**",
       "plugins/*/tests/**",
       "plugins/coordinate/**",
     ],
