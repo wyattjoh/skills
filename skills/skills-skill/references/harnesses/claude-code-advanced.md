@@ -79,7 +79,9 @@ Command hooks also accept `args` (exec-form argument list, run without a
 shell) and `asyncRewake` (run in the background and wake Claude when the
 command exits with code 2). Command, HTTP, and MCP tool hooks accept
 `onFailure` (`"continue"` or `"block"`: whether the triggering action goes
-ahead when the hook fails; v2.1.295+).
+ahead when the hook fails; v2.1.295+, and v2.1.328+ on MCP tool hooks). An
+MCP tool hook retries when its server restarts or drops, so it may run twice,
+and `"block"` blocks only if the retry fails.
 
 **HTTP hooks** send a POST request to an endpoint:
 

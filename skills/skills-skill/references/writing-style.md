@@ -19,7 +19,7 @@ Contents:
 
 ## Two budgets
 
-- **Context load** is what always-loaded text costs the agent: every model-invoked description sits in context on every turn, used or not. Once a skill is invoked, its body also stays in the conversation for later turns and is reattached after compaction, so body text is a recurring cost too.
+- **Context load** is what always-loaded text costs the agent: every model-invoked description sits in context on every turn, used or not (Codex CLI lists only names and paths by default since 0.176.0, so there the name carries the trigger). Once a skill is invoked, its body also stays in the conversation for later turns and is reattached after compaction, so body text is a recurring cost too.
 - **Cognitive load** is what the human pays to remember which skills exist and when to run them. Spend it where human judgement matters (user-invoked, side-effectful skills) and remove it elsewhere.
 
 Material reached only through a pointer avoids context load at the cost of the pointer's own line.

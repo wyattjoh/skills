@@ -243,8 +243,12 @@ itself, the session keeps its model, and the same can happen in plan mode, auto
 mode, or under model restrictions.
 Accepts the same values as `/model`, or `inherit` to keep the active model.
 With `context: fork`, this sets the forked subagent's model instead. A value
-excluded by your organization's `availableModels` allowlist is not used and the
-session keeps its current model (Claude Code warns when this happens). Model
+your organization's `availableModels` allowlist blocks is not used and the
+skill runs on the session model (Claude Code warns when this happens). A family
+alias such as `opus` or `sonnet` first falls back to the newest version of that
+family the allowlist permits. Set `enforceAvailableModels` to keep a skill off
+an excluded Default model. See
+[restrict model selection](https://code.claude.com/docs/en/model-config.md#restrict-model-selection). Model
 IDs change with releases. Check the official documentation for current values.
 
 ```yaml
