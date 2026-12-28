@@ -1,4 +1,4 @@
-# TCA 1.27.0 DocC documentation index
+# TCA 1.27.1 DocC documentation index
 
 The vendored submodule ships TCA's full DocC documentation as prose Markdown. These are the
 **authoritative conceptual guides** (the "why" and the modeling tradeoffs), complementing the
@@ -49,7 +49,7 @@ Each line: file -> what it teaches, and which `SKILL.md` topic it backs.
 ## Migration guides (version-to-version upgrade notes)
 
 `Articles/MigrationGuides.md` is the index. Individual guides under `Articles/MigrationGuides/` cover
-`MigratingTo1.4.md` through `MigratingTo1.25.md` (the submodule is pinned to **1.27.0**, and neither 1.26 nor 1.27
+`MigratingTo1.4.md` through `MigratingTo1.25.md` (the submodule is pinned to **1.27.1**, and neither 1.26 nor 1.27
 ships a guide, so 1.25 is the latest one). Read these when an example or older snippet uses a pre-1.26 API and you need
 the modern replacement. The highest-leverage ones for the idioms this skill teaches:
 
@@ -64,7 +64,7 @@ the modern replacement. The highest-leverage ones for the idioms this skill teac
   `Effect.concatenate` and `Effect.map`). 1.26.0 adds unlabeled `scope(_:action:)` and
   `Scope(_:action:)` with no separate guide. 1.27.0 likewise has no guide; its 2.0 preparation
   (soft deprecations of case key path `TestStore.send`, `ReducerBuilder.buildArray`, and scoping
-  through a non-writable key path) is summarized in `SKILL.md` "1.27.0 idioms to internalize
+  through a non-writable key path) is summarized in `SKILL.md` "1.27.1 idioms to internalize
   first".
 
 (Use these to recognize and replace legacy patterns (`WithViewStore`, `@PresentationState`,
@@ -81,4 +81,4 @@ symbol's exact documentation.
 
 Note: `Extensions/Deprecations/*` and the `ViewStore.md`/`WithViewStore.md`/`SwitchStore.md` pages
 document **legacy** APIs. They are useful for understanding old code you encounter, but do not adopt
-those APIs in new code (see `SKILL.md` "1.27.0 idioms to internalize first").
+those APIs in new code (see `SKILL.md` "1.27.1 idioms to internalize first").
