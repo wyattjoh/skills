@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cloudflare/messaging/github-events
      upstream: website/src/content/docs/cloudflare/messaging/github-events.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # React to GitHub events from a Worker
 

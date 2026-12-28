@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/what-is-an-ontology
      upstream: website/src/content/docs/ontology/what-is-an-ontology.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # What is an ontology?
 

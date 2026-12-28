@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/compute/container-apps
      upstream: website/src/content/docs/azure/compute/container-apps.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Container Apps
 

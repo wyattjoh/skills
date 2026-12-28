@@ -13,7 +13,7 @@
 
 | Page | File | Covers |
 | --- | --- | --- |
-| Vertex AI | `ai/vertex-ai.md` | Call Gemini on Vertex AI from Cloud Run with the GenerateContent binding — no API key, just the service's own identity. |
+| Vertex AI | `ai/vertex-ai.md` | Call Gemini and Claude on Vertex AI from Cloud Run — no API key, just the service's own identity. |
 
 ## apis/
 

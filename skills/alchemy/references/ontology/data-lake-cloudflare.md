@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/data-lake-cloudflare
      upstream: website/src/content/docs/ontology/data-lake-cloudflare.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Data lake on Cloudflare
 

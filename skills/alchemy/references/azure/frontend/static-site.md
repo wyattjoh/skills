@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/frontend/static-site
      upstream: website/src/content/docs/azure/frontend/static-site.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Static sites
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/github/accounts-and-tokens
      upstream: website/src/content/docs/github/accounts-and-tokens.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Accounts and tokens
 

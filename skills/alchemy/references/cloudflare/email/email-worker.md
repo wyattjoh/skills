@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cloudflare/email/email-worker
      upstream: website/src/content/docs/cloudflare/email/email-worker.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Receive email in a Worker
 

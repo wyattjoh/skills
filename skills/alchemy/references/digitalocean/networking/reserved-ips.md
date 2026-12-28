@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/digitalocean/networking/reserved-ips
      upstream: website/src/content/docs/digitalocean/networking/reserved-ips.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Reserved IPs
 

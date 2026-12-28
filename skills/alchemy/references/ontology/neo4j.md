@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/neo4j
      upstream: website/src/content/docs/ontology/neo4j.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Neo4j
 

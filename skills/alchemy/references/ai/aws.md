@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/aws
      upstream: website/src/content/docs/ai/aws.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # AWS
 
@@ -61,6 +61,21 @@ Your app provides `Sessions` and reaches a session by its key: `engineer.get("pr
 
 ```typescript
 export const SmartLive = AIAWS.Model(Smart, { model: "us.anthropic.claude-sonnet-5-5" });
+```
+
+Pi and OpenCode call the model themselves. Under them, back it with `AIAWS.AnthropicModel`, which takes the parameters of Anthropic's own API:
+
+```typescript
+export const SmartLive = AIAWS.AnthropicModel(Smart, {
+  model: "us.anthropic.claude-sonnet-5-5",
+  parameters: { cache_control: { type: "ephemeral", ttl: "1h" } },
+});
+```
+
+`AIAWS.OpenAIModel` does the same for OpenAI's:
+
+```typescript
+export const FastLive = AIAWS.OpenAIModel(Fast, { model: "us.openai.gpt-6-luna" });
 ```
 
 See [Models](/aws/bedrock/models).

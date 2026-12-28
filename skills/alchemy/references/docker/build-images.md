@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/docker/build-images
      upstream: website/src/content/docs/docker/build-images.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Build images
 

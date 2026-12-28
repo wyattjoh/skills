@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/modal/workspaces-and-tokens
      upstream: website/src/content/docs/modal/workspaces-and-tokens.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Workspaces and tokens
 

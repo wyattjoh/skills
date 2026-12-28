@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/modal/compute/choosing-a-runtime
      upstream: website/src/content/docs/modal/compute/choosing-a-runtime.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Choosing a runtime
 

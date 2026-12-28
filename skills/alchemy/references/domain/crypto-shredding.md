@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/domain/crypto-shredding
      upstream: website/src/content/docs/domain/crypto-shredding.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Crypto-shredding
 

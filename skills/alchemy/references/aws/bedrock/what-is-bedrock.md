@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/bedrock/what-is-bedrock
      upstream: website/src/content/docs/aws/bedrock/what-is-bedrock.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # What is Bedrock?
 

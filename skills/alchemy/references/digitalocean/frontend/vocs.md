@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/digitalocean/frontend/vocs
      upstream: website/src/content/docs/digitalocean/frontend/vocs.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Vocs
 

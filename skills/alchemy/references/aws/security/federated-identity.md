@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/security/federated-identity
      upstream: website/src/content/docs/aws/security/federated-identity.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Federated identity
 

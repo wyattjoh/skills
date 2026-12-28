@@ -2,12 +2,12 @@
   "source": {
     "repo": "https://github.com/alchemy-run/alchemy.git",
     "ref": "main",
-    "sha": "dcfcb24",
-    "date": "2026-12-20",
+    "sha": "19ab8d5",
+    "date": "2026-12-28",
     "alchemyVersion": "2.0.0-beta.88",
     "effectVersion": "4.2.0"
   },
-  "generated": 1145,
+  "generated": 1146,
   "pages": [
     {
       "title": "Certificate authorities",
@@ -119,15 +119,15 @@
     },
     {
       "title": "Archil",
-      "description": "Run a harness's sandboxes on Archil with AIArchil.Sandboxes, each started from an Archil image, named by its key and paused with its memory and files kept.",
+      "description": "Run a harness's sandboxes on Archil with AIArchil.Sandboxes, each started from an Archil image, named by its key and paused with its memory and files kept. AIArchil.DiskWorkspaces keeps its files on a disk.",
       "area": "ai",
       "group": "",
       "slug": "ai/archil",
       "path": "references/ai/archil.md",
       "upstream": "website/src/content/docs/ai/archil.mdx",
       "url": "https://alchemy.run/ai/archil",
-      "lines": 45,
-      "bytes": 1864
+      "lines": 73,
+      "bytes": 3349
     },
     {
       "title": "AWS",
@@ -138,8 +138,8 @@
       "path": "references/ai/aws.md",
       "upstream": "website/src/content/docs/ai/aws.mdx",
       "url": "https://alchemy.run/ai/aws",
-      "lines": 145,
-      "bytes": 6866
+      "lines": 160,
+      "bytes": 7350
     },
     {
       "title": "Boat",
@@ -347,15 +347,15 @@
     },
     {
       "title": "Modal",
-      "description": "Run a harness's sandboxes on Modal with AIModal.Sandboxes, each started from a Modal image and named by its key. Modal has no pause, so an idle sandbox ends; AIModal.VolumeWorkspaces keeps its files on a Volume.",
+      "description": "Run a harness's sandboxes on Modal with AIModal.Sandboxes, each started from a Modal image and named by its key. Modal has no pause, so an idle sandbox ends; AIModal.VolumeWorkspaces, SnapshotWorkspaces and BucketWorkspaces keep its files.",
       "area": "ai",
       "group": "",
       "slug": "ai/modal",
       "path": "references/ai/modal.md",
       "upstream": "website/src/content/docs/ai/modal.mdx",
       "url": "https://alchemy.run/ai/modal",
-      "lines": 108,
-      "bytes": 4402
+      "lines": 166,
+      "bytes": 7135
     },
     {
       "title": "Models",
@@ -366,8 +366,8 @@
       "path": "references/ai/models.md",
       "upstream": "website/src/content/docs/ai/models.mdx",
       "url": "https://alchemy.run/ai/models",
-      "lines": 219,
-      "bytes": 8059
+      "lines": 478,
+      "bytes": 18609
     },
     {
       "title": "OpenCode",
@@ -486,8 +486,8 @@
       "path": "references/ai/tools.md",
       "upstream": "website/src/content/docs/ai/tools.mdx",
       "url": "https://alchemy.run/ai/tools",
-      "lines": 247,
-      "bytes": 9195
+      "lines": 293,
+      "bytes": 11452
     },
     {
       "title": "Part 1: A process",
@@ -594,8 +594,8 @@
       "path": "references/ai/workspaces.md",
       "upstream": "website/src/content/docs/ai/workspaces.mdx",
       "url": "https://alchemy.run/ai/workspaces",
-      "lines": 154,
-      "bytes": 8123
+      "lines": 161,
+      "bytes": 8586
     },
     {
       "title": "Effect HTTP",
@@ -1062,8 +1062,8 @@
       "path": "references/aws/bedrock/models.md",
       "upstream": "website/src/content/docs/aws/bedrock/models.mdx",
       "url": "https://alchemy.run/aws/bedrock/models",
-      "lines": 132,
-      "bytes": 6400
+      "lines": 174,
+      "bytes": 8305
     },
     {
       "title": "What is Bedrock?",
@@ -1159,7 +1159,7 @@
       "upstream": "website/src/content/docs/aws/compute/eks.mdx",
       "url": "https://alchemy.run/aws/compute/eks",
       "lines": 476,
-      "bytes": 18964
+      "bytes": 18952
     },
     {
       "title": "HyperPod",
@@ -1990,6 +1990,18 @@
       "bytes": 6435
     },
     {
+      "title": "Claude",
+      "description": "Call Anthropic's Claude on a Microsoft Foundry account from an Azure Function or any other runtime, with its own identity and no API key.",
+      "area": "azure",
+      "group": "ai",
+      "slug": "azure/ai/claude",
+      "path": "references/azure/ai/claude.md",
+      "upstream": "website/src/content/docs/azure/ai/claude.mdx",
+      "url": "https://alchemy.run/azure/ai/claude",
+      "lines": 77,
+      "bytes": 3033
+    },
+    {
       "title": "Content Safety",
       "description": "Screen user input and model output with Azure AI Content Safety — score text and images for harm, catch prompt injection, match blocklists — and set content filters on your Azure OpenAI deployments.",
       "area": "azure",
@@ -2046,8 +2058,8 @@
       "path": "references/azure/ai/openai.md",
       "upstream": "website/src/content/docs/azure/ai/openai.mdx",
       "url": "https://alchemy.run/azure/ai/openai",
-      "lines": 198,
-      "bytes": 6431
+      "lines": 234,
+      "bytes": 7710
     },
     {
       "title": "AI Search",
@@ -3870,8 +3882,8 @@
       "path": "references/cloudflare/compute/rate-limiting.md",
       "upstream": "website/src/content/docs/cloudflare/compute/rate-limiting.mdx",
       "url": "https://alchemy.run/cloudflare/compute/rate-limiting",
-      "lines": 156,
-      "bytes": 5310
+      "lines": 220,
+      "bytes": 7521
     },
     {
       "title": "Run a Container",
@@ -7003,7 +7015,7 @@
       "upstream": "website/src/content/docs/domain/verifiable-code.mdx",
       "url": "https://alchemy.run/domain/verifiable-code",
       "lines": 4299,
-      "bytes": 184765
+      "bytes": 204632
     },
     {
       "title": "Verifying a model",
@@ -7014,8 +7026,8 @@
       "path": "references/domain/verifying-models.md",
       "upstream": "website/src/content/docs/domain/verifying-models.mdx",
       "url": "https://alchemy.run/domain/verifying-models",
-      "lines": 1456,
-      "bytes": 78745
+      "lines": 1821,
+      "bytes": 90662
     },
     {
       "title": "Views as security boundaries",
@@ -7895,15 +7907,15 @@
     },
     {
       "title": "Vertex AI",
-      "description": "Call Gemini on Vertex AI from Cloud Run with the GenerateContent binding — no API key, just the service's own identity.",
+      "description": "Call Gemini and Claude on Vertex AI from Cloud Run — no API key, just the service's own identity.",
       "area": "gcp",
       "group": "ai",
       "slug": "gcp/ai/vertex-ai",
       "path": "references/gcp/ai/vertex-ai.md",
       "upstream": "website/src/content/docs/gcp/ai/vertex-ai.mdx",
       "url": "https://alchemy.run/gcp/ai/vertex-ai",
-      "lines": 106,
-      "bytes": 3165
+      "lines": 165,
+      "bytes": 5102
     },
     {
       "title": "Effect HTTP API on Cloud Run",
@@ -9690,8 +9702,8 @@
       "path": "references/kubernetes/objects/helm-charts.md",
       "upstream": "website/src/content/docs/kubernetes/objects/helm-charts.mdx",
       "url": "https://alchemy.run/kubernetes/objects/helm-charts",
-      "lines": 148,
-      "bytes": 5396
+      "lines": 194,
+      "bytes": 7163
     },
     {
       "title": "Manifests",

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/bedrock/code-interpreter-and-browser
      upstream: website/src/content/docs/aws/bedrock/code-interpreter-and-browser.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Code Interpreter and Browser
 

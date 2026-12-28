@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/apis/api-gateway
      upstream: website/src/content/docs/aws/apis/api-gateway.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # REST API (API Gateway v1)
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/github/repository
      upstream: website/src/content/docs/github/repository.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Repositories
 

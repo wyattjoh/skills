@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/fly/compute/deployments
      upstream: website/src/content/docs/fly/compute/deployments.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Blue/green deployments
 

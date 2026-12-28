@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/data/drizzle-aurora
      upstream: website/src/content/docs/aws/data/drizzle-aurora.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Drizzle + Aurora PostgreSQL
 

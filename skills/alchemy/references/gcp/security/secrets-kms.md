@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/gcp/security/secrets-kms
      upstream: website/src/content/docs/gcp/security/secrets-kms.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Secret Manager & KMS
 

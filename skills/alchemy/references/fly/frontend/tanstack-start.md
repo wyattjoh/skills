@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/fly/frontend/tanstack-start
      upstream: website/src/content/docs/fly/frontend/tanstack-start.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # TanStack Start
 

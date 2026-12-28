@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/modal/networking/network
      upstream: website/src/content/docs/modal/networking/network.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Network & tunnels
 

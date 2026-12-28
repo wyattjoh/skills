@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/compute/hyperpod
      upstream: website/src/content/docs/aws/compute/hyperpod.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # HyperPod
 

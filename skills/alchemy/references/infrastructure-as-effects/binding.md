@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/infrastructure-as-effects/binding
      upstream: website/src/content/docs/infrastructure-as-effects/binding.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Bindings
 

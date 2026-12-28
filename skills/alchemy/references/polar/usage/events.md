@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/polar/usage/events
      upstream: website/src/content/docs/polar/usage/events.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Events
 

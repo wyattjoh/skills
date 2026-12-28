@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/git/what-is-git
      upstream: website/src/content/docs/git/what-is-git.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # What is a git host?
 

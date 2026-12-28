@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/daytona/tutorial/part-3
      upstream: website/src/content/docs/daytona/tutorial/part-3.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Part 3: A Copy per User
 

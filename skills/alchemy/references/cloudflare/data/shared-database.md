@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cloudflare/data/shared-database
      upstream: website/src/content/docs/cloudflare/data/shared-database.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Shared database across stages
 

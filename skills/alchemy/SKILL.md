@@ -12,7 +12,7 @@ this skill's directory.
 
 <!-- BEGIN GENERATED: corpus-stats -->
 
-Indexed from `alchemy-run/alchemy` @ `dcfcb24` (2026-12-20), alchemy `2.0.0-beta.88` on `effect@4.2.0`: **1145 topic files** across 45 areas.
+Indexed from `alchemy-run/alchemy` @ `19ab8d5` (2026-12-28), alchemy `2.0.0-beta.88` on `effect@4.2.0`: **1146 topic files** across 45 areas.
 
 Reference paths mirror site URLs exactly, so a path is derivable without
 searching: `https://alchemy.run/cloudflare/compute/workers` ->
@@ -202,7 +202,7 @@ yourself.
 - `references/archil/` (20) -- Run commands, processes and programs serverlessly against durable disks, in Firecracker microVMs, with Alchemy. Declare disks, sandboxes, images and branches in TypeScript.
 - `references/aws/` (83) -- Build on AWS with Alchemy. Declare Lambda Functions, containers, tables, buckets and queues in TypeScript, and let bindings write each runtime's IAM policy from the calls its code makes.
 - `references/axiom/` (8) -- Observability as resources — OTEL datasets, ingest tokens, monitors, notifiers, and dashboards declared next to the code that emits the data.
-- `references/azure/` (71) -- Build on Microsoft Azure with Alchemy. Declare Functions, Container Apps, storage, databases and queues in TypeScript, and let bindings assign each runtime's managed identity the roles its code needs.
+- `references/azure/` (72) -- Build on Microsoft Azure with Alchemy. Declare Functions, Container Apps, storage, databases and queues in TypeScript, and let bindings assign each runtime's managed identity the roles its code needs.
 - `references/better-auth/` (29) -- Build authentication with an Effect service, automatic database bindings, and deploy-time migrations.
 - `references/boat/` (19) -- Run sandboxes on Boat with Alchemy. Declare sandboxes, snapshots, environments and webhooks in TypeScript, and create sandboxes from any Worker or Function.
 - `references/cli/` (15) -- Every alchemy command at a glance — the command map, common options, and how the interactive TUI decides when to render.
@@ -301,7 +301,7 @@ aws/                       _overview accounts-and-regions apis/api-gateway
 axiom/                     _overview data/ingest guides/alerting guides/annotations
                            guides/dashboards organizations-and-tokens setup
                            what-is-axiom
-azure/                     _overview ai/agents ai/content-safety
+azure/                     _overview ai/agents ai/claude ai/content-safety
                            ai/document-intelligence ai/language-speech-vision
                            ai/machine-learning ai/openai ai/search
                            analytics/data-explorer analytics/stream-analytics

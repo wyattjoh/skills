@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/e2b/tutorial/part-6
      upstream: website/src/content/docs/e2b/tutorial/part-6.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Part 6: Stages and CI
 

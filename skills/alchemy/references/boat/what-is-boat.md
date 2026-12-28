@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/boat/what-is-boat
      upstream: website/src/content/docs/boat/what-is-boat.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # What is Boat?
 

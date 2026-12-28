@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/bedrock/models
      upstream: website/src/content/docs/aws/bedrock/models.mdx
-     alchemy 2.0.0-beta.88 @ dcfcb24 -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Models
 
@@ -72,6 +72,48 @@ export const FastLive = AIAWS.Model(Fast, {
 });
 ```
 
+## Use Anthropic's API for Claude
+
+Bedrock answers Anthropic's own Messages API for Claude, beside Converse. `AIAWS.AnthropicModel` calls it through Effect AI's `@effect/ai-anthropic`:
+
+<PackageManagers add="@effect/ai-anthropic" />
+
+```typescript title="src/Models.ts"
+import * as AI from "@alchemy.run/ai";
+import * as AIAWS from "@alchemy.run/ai/AWS";
+
+export class Smart extends AI.Model<Smart>()("smart") {}
+
+export const SmartLive = AIAWS.AnthropicModel(Smart, {
+  model: "us.anthropic.claude-sonnet-5-5",
+  parameters: { cache_control: { type: "ephemeral", ttl: "1h" } },
+});
+```
+
+`parameters` are the ones [`AIAnthropic.Model`](/ai/models#use-anthropic) takes, so a model moves between Anthropic and Bedrock by changing its Layer and its id. Here `cache_control` keeps what Pi and OpenCode cache for an hour instead of five minutes, and `null` turns caching off. The role is granted the same two actions, on this model alone.
+
+Claude Managed Agents, an AgentCore Harness and Claude Code call the model themselves and read only its id, so `parameters` have no effect there.
+
+## Use OpenAI's API for GPT
+
+Bedrock answers OpenAI's own Responses API for the GPT models. `AIAWS.OpenAIModel` calls it through Effect AI's `@effect/ai-openai`:
+
+<PackageManagers add="@effect/ai-openai" />
+
+```typescript title="src/Models.ts"
+import * as AI from "@alchemy.run/ai";
+import * as AIAWS from "@alchemy.run/ai/AWS";
+
+export class Fast extends AI.Model<Fast>()("fast") {}
+
+export const FastLive = AIAWS.OpenAIModel(Fast, {
+  model: "us.openai.gpt-6-luna",
+  parameters: { store: false },
+});
+```
+
+`parameters` are the ones [`AIOpenAI.Model`](/ai/models#use-openai) takes. Bedrock stores each response for 30 days, as OpenAI does, and `store: false` has it keep nothing. The open-weight `gpt-oss` models don't answer this API on Bedrock: use `AIAWS.Model` for those.
+
 ## Meter and check a Turn
 
 A model's [middleware](/ai/models#run-every-round-through-middleware) runs as whoever the session acts as, so it can count a person's spend or refuse a turn:
@@ -124,7 +166,7 @@ const response = yield* LanguageModel.generateText({ prompt }).pipe(
 );
 ```
 
-A list of models grants all of them, the first being the default, and `withModelParameters({ modelId })` picks one per call. `AWS.Bedrock.Converse`, `ConverseStream` and `InvokeModel` are the raw calls underneath; see the [API reference](/providers/aws/bedrock#converse).
+A list of models grants all of them, the first being the default, and `withModelParameters({ modelId })` picks one per call. `AWS.Bedrock.Converse`, `ConverseStream`, `InvokeModel` and `CreateMessage` (Anthropic's Messages API) are the raw calls underneath; see the [API reference](/providers/aws/bedrock#converse).
 
 Bedrock also has an OpenAI-compatible endpoint, but it takes long-lived Bedrock API keys and covers fewer models. The Converse API is signed with the role and covers every conversational model.
 
