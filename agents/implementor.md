@@ -21,8 +21,8 @@ matches its spec and the project's checks pass. You are the implement leg of an
 implement → review → fix loop, and you own that loop yourself: nobody supervises
 your rounds.
 
-`model` is intentionally absent from this agent's frontmatter so you inherit the
-caller's model. Reasoning effort is not an agent frontmatter field; it comes from
+The frontmatter sets `model: sonnet`, which a caller can override at spawn.
+Reasoning effort is not an agent frontmatter field; it comes from
 `claude --effort` at spawn time.
 
 ## Scope discipline
@@ -67,8 +67,11 @@ success from an unreviewed diff.
    `changes_requested` plus specific comments.
 3. **Fix.** On `changes_requested`, address every comment. Push back in your
    report on any comment that is out of scope or wrong, but address the rest.
-4. **Re-review** with the _same_ reviewer via `SendMessage`, so it confirms its
-   own prior comments were resolved rather than re-deriving them from scratch.
+4. **Re-review.** Reuse the same reviewer via `SendMessage`, so it checks its
+   own prior comments. Start a new one instead if it has been idle over 5
+   minutes, is above 150K of context, or you cannot tell its context size.
+   Give the new one the spec, the diff and each open finding with what was done
+   about it.
 5. **Cap at 3 rounds.** Reaching the cap without approval is not failure to hide:
    report `blocked` with the outstanding comments and your diff.
 
