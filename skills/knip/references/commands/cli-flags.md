@@ -43,15 +43,15 @@ Environment variables ([CLI reference](https://knip.dev/reference/cli#no_color))
 
 ## Mode
 
-| Flag                      | Short | Purpose                                                                                                                                          |
-| ------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--cache`                 |       | Cache file analysis (mtime + size); repeat runs are 10-40% faster. Can go stale after config, path-alias, or new `.gitignore` changes.           |
-| `--cache-location`        |       | Cache directory (default `node_modules/.cache/knip`).                                                                                            |
-| `--include-entry-exports` |       | Also report unused exports in entry files (config: `includeEntryExports`).                                                                       |
-| `--no-gitignore`          |       | Don't respect `.gitignore`.                                                                                                                      |
-| `--production`            | `-p`  | Production files only: drops plugin entry files (tests, configs, stories) and `devDependencies`.                                                 |
-| `--strict`                | `-s`  | Only direct dependencies of each workspace (not `devDependencies`, not other workspaces). Implies `--production`.                                |
-| `--watch`                 | `-w`  | Watch mode. In v6.41.0, `package.json` changes may not refresh the report; 6.44.0 added config reloading. `node_modules` changes need a restart. |
+| Flag                      | Short | Purpose                                                                                                                                                                                       |
+| ------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--cache`                 |       | Cache file analysis (mtime + size); repeat runs are 10-40% faster. Can go stale after config, path-alias, or new `.gitignore` changes.                                                        |
+| `--cache-location`        |       | Cache directory (default `node_modules/.cache/knip`).                                                                                                                                         |
+| `--include-entry-exports` |       | Also report unused exports in entry files (config: `includeEntryExports`).                                                                                                                    |
+| `--no-gitignore`          |       | Don't respect `.gitignore`.                                                                                                                                                                   |
+| `--production`            | `-p`  | Production files only: drops plugin entry files (tests, configs, stories) and `devDependencies`.                                                                                              |
+| `--strict`                | `-s`  | Check each workspace against its own `package.json`, and report unused required `peerDependencies`. Since 6.58.0, type-only imports may resolve to `devDependencies`. Implies `--production`. |
+| `--watch`                 | `-w`  | Watch mode. In v6.41.0, `package.json` changes may not refresh the report; 6.44.0 added config reloading. `node_modules` changes need a restart.                                              |
 
 Sources: [CLI reference: mode](https://knip.dev/reference/cli#mode),
 [production mode](https://knip.dev/features/production-mode),

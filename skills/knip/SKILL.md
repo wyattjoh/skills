@@ -37,7 +37,7 @@ Most-used flags. Full table in
 | Flag                    | Short | Purpose                                                                                 |
 | ----------------------- | ----- | --------------------------------------------------------------------------------------- |
 | `--production`          | `-p`  | Production files only (no tests, configs, `devDependencies`).                           |
-| `--strict`              | `-s`  | Only direct deps per workspace; implies `--production`.                                 |
+| `--strict`              | `-s`  | Check each workspace against its own `package.json`; implies `--production`.            |
 | `--workspace <f>`       | `-W`  | Filter workspaces by name, dir, or glob; repeatable; `!` excludes.                      |
 | `--include <types>`     |       | Report only these issue types (`--files`, `--dependencies`, `--exports` are shortcuts). |
 | `--exclude <types>`     |       | Drop these issue types.                                                                 |
