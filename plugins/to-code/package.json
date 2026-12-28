@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.11.0",
-    "typebox": "1.4.7"
+    "typebox": "1.4.12"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
