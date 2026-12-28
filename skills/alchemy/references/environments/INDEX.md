@@ -1,6 +1,6 @@
 # environments index
 
-12 pages. Stages, per-environment config, secrets, local dev, and CI.
+13 pages. Stages, per-environment config, secrets, local dev, and CI.
 
 | Page | File | Covers |
 | --- | --- | --- |
@@ -12,7 +12,8 @@
 | Infisical | `infisical.md` | Load an Infisical environment into your Stack — a machine identity on your machine, the platform's own OIDC token in CI. |
 | Local development | `local-development.md` | How alchemy dev provides hot reloading, local execution, and local emulation with per-resource opt-in to real cloud services. |
 | Profiles | `profiles.md` | Use profiles to select cloud accounts and credentials for each environment. |
-| Secret providers | `secret-providers.md` | Configure a stack with dotenv files, environment variables, Doppler, or Infisical. |
+| Proton Pass | `proton-pass.md` | Read Proton Pass items and pass:// references into Effect Config through the Proton Pass CLI, with its own login locally and a personal access token in CI. |
+| Secret providers | `secret-providers.md` | Configure a stack with dotenv files, environment variables, AWS Secrets Manager, Doppler, or Infisical. |
 | Secrets & Config | `secrets.md` | Use effect/Config to read env vars at Construction time and have Alchemy automatically bind them onto the deploy target. |
 | Stages | `stages.md` | Stages are isolated instances of a Stack — live_sam, dev_sam, staging, prod, pr-42 — each with their own state and physical names. |
 | Worktrees | `worktrees.md` | Run alchemy deploy, dev, and tests from several git worktrees at once — one stage per worktree, so parallel agents never touch each other's resources. |

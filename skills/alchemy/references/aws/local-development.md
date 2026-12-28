@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/local-development
      upstream: website/src/content/docs/aws/local-development.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Local development
 
@@ -142,6 +142,12 @@ const api = yield* AWS.Lambda.WebFunction("Api", {
 // dev:    api.url = https://<id>.001.lambda-web.us-east-1.localhost:4566
 // deploy: api.url = https://<id>.<shard>.lambda-web.<region>.on.aws
 ```
+
+Saving a file hot-swaps a Web Function's code too, in about a
+second plus the server's start-up. The dev session rebuilds,
+creates a revision with only the code replaced and moves the
+endpoint to it, so the next request starts a fresh environment of
+the new revision.
 
 The same stack deploys unchanged: `alchemy deploy` runs
 `vite build` and serves the output from S3 through CloudFront. For

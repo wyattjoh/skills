@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/fly/tutorial/part-1
      upstream: website/src/content/docs/fly/tutorial/part-1.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Part 1: Your First Service
 
@@ -19,7 +19,7 @@ image, and pushes it to `registry.fly.io`. No Dockerfile. No
 - A Fly organization and an API token — see [Setup](/fly/setup) if
   you haven't created those yet
 - Docker running locally. Alchemy builds `linux/amd64` images and
-  pushes them with an App deploy token.
+  pushes them with your token, narrowed to the image's App.
 
 :::note[Costs]
 The Service's App and addresses are free. Its Machine (shared-cpu,

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/tutorial/part-4
      upstream: website/src/content/docs/ai/tutorial/part-4.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Part 4: The repository, and another harness
 
@@ -17,11 +17,13 @@ In [Part 3](/ai/tutorial/part-3) a session labeled an issue from its title. This
 The harness runs in the session's Durable Object, which has no files and no shell. Tools that need them work in a sandbox. This Layer starts one for each session, from a snapshot that already has the repository:
 
 ```typescript title="src/Sandbox.ts"
+import * as AI from "@alchemy.run/ai";
 import * as AIBoat from "@alchemy.run/ai/Boat";
 import * as Boat from "@alchemy.run/boat";
 import * as Output from "alchemy/Output";
 import * as Effect from "effect/Effect";
 import { Repo } from "./Repo.ts";
+import * as Layer from "effect/Layer";
 
 export const SandboxLive = AIBoat.Sandboxes(
   Effect.gen(function* () {
@@ -30,7 +32,7 @@ export const SandboxLive = AIBoat.Sandboxes(
       run: [Output.interpolate`git clone ${repo.cloneUrl} ~/repo`],
     });
   }),
-);
+).pipe(Layer.provide(AI.EphemeralWorkspaces));
 ```
 
 See [Sandboxes](/ai/sandboxes) for the other platforms.

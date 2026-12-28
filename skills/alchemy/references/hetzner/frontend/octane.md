@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/hetzner/frontend/octane
      upstream: website/src/content/docs/hetzner/frontend/octane.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Octane
 
@@ -155,8 +155,8 @@ new ServerRoute({
 Octane's intended setup is asset-first with SSR on miss: exact files
 in `dist/client` are served by the Node process without invoking the
 Octane handler, and every miss streams from Octane SSR. That is the
-default — there is nothing to configure. `GET /health` answers for
-the unit health check.
+default — there is nothing to configure. `GET /__alchemy/health`
+answers for the deploy's health check; `/health` is your app's.
 
 ## Local dev
 

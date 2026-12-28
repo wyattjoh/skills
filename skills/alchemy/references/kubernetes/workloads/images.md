@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/kubernetes/workloads/images
      upstream: website/src/content/docs/kubernetes/workloads/images.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Container images
 

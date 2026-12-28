@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/tutorial/part-6
      upstream: website/src/content/docs/ai/tutorial/part-6.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Part 6: Act for a maintainer
 
@@ -274,3 +274,5 @@ Now take `ada` out of `MAINTAINERS` and deploy. Her token no longer signs her in
 - Access you take away stops every session at its next call, including ones already running.
 
 See [Delegation](/ai/delegation) for scoping a tool to the user's data, metering each user's model rounds, and telling the agent apart from the person.
+
+Next, [Part 7](/ai/tutorial/part-7) keeps what a session did beside its transcript, and stops it after three answers.

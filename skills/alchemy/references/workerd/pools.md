@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/workerd/pools
      upstream: website/src/content/docs/workerd/pools.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Pools
 
@@ -95,7 +95,7 @@ Two pools are two clusters, even on one bucket: each keeps its keys under its ow
 A pool runs the workerd release Alchemy was tested with. Name another with `version`:
 
 ```typescript title="src/cluster.ts"
-export const Default = WorkerdDocker.SwarmPool("Default", { version: "1.20261207.1" }).pipe(
+export const Default = WorkerdDocker.SwarmPool("Default", { version: "1.20261210.1" }).pipe(
   Layer.provide(Bucket),
 );
 ```

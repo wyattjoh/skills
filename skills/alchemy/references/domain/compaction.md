@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/domain/compaction
      upstream: website/src/content/docs/domain/compaction.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Compaction
 
@@ -202,7 +202,7 @@ Before it commits a roll-up, an instance folds it from `initial` and compares th
 
 A roll-up event that carries the whole state always passes. One that carries only part of it, or an `evolve` handler that forgets a field, is caught the first time it would lose something.
 
-To learn before any instance compacts, [verify the model](/domain/verifying-models#rewrites-and-compactions-are-verified-too). It proves the roll-up gives back every state the rules allow, and checks that each view's handler for the roll-up says what the events it replaces did.
+To learn before any instance compacts, [verify the model](/domain/verifying-models#rewrites-and-compactions). It proves the roll-up gives back every state the rules allow, and checks that each view's handler for the roll-up says what the events it replaces did.
 
 ## What a compaction leaves alone
 

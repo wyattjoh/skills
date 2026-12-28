@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/convex/functions/connect
      upstream: website/src/content/docs/convex/functions/connect.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Connect
 
@@ -22,5 +22,7 @@ Effect.gen(function* () {
   };
 }).pipe(Effect.provide(Convex.ConnectHttp));
 ```
+
+An app without a `convex/` folder gets `api` from [`Convex.api`](/convex/functions/functions#call-the-functions-from-react).
 
 `siteUrl` is the address of your HTTP actions.

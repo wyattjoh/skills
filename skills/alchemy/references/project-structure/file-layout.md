@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/project-structure/file-layout
      upstream: website/src/content/docs/project-structure/file-layout.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # File layout
 

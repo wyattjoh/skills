@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/fly/data/drizzle-postgres
      upstream: website/src/content/docs/fly/data/drizzle-postgres.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Drizzle Postgres on Fly
 

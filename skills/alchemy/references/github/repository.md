@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/github/repository
      upstream: website/src/content/docs/github/repository.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Repositories
 
@@ -232,8 +232,8 @@ layer directly:
 
 - **`GitHub.fromEnv()`** — reads `GITHUB_ACCESS_TOKEN` or
   `GITHUB_TOKEN`.
-- **`GitHub.fromToken(token)`** — a literal token, plain string or
-  `Redacted` — useful in tests.
+- **`GitHub.fromToken(token)`** — a literal `Redacted` token, useful
+  in tests.
 
 It also needs an HTTP client:
 

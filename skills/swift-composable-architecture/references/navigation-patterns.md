@@ -2,7 +2,7 @@
 
 Practical guidance that sits on top of topics 7 (tree-based navigation) and 8
 (stack-based navigation) in `SKILL.md`. Read `SKILL.md` first for the API
-shapes and the authoritative TCA 1.26.2 paths; read this when you are deciding
+shapes and the authoritative TCA 1.27.1 paths; read this when you are deciding
 _which_ pattern to reach for, or when navigation is misbehaving at runtime.
 
 ## Choosing a pattern
@@ -73,6 +73,10 @@ In the view, scope into the case you want to present:
     EditItemView(store: store)
 }
 ```
+
+TCA 1.25 and later also offer enum scopes, which the 1.27.1 SyncUps app uses:
+`.sheet(item: $store.scope(\.$destination, action: \.destination).edit)`
+(`Examples/SyncUps/SyncUps/SyncUpDetail.swift:196-198`).
 
 Alerts stay in their own `@Presents var alert: AlertState<Action.Alert>?` slot,
 because `.alert(_:)` takes `AlertState` rather than a child feature.

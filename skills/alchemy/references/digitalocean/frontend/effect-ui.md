@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/digitalocean/frontend/effect-ui
      upstream: website/src/content/docs/digitalocean/frontend/effect-ui.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Effect UI
 

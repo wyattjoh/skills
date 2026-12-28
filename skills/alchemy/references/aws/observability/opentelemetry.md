@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/aws/observability/opentelemetry
      upstream: website/src/content/docs/aws/observability/opentelemetry.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # OpenTelemetry
 
@@ -101,7 +101,7 @@ The first switch takes about seven minutes, and spans sent before it finishes ar
 
 ## Export from a runtime outside AWS
 
-A Cloudflare Worker or a Fly App has no AWS identity of its own. The same layer creates an IAM Role for it with the permissions above, and the runtime signs as that Role. A Fly App assumes it with Fly's own signed token; a Cloudflare Worker gets an access key that can only assume that Role:
+A Cloudflare Worker or a Fly App has no AWS identity of its own. The same layer creates an IAM Role for it with the permissions above, and the runtime signs as that Role. A Fly App assumes it with Fly's own signed token, and a Cloudflare Worker with a Workers OIDC token:
 
 ```typescript title="src/worker.ts"
 Effect.provide(AWS.CloudWatch.Telemetry({ metrics: true }));

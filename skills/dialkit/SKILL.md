@@ -34,7 +34,7 @@ source as inline literals.
 > page and selects the new version, **V1** holds the base values, and clicking
 > a thumbnail switches versions. The `versions` root option (including
 > `versions="menu"`) is deprecated and ignored
-> ([README](https://github.com/joshpuckett/dialkit#versions-and-persistence)).
+> ([README](https://github.com/joshpuckett/dialkit#panels-and-versions)).
 > Say "version" when describing the panel to the
 > user throughout this workflow. The config option and `DialStore` methods
 > referenced below (`savePreset`, `getPresets`, `seedPresets`, etc.) still use
@@ -68,15 +68,8 @@ Before installing anything, gather:
    itself also ships Solid, Svelte, and Vue integrations, but this skill's
    workflow only covers React. If `react` is absent, stop and explain that
    this skill's workflow is React-only.
-2. **Check for `motion`**: dialkit requires `motion` (formerly
-   `framer-motion`) for spring controls. Record one of:
-   - `motion` already in `package.json`: don't reinstall, don't remove on
-     cleanup.
-   - `framer-motion` only: still install `motion` (spring config is
-     interoperable). Do not remove `framer-motion` on cleanup.
-   - Neither: install `motion` alongside dialkit. **Must remove on cleanup.**
-3. **Look for design tokens** (see [Design Token Detection](#design-token-detection)).
-4. **Confirm dev server is running**: ask the user. If not, ask them to start
+2. **Look for design tokens** (see [Design Token Detection](#design-token-detection)).
+3. **Confirm dev server is running**: ask the user. If not, ask them to start
    it before instrumenting. The skill does **not** start it.
 
 ### Phase 1: Mode + target selection
@@ -120,13 +113,12 @@ become the panel's `seedPresets` argument in Phase 3.
 
 Make these edits in this order:
 
-1. **Install dependencies**:
+1. **Install dialkit** (dialkit 3 has no `motion` peer dependency, so leave
+   any `motion` or `framer-motion` in the project untouched):
 
    ```bash
-   npm install dialkit motion
+   npm install dialkit@3
    ```
-
-   Skip `motion` if already present.
 
 2. **Mount `<DialRoot />`** once at the app root. Locations vary:
 
@@ -242,9 +234,6 @@ In order:
    npm uninstall dialkit
    ```
 
-   Run `npm uninstall motion` **only if** Phase 0 recorded that we installed
-   it.
-
 6. **Verify** (run all of these, expect zero hits):
 
    ```bash
@@ -253,8 +242,7 @@ In order:
    grep -r "useDialKit" src/ app/ pages/ components/ 2>/dev/null
    ```
 
-   Also confirm `package.json` has no `dialkit` entry, and no `motion` entry
-   if we installed it.
+   Also confirm `package.json` has no `dialkit` entry.
 
 7. **Run typecheck/build**: `npm run typecheck` or `npm run build`. Fix any
    stragglers.
@@ -474,9 +462,7 @@ Before declaring the session complete, verify all of:
 - [ ] `import { DialKitPersistence, type DialKitSeedPresets } from "./DialKitPersistence"` removed
 - [ ] `DialKitPersistence.tsx` file deleted
 - [ ] `npm uninstall dialkit` completed
-- [ ] `npm uninstall motion` completed **only if** we installed it in Phase 0
 - [ ] `package.json` has no `dialkit` entry
-- [ ] `package.json` has no `motion` entry **if** we installed it
 - [ ] `grep -r "dialkit\|DialRoot\|useDialKit\|DialKitPersistence" src/ app/ pages/ components/` returns nothing
 - [ ] `npm run typecheck` (or equivalent) passes
 - [ ] `npm run build` passes (if the project has a build command)
@@ -508,14 +494,6 @@ the skill can re-instrument from that file as the starting point. Presets
 themselves are saved client-side by dialkit, so keeping the dev server tab
 open also preserves them across re-instruments.
 
-### `framer-motion` is the project's animation library, not `motion`
-
-`motion` is the successor to `framer-motion` and dialkit's spring config is
-interoperable. Install `motion` alongside `framer-motion` for the duration of
-the session. **Don't migrate the project to `motion`** as part of this
-skill; that's a separate task. On cleanup, remove `motion` and leave
-`framer-motion` alone.
-
 ### Component uses CSS-in-JS / styled-components
 
 Same approach as Tailwind: extract the relevant numeric values to inline
@@ -542,7 +520,7 @@ the safety net that prevents accidentally shipping the panel.
 
 1. Read `Card.tsx`. Spot existing
    `boxShadow: '0 4px 12px rgba(0,0,0,0.1)'`.
-2. Phase 0: confirm React + Vite project; `motion` not installed; Tailwind
+2. Phase 0: confirm React + Vite project; Tailwind
    config has `theme.boxShadow.md = '0 4px 6px -1px rgba(0,0,0,0.1)...'`;
    dev server running on :5173.
 3. Phase 1: ask Exploration or Tweak. User says Tweak.
@@ -550,7 +528,7 @@ the safety net that prevents accidentally shipping the panel.
    opacity. Brainstorm 3 directions: **Subtle / Default / Strong**, with
    concrete values for each that span the range.
 5. Phase 3:
-   - `npm install dialkit motion` (record: we installed motion).
+   - `npm install dialkit@3`.
    - Copy `$SKILL_DIR/references/DialKitPersistence.tsx` to `src/`.
    - Add `<DialRoot />` and `<DialKitPersistence seedPresets={...} />` to
      `src/main.tsx` with the seeds:
@@ -610,7 +588,7 @@ the safety net that prevents accidentally shipping the panel.
      - Remove `<DialRoot />` from `src/main.tsx`.
      - Remove `import "dialkit/styles.css"` and
        `import { DialRoot } from "dialkit"`.
-   - `npm uninstall dialkit motion` (we installed motion).
+   - `npm uninstall dialkit`.
    - Run cleanup grep: clean.
    - Run `npm run typecheck`: passes.
    - Show diff: only `Card.tsx`'s `boxShadow` value changed.

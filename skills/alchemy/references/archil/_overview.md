@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/archil
      upstream: website/src/content/docs/archil/index.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Archil
 

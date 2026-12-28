@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/docker/remote-images
      upstream: website/src/content/docs/docker/remote-images.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Pull & mirror images
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/data/redis
      upstream: website/src/content/docs/azure/data/redis.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Azure Managed Redis
 
@@ -94,9 +94,8 @@ export const makeEntraRedis = <E, R>(
 
   const url = Effect.gen(function* () {
     const { host, port } = yield* endpoint;
-    const redacted = yield* tokenFor(REDIS_SCOPE);
-    const token = Redacted.value(redacted);
-    const objectId = yield* objectIdOf(token);
+    const token = yield* tokenFor(REDIS_SCOPE);
+    const objectId = yield* objectIdOf(Redacted.value(token));
     return Redis.connectionUrl({ host, port, username: objectId, password: token, tls: true });
   });
 

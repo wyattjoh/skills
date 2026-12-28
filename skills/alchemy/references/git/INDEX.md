@@ -1,11 +1,12 @@
 # git index
 
-26 pages. A pluggable, embeddable, self-hostable git server on Cloudflare Workers, Durable Objects, and R2. Smart HTTP for any client, a typed REST plane with pull requests, and a GitHub-compatible API.
+27 pages. A pluggable, embeddable, self-hostable git server on Cloudflare Workers, Durable Objects, and R2. Smart HTTP for any client, a typed REST plane with pull requests, and a GitHub-compatible API.
 
 | Page | File | Covers |
 | --- | --- | --- |
 | Git | `_overview.md` | A pluggable, embeddable, self-hostable git server on Cloudflare Workers, Durable Objects, and R2. Smart HTTP for any client, a typed REST plane with pull requests, and a GitHub-compatible API. |
 | Cloning & pushing | `clone-and-push.md` | Standard git clients over smart HTTP. What the wire supports, where credentials go, and what to do when something hangs. |
+| Garbage collection | `garbage-collection.md` | Reclaim storage on your Git host after a force-push or branch deletion, schedule follow-up runs, and check when bytes are actually deleted. |
 | Getting Started | `getting-started.md` | A complete quickstart for a Git host protected by a shared credential. Deploy it to Cloudflare, push a repository, and clone it back. |
 | GitHub API compatibility | `github-api.md` | Point the gh CLI and Octokit at your host with the /api/v3 facade. |
 | Pull requests | `pull-requests.md` | Server-side merge base, tree diffs, and fast-forward or three-way merges, computed inside the repository. |

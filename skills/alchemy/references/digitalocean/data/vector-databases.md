@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/digitalocean/data/vector-databases
      upstream: website/src/content/docs/digitalocean/data/vector-databases.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Vector Databases
 

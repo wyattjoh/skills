@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/rivet/tokens-and-networks
      upstream: website/src/content/docs/rivet/tokens-and-networks.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Tokens and networks
 

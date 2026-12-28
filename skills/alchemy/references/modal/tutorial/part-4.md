@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/modal/tutorial/part-4
      upstream: website/src/content/docs/modal/tutorial/part-4.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Part 4: Update the Image
 

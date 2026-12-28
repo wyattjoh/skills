@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/gcp/projects-and-regions
      upstream: website/src/content/docs/gcp/projects-and-regions.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Projects and regions
 

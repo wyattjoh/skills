@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/convex/setup
      upstream: website/src/content/docs/convex/setup.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Setup
 
@@ -19,7 +19,7 @@
 
 <PackageManagers add={pkgs} />
 
-`convex` is Convex's own package. `Convex.Functions` pushes with its CLI, and your functions import it.
+`convex` is Convex's own package. `Convex.Functions` bundles your functions with it, and your functions import it.
 
 ## Add the provider
 

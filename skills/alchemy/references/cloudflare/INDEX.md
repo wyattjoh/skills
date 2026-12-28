@@ -1,6 +1,6 @@
 # cloudflare index
 
-92 pages. Build on Cloudflare with Alchemy. Declare Workers, Durable Objects, R2, D1, KV and Queues in TypeScript, and bind each one into the Worker that uses it with a typed client.
+94 pages. Build on Cloudflare with Alchemy. Declare Workers, Durable Objects, R2, D1, KV and Queues in TypeScript, and bind each one into the Worker that uses it with a typed client.
 
 | Page | File | Covers |
 | --- | --- | --- |
@@ -50,6 +50,7 @@
 | Rate limiting | `compute/rate-limiting.md` | Throttle requests inside a Worker with Cloudflare's Rate Limiting binding — declare the limit on the binding, count arbitrary keys at runtime, handle failures as typed errors. |
 | Run a Container | `compute/run-a-container.md` | Run a long-lived container alongside a Durable Object, expose RPC methods, and proxy HTTP requests to ports inside the container. |
 | Accept TCP connections | `compute/tcp.md` | Serve raw TCP from a Worker's connect handler, expose it on a public port with Spectrum, and open TCP connections to it from other Workers. |
+| Accept UDP packets | `compute/udp.md` | Serve UDP from a Worker's connect handler, expose it on a public port with Spectrum, and keep per-client state in a Durable Object. |
 | Worker Loader | `compute/worker-loader.md` | Load and run ephemeral Workers at runtime from inline source — each in its own sandboxed isolate, with optional outbound-network control and typed RPC entrypoints. |
 | A Worker per tenant | `compute/workers-for-platforms-multi-tenant.md` | Build a multi-tenant platform on Workers for Platforms — a template Worker, a Worker per tenant put at runtime with WriteScripts, an outbound Worker for egress, limits, and the namespace's protection. |
 | Workers for Platforms | `compute/workers-for-platforms.md` | Run your customers' Workers in your own account — create a dispatch namespace, upload user Workers into it, and route requests from a platform Worker with the Get binding. |
@@ -137,6 +138,7 @@
 | Page | File | Covers |
 | --- | --- | --- |
 | Protect a Worker with Access | `security/access.md` | Put Cloudflare Access in front of a Worker with the access prop — per-Worker policies, shared applications, ctx.access identity at runtime, and a local dev simulation. |
+| Federated identity | `security/federated-identity.md` | How a Cloudflare Worker reaches AWS, GCP and Azure with the OIDC tokens Cloudflare signs for it, through Alchemy bindings or a federated credential binding, instead of a stored key. |
 | Secrets & env | `security/secrets-env.md` | Bind env vars and secrets to Workers with effect/Config, generate stable tokens with Alchemy.Random, and graduate to Secrets Store when secrets are shared across Workers. |
 | Secrets Store & auth tokens | `security/secrets-store.md` | Store secrets in Cloudflare's account-level Secrets Store, generate stable tokens with Alchemy.Random, and read them in a Worker through the ReadSecret binding. |
 | Turnstile CAPTCHA | `security/turnstile.md` | Manage Cloudflare Turnstile widgets as resources — deploy a widget, embed its sitekey in HTML, and verify tokens server-side with the redacted secret. |

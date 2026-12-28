@@ -5,7 +5,7 @@ Codex reads the same `SKILL.md` format as Claude Code. This file covers what dif
 ## Requirements and loading
 
 - `SKILL.md` must include `name` and `description`. Codex ignores Claude Code-only fields.
-- At session start Codex lists each skill's name, description, and file path, capped at 2% of the context window (8,000 characters when the window is unknown). With many skills installed it shortens descriptions first and may drop skills from the list, so front-load the description's first clause.
+- At session start Codex lists each skill's name and file path, capped at 2% of the context window (8,000 characters when the window is unknown; `skills.max_context_tokens` raises it to at most 10,000 tokens). Since Codex CLI 0.176.0 the list omits descriptions by default, so give each skill a name that describes its task (`write-release-notes`, not `release`). Setting `omit_skill_descriptions = false` under `[features]` in `~/.codex/config.toml` adds descriptions back; they then count toward the same cap, Codex shortens them first when the list is too long, and it may drop skills, so front-load the description's first clause.
 - Codex detects skill edits automatically; restart it if a change does not appear.
 
 ## Locations
@@ -17,7 +17,7 @@ To serve one checkout to both harnesses, point `.agents/skills` at `.claude/skil
 ## Invocation
 
 - **Explicit**: the user types `$skill-name` or picks it from `/skills`.
-- **Implicit**: Codex selects a skill whose `description` matches the task.
+- **Implicit**: Codex selects a skill whose `name` matches the task (its `description` too, when descriptions are turned back on). If the task appears only in the description, mention the skill explicitly.
 
 ## `agents/openai.yaml`
 

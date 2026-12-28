@@ -13,7 +13,7 @@
 [submodule ".claude/references/swift-composable-architecture"]
 	path = .claude/references/swift-composable-architecture
 	url = https://github.com/pointfreeco/swift-composable-architecture.git
-	branch = 1.26.2
+	branch = 1.27.1
 	shallow = true
 [submodule ".claude/references/jev-doc-search"]
 	path = .claude/references/jev-doc-search

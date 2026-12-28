@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/fly/compute/apps
      upstream: website/src/content/docs/fly/compute/apps.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Apps
 

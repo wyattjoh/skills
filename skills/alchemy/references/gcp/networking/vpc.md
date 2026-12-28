@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/gcp/networking/vpc
      upstream: website/src/content/docs/gcp/networking/vpc.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # VPC & private networking
 

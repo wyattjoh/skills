@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/redshift
      upstream: website/src/content/docs/ontology/redshift.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Amazon Redshift
 
@@ -54,4 +54,4 @@ A cluster bills by the hour for as long as it stands.
 
 Redshift takes a recursive query only at the top of a statement. An ontology with a [transitive property](/ontology/property#say-how-its-pairs-behave) is refused when its store is built, with a `NotCompilable` that names the property.
 
-Redshift refuses one more kind of read: a restriction over a property [derived from a chain](/ontology/property#derive-it-from-a-chain). The read fails with Redshift's own error, and nothing is answered approximately.
+Redshift refuses one more kind of read: `Ontology.only` over a property [derived from a chain](/ontology/property#derive-it-from-a-chain). The read fails with Redshift's own error, and nothing is answered approximately. `Ontology.some` and the counts (`min`, `max`, `exactly`) over such a property are answered.

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/convex/functions/queries-mutations-actions
      upstream: website/src/content/docs/convex/functions/queries-mutations-actions.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Queries, mutations and actions
 
@@ -88,6 +88,8 @@ export const AddMessageLive = Layer.effect(
 );
 ```
 
+Alchemy also runs the constructor on the deploying machine when the stack has the Layer: for each function in a `functions` list, and for a `convex/` folder whose Layer you pass as `functions`. There `Config` reads the value where the deploy runs, and Alchemy sets it on the deployment under the same name. So give `MESSAGE_PREFIX` to the deploy, or a default, and leave it out of `env`. To use a value from `env`, read it in the handler.
+
 ## Serve it
 
 Each export in `convex/` registers one function, so `messages:list` is the `list` export of `convex/messages.ts`:
@@ -143,6 +145,8 @@ yield* Convex.run(AddMessage, { channel, body: `${messages.length} messages` });
 ```
 
 Each `run` is its own transaction, so a later one can fail after an earlier one committed.
+
+`Convex.run` follows Convex's own rule for who may call what. A query can call a query, and a mutation can also call a mutation. There the call is a part of the caller's transaction. For code that two handlers share, an Effect that both yield is cheaper than a call.
 
 ## Bind another cloud from an action
 

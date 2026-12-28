@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/convex/functions/tables
      upstream: website/src/content/docs/convex/functions/tables.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Tables
 
@@ -48,6 +48,23 @@ export const Messages = Convex.Table(
 
 Code that Convex bundles imports `@alchemy.run/convex/Server`, which leaves out everything that only runs at deploy.
 
+## Documents of several shapes
+
+Pass a union of structs when a table holds more than one kind of document:
+
+```typescript
+export const Invites = Convex.Table(
+  "invites",
+  Schema.Union([
+    Schema.Struct({ status: Schema.Literal("open"), code: Schema.String }),
+    Schema.Struct({ status: Schema.Literal("used"), by: Convex.Id("users") }),
+  ]),
+  (table) => table.index("by_code", ["code"]),
+);
+```
+
+A document must match one shape exactly. A field from another shape fails with `SchemaError`.
+
 ## Put it in the schema
 
 `convex/schema.ts` exports the schema Convex pushes:
@@ -85,6 +102,8 @@ const message = yield* Messages.get(id);
 ```
 
 It is an `Option`: `None` when no document has that ID.
+
+Text from outside, such as a URL, may not be an ID of the table. `yield* Messages.normalizeId(text)` gives the ID, or `None`.
 
 Query with Convex's query builder, typed by the table's indexes, and finish with `collect`, `first`, `unique`, `take` or `paginate`:
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/stripe/guides/connect
      upstream: website/src/content/docs/stripe/guides/connect.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Onboard merchants with Connect
 

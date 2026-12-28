@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/what-is-azure
      upstream: website/src/content/docs/azure/what-is-azure.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # What is Azure?
 

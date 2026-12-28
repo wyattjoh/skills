@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/tutorial/part-5
      upstream: website/src/content/docs/ai/tutorial/part-5.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Part 5: Prove what a session can't break
 
@@ -205,7 +205,7 @@ it.effect(
   "no command, from a person or a session, breaks the board's rules",
   () =>
     Effect.gen(function* () {
-      const report = yield* Verify.report(Board, {
+      const report = yield* Verify.replayed(Board, {
         apis: [BoardApi],
         story,
         require: {

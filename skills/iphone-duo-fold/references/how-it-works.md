@@ -22,7 +22,7 @@ The mechanism is private and undocumented, so an Xcode update can break it. It w
 
 Run `duo.ts <udid> state` first. If reading works but folding does not, the event payload probably changed. If `state` fails in the helper, `CMAngleManager` changed.
 
-The supported route is `XCUIHinge` (`XCUIDevice.shared.hinge.angle`, in radians), which the Xcode 27.3 release notes announce for XCUIAutomation. It is absent from Xcode 27.2 and works only inside a UI test, so prefer it for UI tests once the project builds with 27.3.
+The supported route is `XCUIHinge` (`XCUIDevice.shared.hinge?.angle`, in radians; `hinge` is nil on devices without one), which the Xcode 27.3 release notes announce for XCUIAutomation. It is absent from Xcode 27.2 and works only inside a UI test, so prefer it for UI tests once the project builds with 27.3.
 
 ## Sources
 

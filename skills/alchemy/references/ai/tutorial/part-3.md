@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/tutorial/part-3
      upstream: website/src/content/docs/ai/tutorial/part-3.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Part 3: Events start the work
 

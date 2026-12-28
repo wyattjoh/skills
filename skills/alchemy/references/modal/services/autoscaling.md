@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/modal/services/autoscaling
      upstream: website/src/content/docs/modal/services/autoscaling.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Autoscaling
 

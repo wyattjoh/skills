@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/fly/tutorial/part-2
      upstream: website/src/content/docs/fly/tutorial/part-2.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Part 2: Configure the Service
 

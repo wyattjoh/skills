@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/cloudflare/compute/entrypoints
      upstream: website/src/content/docs/cloudflare/compute/entrypoints.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Worker entrypoints
 

@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ai/sandbox-gateway
      upstream: website/src/content/docs/ai/sandbox-gateway.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Sandbox gateways
 
@@ -247,7 +247,7 @@ The gateway's host is added to the allowed destinations for you.
 A Cloudflare Container that `AICloudflare.Sandboxes` starts with no internet is locked the same way. It reaches its Worker's gateway and no other host:
 
 ```typescript
-AICloudflare.Sandboxes(Base, { enableInternet: false })
+AICloudflare.Sandboxes(Base, { enableInternet: false }).pipe(Layer.provide(AI.EphemeralWorkspaces))
 ```
 
 Its commands still carry the token for each binding they were granted. See [Lock a sandbox to its gateway](/ai/cloudflare-containers#lock-a-sandbox-to-its-gateway).

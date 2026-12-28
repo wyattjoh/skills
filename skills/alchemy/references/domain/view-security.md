@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/domain/view-security
      upstream: website/src/content/docs/domain/view-security.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Views as security boundaries
 

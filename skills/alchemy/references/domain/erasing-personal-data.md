@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/domain/erasing-personal-data
      upstream: website/src/content/docs/domain/erasing-personal-data.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Erasing personal data
 
@@ -222,6 +222,15 @@ export const EraseCustomerLive = EraseCustomer.toLayer(
         });
       }
 
+      // The customer goes before their username is freed. Freed first, the name could be
+      // registered by someone else while this customer was still registered under it.
+      yield* Activity.make({
+        name: "delete-customer",
+        execute: customers
+          .rewrite(key, new DeleteCustomer())
+          .pipe(Effect.flatMap(customers.rewritten), Effect.orDie),
+      });
+
       const username = found.username;
       if (username !== null) {
         yield* Activity.make({
@@ -231,13 +240,6 @@ export const EraseCustomerLive = EraseCustomer.toLayer(
             .pipe(Effect.flatMap(claims.rewritten), Effect.orDie),
         });
       }
-
-      yield* Activity.make({
-        name: "delete-customer",
-        execute: customers
-          .rewrite(key, new DeleteCustomer())
-          .pipe(Effect.flatMap(customers.rewritten), Effect.orDie),
-      });
     });
   }),
 );

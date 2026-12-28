@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/convex/functions/calling-functions
      upstream: website/src/content/docs/convex/functions/calling-functions.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Calling functions
 

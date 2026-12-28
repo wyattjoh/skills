@@ -1,10 +1,10 @@
 <!-- source: https://alchemy.run/ai/archil
      upstream: website/src/content/docs/ai/archil.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Archil
 
-> Run a harness's sandboxes on Archil with AIArchil.Sandboxes, each started from an Archil image, named by its key and paused with its memory and files kept.
+> Run a harness's sandboxes on Archil with AIArchil.Sandboxes, each started from an Archil image, named by its key and paused with its memory and files kept. AIArchil.DiskWorkspaces keeps its files on a disk.
 
 Run a harness's [sandboxes](/ai/sandboxes) on [Archil](/archil). Each sandbox starts from an Archil image, and pausing one keeps its memory and files.
 
@@ -19,17 +19,47 @@ Run a harness's [sandboxes](/ai/sandboxes) on [Archil](/archil). Each sandbox st
 `AIArchil.Sandboxes` takes the image every sandbox starts from:
 
 ```typescript title="src/Sandbox.ts"
+import * as AI from "@alchemy.run/ai";
 import * as AIArchil from "@alchemy.run/ai/Archil";
 import * as Archil from "@alchemy.run/archil";
+import * as Layer from "effect/Layer";
 
 const Base = Archil.Image("Base", {
   image: "node:22-bookworm",
 });
 
-export const Sandbox = AIArchil.Sandboxes(Base);
+export const Sandbox = AIArchil.Sandboxes(Base).pipe(Layer.provide(AI.EphemeralWorkspaces));
 ```
 
 The deploy builds the image. See [Images](/archil/compute/images).
+
+## Keep a sandbox's files
+
+A paused sandbox keeps its files, and a deleted one loses them. `AIArchil.DiskWorkspaces` keeps each sandbox's files on an [Archil disk](/archil/storage/disks) instead, which lasts until you delete it:
+
+```diff lang="typescript" title="src/Sandbox.ts"
+-import * as AI from "@alchemy.run/ai";
+import * as AIArchil from "@alchemy.run/ai/Archil";
+import * as Archil from "@alchemy.run/archil";
+import * as Layer from "effect/Layer";
+
+const Base = Archil.Image("Base", {
+  image: "node:22-bookworm",
+});
+
++const Files = Archil.Disk("MyWorkspaces", {});
++
+-export const Sandbox = AIArchil.Sandboxes(Base).pipe(Layer.provide(AI.EphemeralWorkspaces));
++export const Sandbox = AIArchil.Sandboxes(Base).pipe(
++  Layer.provide(AIArchil.DiskWorkspaces(Files)),
++);
+```
+
+Archil mounts a disk when it creates a sandbox, so `AIArchil.Sandboxes` creates each one with the disk at `/mnt/workspaces`, or the `path` you give. The sandbox `key` works in `/mnt/workspaces/<key>`, and `remove` deletes that directory.
+
+The files outlive the sandbox, a deploy and a new image. A disk is a POSIX file system, so `git` and package installs work on it. Every sandbox mounts the same disk, so a command can read another sandbox's directory: keep one tenant's sandboxes on one disk.
+
+Only `AIArchil.Sandboxes` can create a sandbox with an Archil disk. Any other `Sandboxes` Layer given these workspaces fails its deploy and says so.
 
 ## Keys and suspending
 

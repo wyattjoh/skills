@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/railway/compute/projects
      upstream: website/src/content/docs/railway/compute/projects.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Projects
 

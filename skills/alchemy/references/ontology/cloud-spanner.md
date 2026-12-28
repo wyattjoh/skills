@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/ontology/cloud-spanner
      upstream: website/src/content/docs/ontology/cloud-spanner.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Cloud Spanner
 

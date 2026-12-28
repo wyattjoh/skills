@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/azure/ai/content-safety
      upstream: website/src/content/docs/azure/ai/content-safety.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Content Safety
 

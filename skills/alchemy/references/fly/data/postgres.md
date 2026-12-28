@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/fly/data/postgres
      upstream: website/src/content/docs/fly/data/postgres.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Postgres
 
@@ -66,8 +66,10 @@ export default class Api extends Fly.Service<Api>()(
 ```
 
 `connectionString` is the cluster's pooled PgBouncer URI Output.
-`directConnectionString` is the direct URI. Both come from
-`Fly.Postgres`, packed into the Service env — not `Config.Redacted`.
+`directConnectionString` is the direct URI. Both attributes are
+`Redacted<string>`, so state encryption seals them and a Service that
+owns its App stores them as App secrets rather than plain Machine env
+vars.
 
 ## Migrations
 

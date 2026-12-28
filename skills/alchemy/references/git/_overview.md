@@ -1,6 +1,6 @@
 <!-- source: https://alchemy.run/git
      upstream: website/src/content/docs/git/index.mdx
-     alchemy 2.0.0-beta.88 @ 51c5efb -->
+     alchemy 2.0.0-beta.88 @ 19ab8d5 -->
 
 # Git
 
@@ -103,6 +103,8 @@ part ends with a deployment and a check you can run:
   the wire supports, credentials.
 - [Repositories](/git/repositories) — create, fork, import, and manage
   over the typed REST plane.
+- [Garbage collection](/git/garbage-collection) — reclaim storage after
+  force-pushes and branch deletions.
 - [Pull requests](/git/pull-requests) — server-side merge base, diffs,
   and merges.
 - [GitHub API compatibility](/git/github-api) — `gh api` and Octokit

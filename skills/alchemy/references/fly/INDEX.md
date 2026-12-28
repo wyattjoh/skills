@@ -8,7 +8,7 @@
 | Federated identity | `federated-identity.md` | How a Fly Service reaches AWS and GCP with the OIDC tokens its Machines sign, instead of a stored access key or service account key. |
 | IPs & certificates | `networking.md` | Public and private Fly Services, App addresses, and certificates for your own hostname. |
 | Organizations and tokens | `organizations-and-tokens.md` | How a Fly organization holds your Apps and billing, how an organization token decides where Alchemy deploys, and how to keep production in its own organization. |
-| Setup | `setup.md` | Create a Fly org, generate an API token, and store it in a profile. |
+| Setup | `setup.md` | Install alchemy and sign in to Fly.io, which stores the tokens a profile needs. |
 | What is Fly? | `what-is-fly.md` | The concepts behind Fly.io — organizations, Apps, Machines, regions, the Fly proxy, private networking, Volumes, managed data, secrets and certificates — and how @alchemy.run/fly models each of them. |
 
 ## compute/

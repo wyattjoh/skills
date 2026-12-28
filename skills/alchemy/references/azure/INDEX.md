@@ -1,6 +1,6 @@
 # azure index
 
-71 pages. Build on Microsoft Azure with Alchemy. Declare Functions, Container Apps, storage, databases and queues in TypeScript, and let bindings assign each runtime's managed identity the roles its code needs.
+72 pages. Build on Microsoft Azure with Alchemy. Declare Functions, Container Apps, storage, databases and queues in TypeScript, and let bindings assign each runtime's managed identity the roles its code needs.
 
 | Page | File | Covers |
 | --- | --- | --- |
@@ -15,6 +15,7 @@
 | Page | File | Covers |
 | --- | --- | --- |
 | Agents | `ai/agents.md` | Run agents on the Azure AI Foundry Agent Service — a Foundry account and project, a model deployment, then create agents, start threads and runs, poll them, and answer tool calls from a Function. |
+| Claude | `ai/claude.md` | Call Anthropic's Claude on a Microsoft Foundry account from an Azure Function or any other runtime, with its own identity and no API key. |
 | Content Safety | `ai/content-safety.md` | Screen user input and model output with Azure AI Content Safety — score text and images for harm, catch prompt injection, match blocklists — and set content filters on your Azure OpenAI deployments. |
 | Document Intelligence | `ai/document-intelligence.md` | Extract text, tables and fields from PDFs and images with Azure AI Document Intelligence — start an analysis from a Function with a prebuilt model, then read the result, with Entra roles on the account. |
 | Language, speech & vision | `ai/language-speech-vision.md` | Call Azure AI Language, Translator, Speech and Vision from a Function — sentiment, entities and PII, translation, transcription and image analysis — each with one Entra role on your Azure AI services account. |
