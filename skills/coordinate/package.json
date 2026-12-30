@@ -8,7 +8,7 @@
     "test": "bun --bun vitest run --root ../.. skills/coordinate/"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "effect": "4.2.0",
     "zod": "4.6.7"
   }
